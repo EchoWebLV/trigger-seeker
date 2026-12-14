@@ -241,7 +241,7 @@ export async function preview(feed, user, b, rpc = createSolanaRpc(rpcUrl), rech
     const result = await buildOrder(feed.client, user.address, b, market.mark, rpc)
     // Only the wallet can sign. Simulation checks registration, collateral and program constraints.
     if (result.exposure) requireFreshExposure(result.exposure)
-    const { value } = await rpc
+    const { value, context } = await rpc
       .simulateTransaction(result.transaction, {
         encoding: 'base64',
         commitment: 'confirmed',
@@ -262,6 +262,8 @@ export async function preview(feed, user, b, rpc = createSolanaRpc(rpcUrl), rech
     checkPreviewMarket(b.symbol, current, direct || b.leverage)
     if (direct) {
       checkMarketMark(b, result, current.mark)
+      const slot = typeof context?.slot === 'bigint' ? Number(context.slot) : context?.slot
+      if (Number.isSafeInteger(slot) && slot > 0) result.receiptSlot = slot
       if (b.copyId !== undefined || b.setupId !== undefined) {
         check(
           Number.isSafeInteger(source?.expires) && source.expires > Date.now(),

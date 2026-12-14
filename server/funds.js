@@ -25,6 +25,7 @@ import pins from '../desktop/phoenix-markets.json' with { type: 'json' }
 import { phoenixMint, readPhoenixAccount, walletToken } from './funds-account.js'
 import { tradingSession } from './sessions.js'
 import { check, validSymbol } from './social.js'
+import { orderReceipt } from './order-receipt.js'
 
 const onboarder = 'EzkM8YbCkBLaCqX2cdxtMyxfTLpKui3mWQWnhe5w2P4Z'
 const sendUrl = 'https://perp-api.phoenix.trade/v1/exchange/send-register-ixs'
@@ -387,8 +388,9 @@ export function createFunds({ client, rpc, store, request = fetch }) {
       authorize()
       return result
     }
-    if (route === 'phoenix-receipt') {
-      const result = await receipt(rpc, body)
+    if (route === 'phoenix-receipt' || route === 'phoenix-order-receipt') {
+      const result =
+        route === 'phoenix-receipt' ? await receipt(rpc, body) : await orderReceipt(store, rpc, address, body)
       authorize()
       return result
     }

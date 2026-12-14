@@ -123,7 +123,7 @@ test('a confirmed entry hides the pre-order account until a post-receipt read su
   })
   await page.getByRole('button', { name: /Review in wallet/ }).click()
   await page.getByText('Confirmed on Solana').waitFor()
-  const clear = button('I checked Phoenix · New order')
+  const clear = button('New order')
   assert.ok(await clear.isDisabled())
   await button('My Phoenix account').click()
   await page.locator('.fundsPanel').getByText('Checking Phoenix…').waitFor()
@@ -312,7 +312,7 @@ test('a held order cannot be cleared after dismissal until the wallet releases a
   await page.waitForFunction(() => !!window.releaseWallet)
   await button('Close dialog').click()
   await button('Trade SOL').click()
-  const clear = button('I checked Phoenix · New order')
+  const clear = button('Clear checked order')
   await clear.waitFor()
   assert.ok(await clear.isDisabled())
   assert.equal(await check.count(), 0)
@@ -331,9 +331,13 @@ test('a held order cannot be cleared after dismissal until the wallet releases a
   await check.check()
   await clear.click()
   await page.getByText(/wallet action is already in progress/).waitFor()
+  // The returning wallet triggers a separate read before the trader can
+  // acknowledge. Fail the subsequent recheck inside clearOrder.
+  const returned = page.waitForResponse('**/api/phoenix-account')
   await page.evaluate(() => window.releaseWallet())
-  responses['phoenix-account'] = null
+  await returned
   await check.check()
+  responses['phoenix-account'] = null
   await clear.click()
   await page.getByText(/Refresh your Phoenix account/).waitFor()
   assert.ok(await clear.isDisabled())

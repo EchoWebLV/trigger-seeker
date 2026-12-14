@@ -34,6 +34,8 @@ import { Chart, Intro, Logo, Mini, Pattern, Token, Returns, tone } from './Art'
 import { Discovery } from './Discovery'
 import { Trade, type TradeDraft } from './Trade'
 import { AccountShortcut, PhoenixAccountPage } from './Phoenix'
+import { LivePositions } from './LivePositions'
+import type { Holding } from './funds'
 import { requirePaperSizing } from './leverage'
 import { PerpReview } from './PerpReview'
 import { EventCalendar, EventStrip, NewsPage, type NewsScope } from './News'
@@ -108,9 +110,9 @@ type TradeModal = {
 }
 type Modal =
   | { type: 'wallet'; returnTo?: TradeModal | { type: 'funds' } }
+  | { type: 'funds'; position?: { holding: Holding; owner: Session } }
   | {
       type:
-        | 'funds'
         | 'search'
         | 'notifications'
         | 'opportunities'
@@ -192,6 +194,7 @@ function MarketFilters({ value, change }: { value: MarketFilter; change: (next: 
 }
 const path = window.location.pathname.replace(/\/$/, '')
 const copyLanding = path === '/copy'
+const positionsLanding = path === '' && new URLSearchParams(location.search).get('positions') === '1'
 const stocksLanding = path === '/stocks'
 const newsLanding = path === '/news'
 function App() {
@@ -213,7 +216,7 @@ function App() {
   const [offline, setOffline] = useState('')
   const [flash, notify] = useState('')
   const [modal, open] = useState<Modal | null>(null)
-  const [tab, setTab] = useState(copyLanding ? 'Copy Trade' : 'Strategies')
+  const [tab, setTab] = useState(copyLanding ? 'Copy Trade' : positionsLanding ? 'Positions' : 'Strategies')
   const [saved, setSaved] = useState<string[]>(storage('saved', []))
   const [favOnly, favs] = useState(false)
   const availableMarkets = markets.filter((m) => !favOnly || saved.includes(m.symbol))
@@ -253,7 +256,7 @@ function App() {
   const col = useRef<HTMLDivElement>(null)
   const lower = useRef<HTMLElement>(null)
   useEffect(() => {
-    if (tab === 'Copy Trade') lower.current?.scrollIntoView({ block: 'start' })
+    if (tab === 'Copy Trade' || tab === 'Positions') lower.current?.scrollIntoView({ block: 'start' })
   }, [tab, room?.market.symbol, news])
   const user = session?.user
   const refresh = () => redraw((v) => v + 1)
@@ -341,6 +344,23 @@ function App() {
     setReplay(undefined)
     setProfile(undefined)
     rename(user?.name || '')
+  }
+  function myPositions(portfolio: boolean) {
+    if (!session?.user.address) return null
+    return (
+      <LivePositions
+        key={session.user.address}
+        session={session}
+        portfolio={portfolio}
+        current={symbol}
+        available={markets.map(m => m.symbol)}
+        visit={s => select(s)}
+        manage={holding => {
+          if (!sameSession(session, activeSession())) return
+          show({ type: 'funds', position: holding ? { holding, owner: session } : undefined })
+        }}
+      />
+    )
   }
   function openNews(scope: 'all' | 'market') {
     if (news) return
@@ -1028,7 +1048,12 @@ function App() {
         return display(
           'Your funds',
           session?.user.address ? (
-            <PhoenixAccountPage session={session} reconnect={connectFunds} />
+            <PhoenixAccountPage
+              key={session.user.address}
+              session={session}
+              reconnect={connectFunds}
+              initial={modal.position && sameSession(session,modal.position.owner) ? modal.position.holding : undefined}
+            />
           ) : (
             shortcut
           ),
@@ -1760,7 +1785,7 @@ function App() {
         return display(
           modal.type === 'portfolio' ? 'Portfolio' : 'Trader profile',
           <>
-            {modal.type === 'portfolio' && shortcut}
+            {modal.type === 'portfolio' && (session?.user.address ? myPositions(true) : shortcut)}
             {profile ? (
               <>
                 <div className="flex">
@@ -1783,7 +1808,7 @@ function App() {
                   {profile.followers} followers
                 </p>
                 <RecordSummary record={profile.reputation} />
-                <h3>Positions · {profile.positions.length}</h3>
+                <h3>Shared positions · {profile.positions.length}</h3>
                 {profile.positions.map(pos)}
                 {profile.user.id === user?.id && share}
                 <h3>Theses · {profile.posts.length}</h3>
@@ -1973,7 +1998,7 @@ function App() {
                   {['Strategies', 'Positions', 'Theses', 'Copy Trade'].map((t) => (
                     <button key={t} aria-pressed={tab === t} onClick={() => setTab(t)}>
                       {t}
-                      {t === 'Positions' && !!room.positions.length && (
+                      {t === 'Positions' && !session?.user.address && !!room.positions.length && (
                         <span>{room.positions.filter((p) => !p.closed && !syncDelayed(p)).length}</span>
                       )}
                     </button>
@@ -1986,6 +2011,7 @@ function App() {
                     <Info />
                   </button>
                 </div>
+                {!modal && myPositions(false)}
                 {tab === 'Strategies' &&
                   (room.strategies.length ? (
                     <div className="ideaSection">
@@ -2024,7 +2050,7 @@ function App() {
                       </span>
                       {share}
                     </div>
-                    {!room.positions.length && <Empty>Share a Phoenix position or open a paper trade.</Empty>}
+                    {!room.positions.length && <Empty>No public positions shared for {symbol}.</Empty>}
                     {room.positions.map(pos)}
                   </>
                 )}

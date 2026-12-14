@@ -13,8 +13,8 @@ import kotlinx.coroutines.delay
 @Composable
 internal fun OrderStatus(model: TriggerModel, attempt: Attempt, newOrder: () -> Unit) {
     val context = LocalContext.current
-    val signature = attempt.signature
-    val awaiting = signature == null && model.awaitingWallet
+    val signature = attempt.walletSignature
+    val awaiting = model.awaitingWallet && model.fundsPanel == null
     var acknowledge by remember(attempt) { mutableStateOf(false) }
     var now by remember(attempt) { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(attempt) {
@@ -27,10 +27,10 @@ internal fun OrderStatus(model: TriggerModel, attempt: Attempt, newOrder: () -> 
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(lifecycle, attempt) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            while (attempt.signature != null && attempt.receipt == ReceiptState.Pending && model.attempt === attempt) {
+            while (attempt.canPoll && attempt.receipt == ReceiptState.Pending && model.attempt === attempt) {
                 model.checkOrderReceipt(attempt)
                 if (attempt.receipt != ReceiptState.Pending && model.attempt === attempt) {
-                    model.funds?.refreshAfterOrder()
+                    if (!model.busy && model.fundsPanel == null) model.funds?.refresh()
                     break
                 }
                 delay(10_000)
@@ -44,7 +44,7 @@ internal fun OrderStatus(model: TriggerModel, attempt: Attempt, newOrder: () -> 
             state == ReceiptState.Confirmed && attempt.market -> "Market order filled"
             state == ReceiptState.Confirmed -> "Transaction confirmed"
             state == ReceiptState.Failed -> "Transaction failed"
-            signature != null -> "Order submitted"
+            attempt.signature != null -> "Order submitted"
             else -> "Order status unknown"
         }
         val message = when {
@@ -55,23 +55,33 @@ internal fun OrderStatus(model: TriggerModel, attempt: Attempt, newOrder: () -> 
             state == ReceiptState.Failed && attempt.market ->
                 "The entry failed. No position opened from this order. A network fee may still apply."
             state == ReceiptState.Failed -> "Review the transaction and balances before placing another order."
+            attempt.candidate != null ->
+                "The wallet returned a transaction we haven’t matched to this order. Check your live positions and orders before retrying."
             signature != null && attempt.market ->
                 "Waiting for confirmation. The fill is unknown. Check the transaction before placing another order."
             signature != null -> "Waiting for confirmation. A submitted order can remain unfilled."
-            else -> "The wallet didn’t return a verifiable receipt. The order may still have filled. Check Phoenix before retrying to avoid a duplicate."
+            else -> "The wallet didn’t return a verifiable receipt. The order may still have filled. Check your live positions and orders before retrying."
         }
         Empty(title, message, IconArt.Clock) {
             if (awaiting) return@Empty
-            Action("View private Phoenix positions", Modifier.fillMaxWidth(), enabled = !model.busy, icon = IconArt.Wallet) {
-                model.openFunds()
+            if (attempt.receiptSaveFailed) {
+                Body("Trigger couldn’t save this receipt. Keep a copy of the transaction link below before closing the app.", Down)
+                Gap(12.dp)
+            }
+            PrivatePositions(model, attempt.symbol)
+            if (state == ReceiptState.Pending) {
+                Gap(8.dp)
+                Body("A position can include earlier trades. It can’t confirm this order.")
             }
             if (signature != null) {
-                LinkRow("View transaction", shorten(signature), IconArt.UpRight) {
+                val label = if (attempt.candidate != null && state == ReceiptState.Pending)
+                    "Wallet transaction · unverified" else "View transaction"
+                LinkRow(label, shorten(signature), IconArt.UpRight) {
                     context.browse("https://explorer.solana.com/tx/" + segment(signature))
                 }
                 Rule()
             }
-            LinkRow("Check Phoenix", "Review ${attempt.symbol} orders and fills.", IconArt.UpRight) {
+            LinkRow("Orders and fills on Phoenix", "Review ${attempt.symbol} activity.", IconArt.UpRight) {
                 context.browse(phoenixUrl(attempt.symbol))
             }
             Gap()

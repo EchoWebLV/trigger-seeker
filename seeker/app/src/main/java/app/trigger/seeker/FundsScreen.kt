@@ -29,8 +29,8 @@ internal fun WatchFunds(model: TriggerModel, session: FundsSession) {
     val marker = session.attempt
     LaunchedEffect(lifecycle, session, marker) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (model.busy) delay(100)
             if (session.pending && marker?.signature != null) {
-                while (model.busy) delay(100)
                 session.checkReceipt(model::receipt)
                 delay(10_000)
             }
@@ -139,10 +139,9 @@ private class TransferDraft(initial: FundsAction?) {
 @Composable
 internal fun FundsDialog(model: TriggerModel, panel: FundsPanel) {
     val session = model.funds
-    var preview by remember(session) { mutableStateOf<FundsPreview?>(null) }
     val back = {
         if (!model.busy) {
-            if (preview == null) model.dismissFunds() else preview = null
+            if (panel.review == null) model.dismissFunds() else panel.review = null
             model.fundsError = null
         }
     }
@@ -152,8 +151,8 @@ internal fun FundsDialog(model: TriggerModel, panel: FundsPanel) {
             val scope = rememberCoroutineScope()
             Row(Modifier.fillMaxWidth().padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 TappableIcon(IconArt.Back, "Back", onClick = back)
-                Heading(if (preview == null) "Phoenix account" else "Review transaction", 19, Modifier.weight(1f))
-                if (session != null && preview == null) TappableIcon(IconArt.Refresh, "Refresh balances") {
+                Heading(if (panel.review == null) "Phoenix account" else "Review transaction", 19, Modifier.weight(1f))
+                if (session != null && panel.review == null) TappableIcon(IconArt.Refresh, "Refresh balances") {
                     if (!model.busy && !session.loading && !session.checking) scope.launch { session.refresh() }
                 }
             }
@@ -171,29 +170,95 @@ internal fun FundsDialog(model: TriggerModel, panel: FundsPanel) {
                         value = System.currentTimeMillis()
                     }
                 }
-                val review = preview
+                val review = panel.review
                 val draft = remember(session, session.attempt) {
                     TransferDraft(panel.action?.takeUnless { session.pending })
                 }
                 val account = session.current(now)
                 key(review) {
-                    if (review != null) FundsReview(model, panel, session, account, review, now, back) { preview = null }
-                    else AccountBody(model, panel, session, account, now, draft) { preview = it }
+                    if (review != null) FundsReview(model, panel, session, account, review, now, back) { panel.review = null }
+                    else AccountBody(model, panel, session, account, now, draft)
                 }
             }
         }
     }
 }
 
+// A wallet snapshot is independent of order status and the public room feed.
+// Never infer a fill (or a failed trade) from a change in net position.
+@Composable
+internal fun PrivatePositions(model: TriggerModel, featured: String) {
+    val session = model.funds
+    if (session == null) {
+        LinkRow("My live positions", "Connect a wallet to view your private Phoenix account.", IconArt.Wallet) {
+            model.openFunds()
+        }
+        return
+    }
+    if (model.fundsPanel == null) WatchFunds(model, session)
+    val scope = rememberCoroutineScope()
+    val now by produceState(System.currentTimeMillis(), session) {
+        while (true) {
+            delay(1_000)
+            value = System.currentTimeMillis()
+        }
+    }
+    val account = session.current(now)
+    Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(18.dp)).padding(15.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Heading("My live positions", 20, Modifier.weight(1f))
+            TappableIcon(IconArt.Refresh, "Refresh private positions") {
+                if (!model.busy && !session.loading && !session.checking) scope.launch { session.refresh() }
+            }
+        }
+        Label("Private · ${shorten(session.address)}" + (account?.let { " · ${timeLabel(it.asOf, "HH:mm:ss")}" } ?: ""))
+        if (account == null) {
+            Gap(10.dp)
+            MissingBalance(model, session)
+        } else {
+            LivePositionRows(account, featured, !model.busy && !session.pending) { model.reviewClose(session, it) }
+        }
+        LinkRow("Phoenix account", if (session.pending) "Check your pending transaction"
+            else "Manage balances and withdrawals", IconArt.Wallet) { model.openFunds() }
+    }
+}
+
+@Composable
+private fun ColumnScope.LivePositionRows(
+    account: PhoenixAccount, featured: String, active: Boolean, close: (WalletPosition) -> Unit,
+) {
+    val context = LocalContext.current
+    if (account.positions.isEmpty()) {
+        Gap(12.dp)
+        Body("No open cross positions in this snapshot.", PaperWhite)
+    }
+    for (position in account.positions.sortedBy { it.symbol != featured }) key(position.symbol, position.lots) {
+        Gap()
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            AssetMark(position.symbol)
+            Spacer(Modifier.width(10.dp))
+            Heading(position.symbol, 20, Modifier.weight(1f))
+            Pill(position.side, color = direction(position.side))
+        }
+        PairRow("Size", "${position.units} ${position.symbol}")
+        PairRow("Mark", exactUsd(position.mark))
+        if (position.market != null) {
+            Action("Close ${position.symbol} ${position.side.lowercase()}", Modifier.fillMaxWidth(), enabled = active) {
+                close(position)
+            }
+        } else LinkRow("Manage on Phoenix", art = IconArt.UpRight) { context.browse(phoenixUrl(position.symbol)) }
+    }
+}
+
 @Composable
 private fun AccountBody(
     model: TriggerModel, panel: FundsPanel, session: FundsSession, account: PhoenixAccount?,
-    now: Long, draft: TransferDraft, ready: (FundsPreview) -> Unit,
+    now: Long, draft: TransferDraft,
 ) {
     val context = LocalContext.current
     val marker = session.attempt
     val active = !model.busy && !session.pending
-    val preview = { request: FundsRequest -> model.previewFunds(session, panel, request, ready) }
+    val preview = { request: FundsRequest -> model.previewFunds(session, panel, request) }
     ScrollPage {
         Label("Solana mainnet · Default cross account")
         Gap(6.dp)
@@ -208,6 +273,14 @@ private fun AccountBody(
             Gap()
             MissingBalance(model, session)
             return@ScrollPage
+        }
+        if (!panel.inTicket && account.positions.isNotEmpty()) {
+            Gap()
+            Heading("My live positions", 21)
+            Label("Private · ${timeLabel(account.asOf, "HH:mm:ss")}")
+            LivePositionRows(account, model.symbol, active) { preview(FundsRequest(FundsAction.Close, position = it)) }
+            Gap()
+            Rule()
         }
         PairRow("Wallet USDC", priceInput(account.walletUsd))
         PairRow("Wallet SOL", priceInput(account.walletSol))
@@ -270,32 +343,12 @@ private fun AccountBody(
                 }
             }
         }
-        Gap(22.dp)
-        Rule()
-        Gap()
-        Heading("Live positions", 21)
-        Gap(6.dp)
-        Body("This view is private in Trigger. A limit order appears here only after a fill.")
-        if (account.positions.isEmpty()) {
-            Gap(12.dp)
-            Body("No open cross positions.", PaperWhite)
-        }
-        for (position in account.positions) key(position.symbol, position.lots) {
+        if (panel.inTicket || account.positions.isEmpty()) {
+            Gap(22.dp)
+            Rule()
             Gap()
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                AssetMark(position.symbol)
-                Spacer(Modifier.width(10.dp))
-                Heading(position.symbol, 20, Modifier.weight(1f))
-                Pill(position.side, color = direction(position.side))
-            }
-            PairRow("Size", "${position.units} ${position.symbol}")
-            PairRow("Mark", exactUsd(position.mark))
-            if (position.market != null) {
-                Action("Close ${position.symbol} ${position.side.lowercase()}", Modifier.fillMaxWidth(),
-                    bright = false, enabled = active) {
-                    preview(FundsRequest(FundsAction.Close, position = position))
-                }
-            } else LinkRow("Manage on Phoenix", art = IconArt.UpRight) { context.browse(phoenixUrl(position.symbol)) }
+            Heading("My live positions", 21)
+            LivePositionRows(account, model.symbol, active) { preview(FundsRequest(FundsAction.Close, position = it)) }
         }
         Gap(14.dp)
         LinkRow("Check orders on Phoenix", "Review resting limits, conditional exits and cancellations.", IconArt.UpRight) {

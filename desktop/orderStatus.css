@@ -1,0 +1,47 @@
+.orderStatus {
+  margin-bottom: 12px;
+  overflow-wrap: anywhere;
+}
+.orderStatus h3 {
+  margin: 0;
+  font-size: 17px;
+  letter-spacing: -0.03em;
+}
+.orderStatus p {
+  margin: 6px 0;
+}
+.orderStatus .link {
+  min-height: 36px;
+  gap: 5px;
+}
+.orderLinks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 16px;
+}
+.orderPosition {
+  margin-top: 12px;
+  padding: 8px 14px 14px;
+  border: 1px solid #343434;
+  border-radius: 14px;
+  background: #191919;
+  font-variant-numeric: tabular-nums;
+}
+.orderPosition .flex {
+  font-size: 13px;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 4px;
+}
+.orderPosition small {
+  color: #bfbfbf;
+}
+.orderPosition strong {
+  display: block;
+  font-size: 18px;
+  letter-spacing: -0.03em;
+  margin-bottom: 2px;
+}
+.orderPosition .wide {
+  margin: 10px 0 6px;
+}

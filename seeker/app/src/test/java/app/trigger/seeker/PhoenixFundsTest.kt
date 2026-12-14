@@ -307,6 +307,33 @@ class PhoenixFundsTest {
         assertNotNull(saved)
     }
 
+    @Test fun privateHoldingsAreManageableWithAnUnknownOrderAndCloseRefreshesBeforeReview() = runBlocking {
+        val unknown = Attempt.decode("""{"symbol":"SOL","side":"Long","time":$now,"execution":"market"}""")
+        var available = false
+        var reads = 0
+        val session = FundsSession(address, null, fetch = {
+            reads++
+            if (available) snapshot() else snapshot().put("positions", JSONArray())
+        }, persist = { error("Reading positions or preparing a review must not submit funds") }, clock = { now })
+        session.refresh()
+        assertTrue(session.current()!!.positions.isEmpty())
+        session.orderReturned()
+        assertNull(session.current())
+        available = true
+        session.refresh()
+        val holding = session.current()!!.positions.single()
+        assertEquals(position, holding)
+        val close = FundsRequest(FundsAction.Close, position = holding)
+        session.checkForReview(close)
+        assertEquals(3, reads)
+        available = false
+        rejected { runBlocking { session.checkForReview(close) } }
+        assertTrue(session.current()!!.positions.isEmpty())
+        assertEquals(ReceiptState.Pending, unknown.receipt)
+        assertFalse(unknown.canClear(now))
+        assertEquals(4, reads)
+    }
+
     @Test fun closeBindsTheExactWholePositionAndRejectsChangedQuantityDirectionOrMark() {
         val close = FundsRequest(FundsAction.Close, position = position)
         close.check(account, address, now)

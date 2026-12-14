@@ -1,8 +1,11 @@
 package app.trigger.seeker
 
+import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Test
 import java.util.Base64
@@ -11,6 +14,45 @@ import java.util.Base64
 class MarketWireTest {
     private val samples = JSONArray(requireNotNull(javaClass.getResourceAsStream("/market-wire.json"))
         .bufferedReader().use { it.readText() })
+
+    @Test fun optionalMarketReceiptSlotUsesOnlyPositiveSafeJsonIntegers() {
+        for (i in 0 until samples.length()) {
+            val item = samples.getJSONObject(i)
+            val p = item.getJSONObject("preview")
+            val q = item.getJSONObject("request")
+            assertNull(readOrder(p, q).receiptSlot)
+            assertEquals(42L, readOrder(p.put("receiptSlot", 42), q).receiptSlot)
+            for (bad in listOf("42", 0, -1, 1.5, 9_007_199_254_740_992L, JSONObject.NULL)) {
+                assertNull(readOrder(p.put("receiptSlot", bad), q).receiptSlot)
+            }
+        }
+    }
+
+    @Test fun bothDirectionsRecoverTheOriginalWireAfterAMutatingAdapterAndRestart() = runBlocking {
+        for (i in 0 until samples.length()) {
+            val item = samples.getJSONObject(i)
+            val quote = item.getJSONObject("preview").put("receiptSlot", 123456)
+            val order = readOrder(quote, item.getJSONObject("request"))
+            val bytes = order.checkedBytes()
+            var stored = ""
+            val marker = Attempt(order.symbol, order.side, order.expires - 1000, market = true)
+            dispatchOrder(marker, { stored = it.encode(); true }, {},
+                MarketReceipt(order.address, order.transaction, order.receiptSlot)) {
+                bytes.fill(0)
+                ByteArray(64) { 7 }
+            }
+            val restored = Attempt.decode(stored)
+            assertEquals(marker, restored.unsigned())
+            assertNull(restored.signature)
+            val candidate = requireNotNull(restored.candidate)
+            assertEquals(quote.getString("transaction"), candidate.transaction)
+            assertEquals(123456L, candidate.receiptSlot)
+            restored.checkReceipt(reconcile = {
+                objectOf("state" to "confirmed", "signature" to it.signature)
+            }) { error("Unverified transaction reached generic lookup") }
+            assertEquals(ReceiptState.Confirmed, restored.receipt)
+        }
+    }
 
     @Test fun marketMessagesMustBindTheEntryToItsOwnConditionalExits() {
         for (i in 0 until samples.length()) {

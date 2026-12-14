@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { api, assertSession, sameSession, save, sendFunds, storage, type Session } from './model'
 import { currentAccount, type FundsPreview, type FundsRequest, type PhoenixAccount } from './funds'
+import { canMatch, validSignature, type Candidate } from './marketReceipt'
 
 type Pending = { id: string; action: FundsRequest['action']; started: number; signature?: string }
 const key = (address: string) => 'phoenix-pending:' + address
@@ -68,8 +69,11 @@ export function usePhoenixAccount(session: Session | null) {
       !(prior && sameSession(prior.session, session) && prior.value && result.asOf < prior.value.asOf)
         ? result
         : null
-    latest.current = { id, session, value }
-    publish(latest.current)
+    const snapshot = { id, session, value }
+    // Hide an unavailable balance, but keep the last successful timestamp
+    // as a floor so a failed poll cannot resurrect a pre-order position.
+    if (value) latest.current = snapshot
+    publish(snapshot)
     setLoading(false)
     return value
   }, [session, address])
@@ -125,22 +129,40 @@ export function usePhoenixAccount(session: Session | null) {
 export type AccountState = ReturnType<typeof usePhoenixAccount>
 
 export type ReceiptState = 'checking' | 'pending' | 'confirmed' | 'failed' | 'unknown'
-export function useReceipt(session: Session | null, signature?: string) {
-  const [result, set] = useState<{ signature: string; state: ReceiptState }>()
+export function useReceipt(session: Session | null, receipt?: string | Candidate, attempt?: string) {
+  const candidate = typeof receipt === 'object' ? receipt : undefined
+  const signature = typeof receipt === 'string' ? receipt : candidate?.signature
+  const transaction = candidate?.transaction
+  const receiptSlot = candidate?.receiptSlot
+  const match = !!candidate
+  const available =
+    !!session?.user.address && validSignature(signature) && (!candidate || canMatch(candidate))
+  const [result, set] = useState<{
+    session: Session
+    signature: string
+    attempt?: string
+    state: ReceiptState
+  }>()
   const [version, retry] = useState(0)
   useEffect(() => {
-    if (!session?.user.address || !signature || !/^[1-9A-HJ-NP-Za-km-z]{64,88}$/.test(signature)) return
+    if (!available || !session || !signature) return
     let disposed = false
     let timer: ReturnType<typeof setTimeout>
     const until = Date.now() + 30_000
-    async function read() {
-      const result = await api<{ state: string }>('phoenix-receipt/' + signature, session).catch(() => null)
-      if (disposed || !signature) return
+    const read = async () => {
+      const result = await api<{ state: string; signature?: string }>(
+        match ? 'phoenix-order-receipt' : 'phoenix-receipt/' + signature,
+        session,
+        match ? { signature, transaction, receiptSlot } : undefined,
+      ).catch(() => null)
+      if (disposed) return
+      const publish = (state: ReceiptState) => set({ session, signature, attempt, state })
       const state = result?.state
-      if (state === 'failed' || state === 'confirmed') set({ signature, state })
-      else if (Date.now() >= until) set({ signature, state: 'unknown' })
+      if (match && (result?.signature !== signature || state === 'unmatched')) publish('unknown')
+      else if (state === 'failed' || state === 'confirmed') publish(state)
+      else if (Date.now() >= until) publish('unknown')
       else {
-        set({ signature, state: 'pending' })
+        publish('pending')
         timer = setTimeout(read, 2500)
       }
     }
@@ -149,10 +171,18 @@ export function useReceipt(session: Session | null, signature?: string) {
       disposed = true
       clearTimeout(timer)
     }
-  }, [session, signature, version])
-  const state = result && result.signature === signature ? result.state : 'checking'
+  }, [session, signature, match, transaction, receiptSlot, available, attempt, version])
+  const state = !available
+    ? 'unknown'
+    : result &&
+        sameSession(result.session, session) &&
+        result.signature === signature &&
+        result.attempt === attempt
+      ? result.state
+      : 'checking'
   return {
     state,
+    available,
     retry: () => {
       set(undefined)
       retry((n) => n + 1)

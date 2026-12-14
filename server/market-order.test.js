@@ -53,7 +53,7 @@ const short = { ...long, side: 'Short', stop: 57, target: 51 }
 const amount = (value) => ({ value, decimals: 6, ui: String(value / 1e6) })
 const wallet = { address: fixture.address }
 
-function setup({ create = true, net = 0 } = {}) {
+function setup({ create = true, net = 0, simulationSlot = 1005 } = {}) {
   const now = Date.now()
   const exchange = {
     globalConfig: keys[2],
@@ -130,8 +130,10 @@ function setup({ create = true, net = 0 } = {}) {
       value = { data: { parsed: { type: 'clock', info } } }
     } else if (method === 'getAccountInfo' && params[0] === keys[11]) value = accounts.conditional
     else if (method === 'getLatestBlockhash') value = reference.lifetimeConstraint
-    else if (method === 'simulateTransaction') value = simulate
-    else throw Error('Unexpected RPC request')
+    else if (method === 'simulateTransaction') {
+      context.slot = simulationSlot
+      value = simulate
+    } else throw Error('Unexpected RPC request')
     return { id, jsonrpc, result: { context, value } }
   })
   const review = (body = long, recheck) => preview(feed, wallet, body, rpc, recheck)
@@ -145,6 +147,7 @@ test('market entry compiles a full-fill IOC and both exact-lot position exits in
       const bid = body === long
       const p = await review(body)
       assert.equal(p.execution, 'market')
+      assert.equal(p.receiptSlot, 1005)
       assert.equal(p.createsAccount, create)
       assert.equal(p.entry, bid ? 53.21 : 53.22)
       assert.equal(p.entryTicks, bid ? '5321' : '5322')
@@ -242,6 +245,11 @@ test('only an explicit market request can reach live market execution', async ()
   ])
     await assert.rejects(review({ ...long, ...patch }), JSON.stringify(patch))
   assert.deepEqual(calls, [])
+})
+
+test('an unavailable simulation slot leaves market receipt recovery disabled', async () => {
+  for (const simulationSlot of [null, 0, -1, Number.MAX_SAFE_INTEGER + 1])
+    assert.equal(Object.hasOwn(await setup({ simulationSlot }).review(), 'receiptSlot'), false)
 })
 
 test('precise market caps, raw and tick-rounded brackets and bidirectional drift are enforced', () => {

@@ -194,6 +194,7 @@ test('snapshot and network clock must agree and provider errors never expose acc
 test('leveraged preview counts the net offset at rounded lots and simulates the same unsigned order', async () => {
   const { review, calls } = setup()
   const result = await review()
+  assert.equal(Object.hasOwn(result, 'receiptSlot'), false)
   assert.equal(result.exposure.netBaseLots, -100)
   assert.equal(result.exposure.collateralUsd, 10)
   assert.equal(result.expires, result.exposure.asOf + 20000)
@@ -268,6 +269,7 @@ test('preview always requires a successful simulation, while 1x and risk orders 
     assert.equal(result.transaction, fixture.transaction)
     assert.equal(result.leverage, undefined)
     assert.equal(result.exposure, undefined)
+    assert.equal(Object.hasOwn(result, 'receiptSlot'), false)
   }
   assert.equal(calls.filter((c) => c.method === 'simulateTransaction').length, 2)
   assert.ok(!calls.some((c) => c.options || c.method === 'getAccountInfo'))

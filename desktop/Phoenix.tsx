@@ -68,9 +68,17 @@ export function AccountShortcut({ session, open }: { session: Session; open: () 
   return <AccountLink state={state} open={open} />
 }
 
-export function PhoenixAccountPage({ session, reconnect }: { session: Session; reconnect: () => void }) {
+export function PhoenixAccountPage({
+  session,
+  reconnect,
+  initial,
+}: {
+  session: Session
+  reconnect: () => void
+  initial?: Page
+}) {
   const state = usePhoenixAccount(session)
-  return <PhoenixPanel state={state} session={session} reconnect={reconnect} />
+  return <PhoenixPanel state={state} session={session} reconnect={reconnect} initial={initial} />
 }
 
 function Balances({ a }: { a: PhoenixAccount }) {
@@ -371,7 +379,7 @@ type PanelProps = {
   session: Session
   state: AccountState
   reconnect: () => void
-  initial?: 'overview' | 'register' | 'deposit'
+  initial?: Page
   sizingAmount?: number
   back?: () => void
 }

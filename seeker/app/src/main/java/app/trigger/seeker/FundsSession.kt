@@ -103,10 +103,9 @@ internal class FundsSession(
         unavailable = false
     }
 
-    suspend fun refreshAfterOrder() {
-        invalidate()
-        refresh()
-    }
+    // Hide the preflight snapshot immediately, including when the adapter returned
+    // no signature. The visible screen reads the account independently of receipt polling.
+    fun orderReturned() = invalidate()
 
     suspend fun refresh(): PhoenixAccount? {
         val read = ++revision
@@ -136,6 +135,14 @@ internal class FundsSession(
     fun requireReady(): PhoenixAccount {
         require(!pending && !submitting) { FUNDS_UNKNOWN }
         return requireNotNull(current()) { FUNDS_CHANGED }
+    }
+
+    suspend fun checkForReview(request: FundsRequest) {
+        request.check(requireReady(), address, clock())
+        if (request.action == FundsAction.Close) {
+            requireNotNull(refresh()) { FUNDS_CHANGED }
+            request.check(requireReady(), address, clock())
+        }
     }
 
     // Only the explicit approval can run this callback. Persist before calling the adapter.

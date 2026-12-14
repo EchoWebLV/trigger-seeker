@@ -7,9 +7,11 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.yield
+import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 import java.io.IOException
+import java.util.Base64
 
 class SubmissionTest {
     private val pending = Attempt("SOL", "Long", 123L)
@@ -32,44 +34,169 @@ class SubmissionTest {
         "085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00").hexToByteArray()
     private fun packet(message: Byte) = byteArrayOf(1) + ByteArray(64) + byteArrayOf(message)
 
+    private fun receipt(key: String, bytes: ByteArray, slot: Long? = null) =
+        MarketReceipt(key, Base64.getEncoder().encodeToString(bytes), slot)
+
     @Test fun marketReceiptVerifiesAnImmutableCopyOfTheExactMessage() = runBlocking {
         val bytes = packet(0x72)
         val marker = pending.copy(market = true)
-        dispatchOrder(marker, { persisted = it.encode(); true }, { current = it }, MarketReceipt(signer, bytes)) {
+        dispatchOrder(marker, { persisted = it.encode(); true }, { current = it }, receipt(signer, bytes)) {
             bytes[65] = 0x73
             proof
         }
         assertEquals(marker.copy(signature = Base58.encode(proof)), current)
         assertEquals(current, Attempt.decode(persisted!!))
+        val exact = requireNotNull(current)
+        assertFalse(exact.receiptSaveFailed)
+        exact.checkReceipt(reconcile = { throw AssertionError("Exact proof does not need reconciliation") }) {
+            assertEquals(Base58.encode(proof), it)
+            ReceiptState.Confirmed
+        }
+        assertEquals(ReceiptState.Confirmed, exact.receipt)
     }
 
-    @Test fun unrelatedMarketReceiptsRemainUncertainAndCannotUnlockOrPollAnotherOrder() {
+    @Test fun mismatchesStayUnverifiedAcrossRestartWithAnOldServer() = runBlocking {
         val marker = pending.copy(market = true)
         val other = Base58.encode(ByteArray(32) { 8 })
         for ((key, bytes, signature) in listOf(
             Triple(signer, packet(0x73), proof),
             Triple(other, packet(0x72), proof),
             Triple(signer, packet(0x72), ByteArray(64) { 7 }),
-            Triple(signer, packet(0x72), ByteArray(63)),
         )) {
             var requests = 0
-            val error = assertThrows(IllegalArgumentException::class.java) {
+            dispatchOrder(marker, { persisted = it.encode(); true }, { current = it }, receipt(key, bytes)) {
+                requests++
+                signature
+            }
+            assertEquals(1, requests)
+            val stored = JSONObject(persisted!!)
+            assertFalse(stored.has("signature")) // Older APKs must only see a pending warning.
+            assertEquals(Base58.encode(signature), stored.getJSONObject("candidate").getString("signature"))
+            val restored = Attempt.decode(persisted!!)
+            assertEquals(current, restored)
+            assertFalse(marker.canPersistOver(restored))
+            assertTrue(restored.canPersistOver(marker))
+            assertFalse(restored.canClear(marker.time))
+            assertFalse(restored.canPoll)
+            restored.checkReceipt(reconcile = { throw AssertionError("Missing preview slot") }) {
+                error("Unverified transaction reached receipt polling")
+            }
+            assertEquals(ReceiptState.Pending, restored.receipt)
+        }
+    }
+
+    @Test fun changedMessageRequiresARestoredBoundReceiptAndMatchingResponse() = runBlocking {
+        val marker = pending.copy(market = true)
+        val bytes = packet(0x73)
+        val transaction = Base64.getEncoder().encodeToString(bytes)
+        val signature = Base58.encode(proof)
+        val binding = receipt(signer, bytes, 42L)
+        dispatchOrder(marker, { persisted = it.encode(); true }, { current = it }, binding) {
+            bytes[65] = 0x72 // Adapter must not change the comparison or reconciliation payload.
+            proof
+        }
+        val restored = Attempt.decode(persisted!!)
+        assertEquals(current, restored)
+        assertNull(restored.signature)
+        assertEquals(signature, restored.walletSignature)
+        assertFalse(requireNotNull(current).receiptSaveFailed)
+        assertFalse(restored.canPersistOver(marker.copy(time = 124L)))
+        assertFalse(restored.canPersistOver(restored))
+        assertEquals(marker, restored.unsigned())
+        var checks = 0
+        suspend fun check(attempt: Attempt, reply: () -> JSONObject) {
+            attempt.checkReceipt(reconcile = { candidate ->
+                checks++
+                val body = objectOf(*candidate.fields())
+                assertEquals(3, body.length())
+                assertEquals(signature, body.getString("signature"))
+                assertEquals(42L, body.getLong("receiptSlot"))
+                assertEquals(transaction, body.getString("transaction"))
+                reply()
+            }) { error("A changed message must never reach the generic receipt endpoint") }
+        }
+        for (result in listOf(
+            objectOf("state" to "confirmed"),
+            objectOf("state" to "confirmed", "signature" to checkedTxId(ByteArray(64) { 1 })),
+            objectOf("state" to "failed", "signature" to "wrong"),
+            objectOf("state" to "unmatched", "signature" to signature),
+            objectOf("state" to true, "signature" to signature),
+        )) {
+            check(restored) { result }
+            assertEquals(ReceiptState.Pending, restored.receipt)
+            assertFalse(restored.canClear(marker.time))
+        }
+        check(restored) { throw IOException() }
+        assertEquals(ReceiptState.Pending, restored.receipt)
+        check(restored) { objectOf("state" to "confirmed", "signature" to signature) }
+        assertEquals(ReceiptState.Confirmed, restored.receipt)
+        check(restored) { error("Already settled") }
+        val retry = Attempt.decode(restored.encode())
+        assertEquals(ReceiptState.Pending, retry.receipt)
+        check(retry) { objectOf("state" to "failed", "signature" to signature) }
+        assertEquals(ReceiptState.Failed, retry.receipt)
+        assertEquals(8, checks)
+    }
+
+    @Test fun onlyOriginalLegacyFieldsAllowSignatureOnlyLookups() = runBlocking {
+        val signature = Base58.encode(proof)
+        val wire = Base64.getEncoder().encodeToString(packet(0x73))
+        for (marker in listOf(pending, pending.copy(market = true))) {
+            val legacy = marker.copy(signature = signature)
+            assertEquals(legacy, Attempt.decode(legacy.encode()))
+            for (extra in listOf(
+                objectOf("transaction" to wire, "receiptSlot" to 42),
+                objectOf("transaction" to wire), objectOf("receiptSlot" to 42), objectOf("version" to 2),
+            )) {
+                val encoded = JSONObject(legacy.encode())
+                extra.keys().forEach { encoded.put(it, extra.get(it)) }
+                val restored = Attempt.decode(encoded.toString())
+                assertEquals(marker, restored)
+                assertFalse(restored.canPoll)
+                assertFalse(restored.canClear(marker.time))
+                restored.checkReceipt { error("Flattened candidate reached generic lookup") }
+                assertEquals(ReceiptState.Pending, restored.receipt)
+            }
+        }
+        val malformed = JSONObject(pending.copy(signature = signature).encode()).put("execution", "unknown")
+        assertEquals(pending, Attempt.decode(malformed.toString()))
+    }
+
+    @Test fun incompleteOrAmbiguousCandidatesNeverUseTheLegacySignaturePath() = runBlocking {
+        val marker = pending.copy(market = true)
+        val signature = Base58.encode(proof)
+        val transaction = Base64.getEncoder().encodeToString(packet(0x73))
+        val invalidLegacy = Attempt.decode(JSONObject(marker.encode()).put("signature", "bad").toString())
+        assertNull(invalidLegacy.walletSignature)
+        assertFalse(invalidLegacy.canPoll)
+        for (candidate in listOf(
+            objectOf("signature" to signature, "transaction" to transaction, "receiptSlot" to 42),
+            JSONObject.NULL, objectOf("signature" to signature, "transaction" to transaction),
+            objectOf("signature" to signature, "transaction" to transaction, "receiptSlot" to "42"),
+            objectOf("signature" to signature, "receiptSlot" to 42),
+            objectOf("transaction" to transaction, "receiptSlot" to 42),
+            objectOf("signature" to "bad", "transaction" to transaction, "receiptSlot" to 42),
+        )) {
+            val encoded = JSONObject(marker.encode()).put("candidate", candidate).put("signature", signature)
+            val restored = Attempt.decode(encoded.toString())
+            assertNull(restored.signature)
+            assertFalse(restored.canPoll)
+            restored.checkReceipt(reconcile = { throw AssertionError("Incomplete binding") }) { error("Unsafe fallback") }
+            assertEquals(ReceiptState.Pending, restored.receipt)
+        }
+    }
+
+    @Test fun malformedWalletResponsesPreserveTheUnsignedWarning() {
+        val marker = pending.copy(market = true)
+        for (invalid in listOf(ByteArray(63), ByteArray(64), ByteArray(65))) {
+            assertThrows(IllegalArgumentException::class.java) {
                 runBlocking {
-                    dispatchOrder(marker, { persisted = it.encode(); true }, { current = it }, MarketReceipt(key, bytes)) {
-                        requests++
-                        signature
-                    }
+                    dispatchOrder(marker, { persisted = it.encode(); true }, { current = it },
+                        receipt(signer, packet(0x72))) { invalid }
                 }
             }
-            assertTrue(error.message!!.contains("unknown"))
-            assertEquals(1, requests)
             assertEquals(marker, current)
-            val restored = Attempt.decode(persisted!!)
-            assertEquals(marker, restored)
-            assertFalse(marker.canPersistOver(restored))
-            assertFalse(restored.canClear(marker.time))
-            runBlocking { restored.checkReceipt { error("Unverified transaction reached receipt polling") } }
-            assertEquals(ReceiptState.Pending, restored.receipt)
+            assertEquals(marker, Attempt.decode(persisted!!))
         }
     }
 
@@ -110,6 +237,33 @@ class SubmissionTest {
         }
         assertThrows(IllegalArgumentException::class.java) { runBlocking { dispatch { ByteArray(63) } } }
         assertEquals(pending, current)
+    }
+
+    @Test fun failedReceiptSaveKeepsTheWalletResultVisibleAndTheUnsignedWarningOnDisk() = runBlocking {
+        val marker = pending.copy(market = true)
+        for (message in listOf(0x72, 0x73)) {
+            var requests = 0
+            var writes = 0
+            dispatchOrder(marker, persist = {
+                writes++
+                if (writes == 1) persisted = it.encode()
+                writes == 1
+            }, update = { current = it }, marketReceipt = receipt(signer, packet(message.toByte()), 42L)) {
+                requests++
+                proof
+            }
+            val sent = requireNotNull(current)
+            assertTrue(sent.receiptSaveFailed)
+            assertEquals(Base58.encode(proof), sent.walletSignature)
+            assertEquals(message == 0x73, sent.candidate != null)
+            assertTrue(sent.canPoll)
+            assertEquals(ReceiptState.Pending, sent.receipt)
+            val restored = Attempt.decode(persisted!!)
+            assertEquals(marker, restored)
+            assertFalse(restored.canClear(marker.time))
+            assertEquals(2, writes)
+            assertEquals(1, requests)
+        }
     }
 
     @Test fun failedPersistenceBlocksTheWalletCall() {

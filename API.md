@@ -25,6 +25,7 @@ For a wallet session, a manual 1x request to `POST /api/preview` can look like t
 
 - Send the Phoenix mark displayed at the tap in `entry`. The amount in `usd` is the full requested position value, from $1 to $100,000 in whole cents. For larger multipliers include `sizingUsd` and `leverage` as described below. Keep `riskUsd`, News and funding fields off this route for market entries. A setup or copy ticket must retain its source fields.
 - The response includes `execution: "market"`, `exposure`, the worst permitted fill price in `limit` and its integer tick count in `limitTicks` as a string. The market preview expires 20 seconds after the exposure observation or earlier if the source expires. Reject a missing or mismatched execution type, including responses from older servers. Never substitute paper or a limit order if a market request fails.
+- A market preview may also include `receiptSlot`, a positive integer from the confirmed simulation context. Retain the original unsigned `transaction` and this slot with the private attempt so you can verify a receipt if the wallet changes the transaction. Existing clients can ignore this optional field.
 - Round the reference down to a tick for Long and up for Short. The buy ceiling is `floor(entryTicks * 1003 / 1000)` ticks. The sell floor is `ceil(entryTicks * 997 / 1000)` ticks. This bounds adverse movement to 0.30% of the rounded reference. Stops and targets must straddle the tapped mark, rounded reference, protected price and current mark, both before and after rounding the exits to the nearest tick.
 - Size the order in whole lots with `floor(usdInCents * 10000 / (entryTicks * tickSize))`. The example gives a $53.21 reference, a $53.36 ceiling and 375 lots or 3.75 SOL. The returned `usd` of $199.5375 and the entry `fee` are estimates at the rounded reference. Execution price, fees and actual position value may differ.
 - Even at 1x, require fresh market tiers, spot data, Phoenix session, cross exposure and sufficient collateral. Reject an opposite net position. The server checks the current mark again after simulation and any source rechecks. A move over 0.30% in either direction from the tapped mark, or outside the protected price, returns 409. Expired or unavailable market data returns 503. Recheck the same conditions, ticket, account, wallet and sources immediately before wallet approval.
@@ -43,12 +44,12 @@ Omit `execution` and send the approved passive limit in `entry`. Keep the separa
 
 ## Phoenix wallet and cross account
 
-These four routes require a wallet session. A missing session returns 401 and a guest returns 403. The server derives the wallet from the bearer token. Omit query parameters, wallet addresses, destinations and extra request fields. Keep these responses private, discard them when changing wallets and never trigger a trade or transfer from login, refresh or confirmation.
+These routes require a wallet session. A missing session returns 401 and a guest returns 403. The server derives the wallet from the bearer token. Omit query parameters, wallet addresses, destinations and extra request fields. Keep these responses private, discard them when changing wallets and never trigger a trade or transfer from login, refresh or confirmation.
 
 1. Read `GET /api/phoenix-account` to decide whether to register, add USDC, review an entry or manage existing exposure.
 2. Obtain a fresh unsigned review with `POST /api/phoenix-intent` for exactly one action below. Use the separate `POST /api/preview` route for a market or limit entry.
 3. Check every instruction, account, amount, signer, expiration and fee against the review. Show the user the relevant SOL fees and rent, USDC estimate and execution limits. Require explicit approval and a separate wallet signature for each action. Only registration uses the server forwarding route.
-4. Check `GET /api/phoenix-receipt/SIGNATURE` and refresh the private account. Reconcile positions and wallet balances before offering another action. Never automatically retry a submission.
+4. Check the receipt as described below and refresh the private account. Reconcile positions and wallet balances before offering another action. Never automatically retry a submission.
 
 ### Private snapshot
 
@@ -76,6 +77,17 @@ Both [USDC transfers](https://docs.phoenix.trade/sdk/collateral) require positiv
 `POST /api/phoenix-register` accepts only `{transaction}`, the base64 wallet-signed registration packet. Only the payer signature may change. The server verifies Ed25519 over the issued message and requires an empty second signature for the pinned Phoenix onboarder. The latest review is kept in memory per wallet, bound to the issuing session and consumed before forwarding once to Phoenix. A restart or a different server instance requires a fresh review. The returned `{signature}` must match the payer signature. An ambiguous submission blocks another registration for two minutes on this instance. Never forward a deposit, withdrawal, entry or close here.
 
 `GET /api/phoenix-receipt/SIGNATURE` takes the base58 signature and returns `{state}` with `pending`, `confirmed` or `failed`. A missing or only processed transaction stays pending. Poll every 2 to 3 seconds for a bounded period, then let the user check again. Keep the pending marker until the outcome is known. Interpret a successful confirmation according to the verified action above. Always read a fresh private snapshot to check remaining positions, orders and balances. A timeout, interrupted wallet prompt or unknown outcome always requires reconciliation before resubmission. Refresh stale reviews on 409. A failed simulation or insufficient balance can return 422. Provider or validation failures can return 503.
+
+### Market receipts after a wallet changes the message
+
+Use the signature-only GET for a market order only when the wallet signature verifies against the exact reviewed message. If verification fails or throws, keep a valid nonzero signature as an unverified candidate tied to that attempt. Never use the signature-only GET for a candidate.
+
+For a candidate, send `POST /api/phoenix-order-receipt` with exactly `{signature,transaction,receiptSlot}`. Use the base58 signature returned by the wallet and the original unsigned base64 packet and slot from the market preview. The response is `{state,signature}`. Require an exact signature match. Limit checks to 36 per user per minute.
+
+- `pending` means the confirmed transaction is unavailable. An unrelated, ambiguous or unsupported transaction yields `unmatched`. A malformed request returns 400 and a provider outage can return 503. Keep the attempt unresolved in all these cases, including if the preview lacks a slot or the server lacks this route.
+- Only `confirmed` and `failed` establish an outcome. The server verifies Ed25519 over the landed transaction, its sole signer and fee payer, all Phoenix instruction bytes in order, and every account and permission. It accepts a refreshed blockhash, reordered static keys and recognized account-free Compute Budget settings. It rejects address lookup tables, other instructions and any landing outside slots `receiptSlot + 1` through `receiptSlot + 150`, inclusive.
+- The server keeps private SHA-256 digests of the wallet-bound preview and its instructions, plus the slot and expiry, for 30 days. A new session for the same wallet can check the original attempt. Multiple identical previews that could explain the same receipt stay unresolved. The lookup is read-only and never signs, forwards or publishes a transaction.
+- Refresh the private account independently. A visible position can be managed with a fresh close review even while an entry receipt is unresolved. The position alone cannot identify a particular attempt. Never resubmit automatically. A withdrawal always requires a separate review.
 
 ## Leverage and position size
 

@@ -119,7 +119,7 @@ class Store(context: Context) {
         synchronized(submissions) {
             val current = submissions.getString(key, null)?.let { Attempt.decode(it) }
             // An interrupted signature write may leave the original pending marker.
-            (current == expected || current == expected.copy(signature = null)) && saveStatus(key, null)
+            (current == expected || current == expected.unsigned()) && saveStatus(key, null)
         }
     }
 

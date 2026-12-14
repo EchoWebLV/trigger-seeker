@@ -15,6 +15,7 @@ import { guidePlans } from './leverage-guide.js'
 import { Social, check, validSymbol, setupId, requirePlan, orderSizing, requireSizing } from './social.js'
 import { preview, syncWallet, rpcUrl } from './phoenix.js'
 import { checkExecution } from './market-order.js'
+import { rememberMarketPreview } from './order-receipt.js'
 import { readExposure, requireFreshExposure } from './exposure.js'
 import { createFunds } from './funds.js'
 
@@ -185,9 +186,9 @@ async function route(req, url) {
   }
   check(viewer, 'Reconnect to Trigger', 401)
   limit(viewer.id, 60)
-  if (a === 'phoenix-intent' || a === 'phoenix-register') {
+  if (a === 'phoenix-intent' || a === 'phoenix-register' || a === 'phoenix-order-receipt') {
     check(!url.search, 'Unexpected account parameters.')
-    limit(a + ':' + viewer.id, 12)
+    limit(a + ':' + viewer.id, a === 'phoenix-order-receipt' ? 36 : 12)
     return funds(a, token, body)
   }
   let sizing
@@ -221,8 +222,10 @@ async function route(req, url) {
         if (copying) return copy.verify(body)
         if (body.setupId !== undefined) return verify()
       })
-      check(store.session(token)?.id === viewer.id, 'Please sign in again.', 401)
+      const current = store.session(token)
+      check(current?.id === viewer.id && current.address === result.address, 'Please sign in again.', 401)
       if (result.exposure) requireFreshExposure(result.exposure)
+      if (result.receiptSlot) rememberMarketPreview(store, result)
       return result
     }
     try {

@@ -43,6 +43,7 @@ data class Order(
     val expires: Long, val createsAccount: Boolean, val entryTicks: Long, val stopTicks: Long,
     val targetTicks: Long, val baseLots: Long,
     val execution: String? = null, val limitTicks: Long? = null, val limit: Double? = null,
+    val receiptSlot: Long? = null,
 ) {
     internal val market get() = requireNotNull(phoenixMarkets[symbol]?.takeIf { it.liveEnabled }) { REJECT }
 
@@ -170,6 +171,10 @@ fun JSONObject.checkedOrder(
 ): Order = checkedOrder(expectedAddress, expectedSymbol, requested.side,
     Levels(requested.entry, requested.stop, requested.target), amount, now)
 
+// Old previews have no simulation slot. Invalid metadata must never enable reconciliation.
+internal fun JSONObject.receiptSlot(): Long? = (opt("receiptSlot") as? Number)?.toString()
+    ?.toLongOrNull()?.takeIf { it in 1..9_007_199_254_740_991L }
+
 internal fun JSONObject.checkedOrder(
     expectedAddress: String, expectedSymbol: String, expectedSide: String, requested: Levels, amount: Double,
     now: Long = System.currentTimeMillis(), execution: String? = null,
@@ -185,6 +190,7 @@ internal fun JSONObject.checkedOrder(
         getString("entryTicks").toLong(), getString("stopTicks").toLong(),
         getString("targetTicks").toLong(), getString("baseLots").toLong(),
         execution, execution?.let { getString("limitTicks").toLong() }, execution?.let { getDouble("limit") },
+        execution?.let { receiptSlot() },
     )
     with(quote) {
         require(address == expectedAddress && symbol == expectedSymbol && side == expectedSide) { REJECT }

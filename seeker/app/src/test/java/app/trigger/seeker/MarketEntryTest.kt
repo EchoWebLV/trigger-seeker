@@ -295,7 +295,7 @@ class MarketEntryTest {
     }
 
     @Test fun marketReceiptPersistsExecutionButNeverGuessesConfirmation() = runBlocking {
-        val marker = Attempt("SOL", "Long", now, "receipt", market = true)
+        val marker = Attempt("SOL", "Long", now, checkedTxId(ByteArray(64) { 1 }), market = true)
         val restored = Attempt.decode(marker.encode())
         assertTrue(restored.market)
         assertEquals(ReceiptState.Pending, restored.receipt)

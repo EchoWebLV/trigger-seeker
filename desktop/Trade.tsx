@@ -31,7 +31,9 @@ import { LeverageSuggestion } from './LeverageSuggestion'
 import { allowsGuide, readGuide } from './guide'
 import { AccountLink, PhoenixPanel } from './Phoenix'
 import { pendingFunds, usePhoenixAccount, useReceipt, withWalletLock } from './phoenixAccount'
-import { currentAccount, shortfall, type PhoenixAccount } from './funds'
+import { currentAccount, shortfall, type Holding, type PhoenixAccount } from './funds'
+import { orderLookup, type OrderReceipt } from './marketReceipt'
+import { OrderStatus } from './OrderStatus'
 import './leverage.css'
 import { categoryOf, liveRestriction, ownershipLabel } from './markets'
 import { ArrowUpRight, ShieldCheck } from 'lucide-react'
@@ -84,7 +86,7 @@ type Props = {
   onDone: () => void
 }
 type Approval = { preview: Preview; exposure?: Exposure; revoked?: boolean }
-type OrderReceipt = { id: string; started: number; signature?: string; execution?: 'market' }
+type Panel = 'overview' | 'register' | 'deposit' | Holding
 
 function matchesSetup(strategy: Setup, latest?: Setup, now = Date.now()) {
   return (
@@ -169,11 +171,18 @@ export function Trade({
   const [openedAt] = useState(Date.now)
   const [verifiedOrder, verifyOrder] = useState('')
   const [clearing, setClearing] = useState(false)
+  const [temporary, keepTemporary] = useState<{ key: string; saved: string; value: OrderReceipt }>()
   // Earlier versions stored just a signature or 'pending'. Start their wait at reopen.
-  const marker = user?.address ? storage<string | OrderReceipt | null>(receiptKey, null) : null
-  const sent = typeof marker === 'string' ? marker : marker ? marker.signature || 'pending' : ''
-  const marketReceipt = typeof marker === 'object' && marker?.execution === 'market'
-  const started = marker && typeof marker !== 'string' ? marker.started : openedAt
+  const stored = user?.address ? storage<string | OrderReceipt | null>(receiptKey, null) : null
+  const storedVersion = JSON.stringify(stored)
+  const unsaved = temporary?.key === receiptKey && temporary.saved === storedVersion
+  const marker = unsaved ? temporary.value : stored
+  const sent = !!marker
+  const lookup = orderLookup(marker)
+  const started =
+    marker && typeof marker === 'object' && Number.isSafeInteger(marker.started) && marker.started > 0
+      ? marker.started
+      : openedAt
   const orderVersion = JSON.stringify(marker)
   function recordOrder(value: OrderReceipt | null) {
     save(receiptKey, value)
@@ -184,21 +193,25 @@ export function Trade({
   const [time, tick] = useState(Date.now())
   const wallet = !!session?.user.address
   const connect = () => onWallet({ execution, order, leverage, side, budget, riskMode, entry, stop, target })
-  const [panel, manage] = useState<'overview' | 'register' | 'deposit'>()
-  const receiptStatus = useReceipt(session, sent && sent !== 'pending' ? sent : undefined)
-  const uncertain = sent === 'pending' || receiptStatus.state === 'unknown'
-  const settled =
-    sent !== 'pending' && (receiptStatus.state === 'confirmed' || receiptStatus.state === 'failed')
+  const [panel, manage] = useState<Panel>()
+  const receiptStatus = useReceipt(session, busy ? undefined : lookup, orderVersion)
+  const uncertain = sent && !busy && receiptStatus.state === 'unknown'
+  const settled = receiptStatus.state === 'confirmed' || receiptStatus.state === 'failed'
   const snapshot = usePhoenixAccount((live || sent) && wallet ? session : null)
   const { refreshAfterReceipt, snapshotId } = snapshot
+  // Neither the account seen before wallet handoff nor the one seen while
+  // checking a receipt can stand in for a read after settlement.
+  const readVersion = sent && !busy ? (settled ? 'settled:' : 'returned:') + orderVersion : ''
   const [orderRead, setOrderRead] = useState<{ version: string; id: number }>()
   useLayoutEffect(() => {
-    if (settled) setOrderRead({ version: orderVersion, id: refreshAfterReceipt() })
-  }, [settled, orderVersion, refreshAfterReceipt])
-  const awaitingRead = settled && (orderRead?.version !== orderVersion || snapshotId < orderRead.id)
-  const funds = awaitingRead ? { ...snapshot, account: undefined } : snapshot
+    if (readVersion) setOrderRead({ version: readVersion, id: refreshAfterReceipt() })
+  }, [readVersion, refreshAfterReceipt])
+  const awaitingRead =
+    sent && (!readVersion || orderRead?.version !== readVersion || snapshotId < orderRead.id)
+  const funds = awaitingRead ? { ...snapshot, loading: true, account: undefined } : snapshot
   const { account, pending } = funds
-  const canVerify = uncertain && !!account && Date.now() >= started + 90_000
+  const wait = Math.max(0, Math.ceil((started + 90_000 - Date.now()) / 1000))
+  const canVerify = uncertain && !!account && wait === 0
   const canClear = (settled && !!account) || (canVerify && verifiedOrder === orderVersion)
   const [rawConfig, publishConfig] = useTicketData<SizingConfig>(
     sent ? null : 'sizing/' + m.symbol,
@@ -303,7 +316,7 @@ export function Trade({
     if (marketOrder && accountPosition(a) !== marketIntent.current?.exposure.netBaseLots)
       throw Error('Your open position changed. Check your Phoenix account again.')
   }
-  function openPanel(page: 'overview' | 'register' | 'deposit') {
+  function openPanel(page: Panel) {
     set(undefined)
     accept(undefined)
     warn('')
@@ -662,14 +675,29 @@ export function Trade({
     checkReview()
     await withWalletLock(address, async () => {
       const tracked = { id: crypto.randomUUID(), started: Date.now(), execution: quote.execution }
-      const signature = await sendOrder(quote, request, () => {
-        checkReview()
-        recordOrder(tracked)
-        set(undefined)
-        accept(undefined)
-      })
-      if (storage<OrderReceipt | null>(receiptKey, null)?.id === tracked.id)
-        recordOrder({ ...tracked, signature })
+      await sendOrder(
+        quote,
+        request,
+        () => {
+          checkReview()
+          recordOrder(tracked)
+          set(undefined)
+          accept(undefined)
+        },
+        (result) => {
+          const previous = storage<OrderReceipt | null>(receiptKey, null)
+          if (previous?.id !== tracked.id) return
+          const value = { ...tracked, ...result }
+          try {
+            recordOrder(value)
+          } catch (error) {
+            // Only the larger wallet response can fall back to this ticket.
+            // The pre-dispatch write above must always succeed.
+            if (!result.candidate && !result.signature) throw error
+            keepTemporary({ key: receiptKey, saved: JSON.stringify(previous), value })
+          }
+        },
+      )
     })
   }
 
@@ -762,7 +790,7 @@ export function Trade({
             throw Error('Refresh your Phoenix account before clearing this order.')
         }
         assertSession(session)
-        if (!mounted.current || JSON.stringify(storage(receiptKey, null)) !== orderVersion)
+        if (!mounted.current || JSON.stringify(storage(receiptKey, null)) !== storedVersion)
           throw Error('The previous order changed. Check its status again.')
         recordOrder(null)
         setLeverage(1)
@@ -784,81 +812,21 @@ export function Trade({
         back={() => manage(undefined)}
       />
     )
-  const link = (
-    <a
-      className="link external"
-      href={'https://www.phoenix.trade/markets/' + m.symbol}
-      target="_blank"
-      rel="noreferrer"
-    >
-      View orders on Phoenix <ArrowUpRight />
-    </a>
-  )
   if (sent)
     return (
       <>
-        {sent === 'pending' ? (
-          <>
-            <h3>{busy ? 'Waiting for wallet' : 'Check Phoenix before retrying'}</h3>
-            <p>
-              {busy
-                ? 'Review the transaction in your wallet.'
-                : 'Trigger received no confirmation. The order may still have been sent. Check your wallet and open Phoenix orders to avoid submitting a duplicate.'}
-            </p>
-          </>
-        ) : (
-          <>
-            <h3 role="status">
-              {receiptStatus.state === 'confirmed'
-                ? 'Confirmed on Solana'
-                : receiptStatus.state === 'failed'
-                  ? 'Failed on Solana'
-                  : receiptStatus.state === 'unknown'
-                    ? 'Status unknown'
-                    : 'Submitted to Solana'}
-            </h3>
-            <p>
-              {marketReceipt
-                ? receiptStatus.state === 'confirmed'
-                  ? 'Market order filled in full. Check your Phoenix account for the current position and exits.'
-                  : receiptStatus.state === 'failed'
-                    ? 'Market order failed. No entry filled. Network fees may apply.'
-                    : 'Fill unconfirmed. Check your wallet and Phoenix account before placing another order.'
-                : 'A passive limit can rest without filling. Check positions and resting orders before placing another order.'}
-            </p>
-            <a
-              className="secondary wide"
-              href={'https://solscan.io/tx/' + sent}
-              target="_blank"
-              rel="noreferrer"
-            >
-              Check transaction ↗
-            </a>
-            {receiptStatus.state === 'unknown' && (
-              <button type="button" className="link" onClick={receiptStatus.retry}>
-                Check status again
-              </button>
-            )}
-          </>
-        )}
-        <button
-          type="button"
-          className="primary wide"
-          disabled={busy || clearing}
-          onClick={() => openPanel('overview')}
-        >
-          My Phoenix account
-        </button>
-        <small>
-          {settled && !account
-            ? funds.loading
-              ? 'Checking Phoenix for positions and resting orders…'
-              : 'Open My Phoenix account to refresh your balance.'
-            : 'Close a filled position on Phoenix, then withdraw USDC to your wallet.'}
-        </small>
-        {link}
+        <OrderStatus
+          symbol={m.symbol}
+          marker={marker}
+          unsaved={unsaved}
+          lookup={lookup}
+          receipt={receiptStatus}
+          funds={funds}
+          busy={busy}
+          clearing={clearing}
+          open={openPanel}
+        />
         {uncertain &&
-          !busy &&
           !clearing &&
           (canVerify ? (
             <label className="accept">
@@ -869,12 +837,10 @@ export function Trade({
               />
               I checked my wallet and Phoenix for this order.
             </label>
+          ) : wait > 0 ? (
+            <small>To avoid a duplicate, you can clear this order in {wait}s.</small>
           ) : (
-            <small>
-              {Date.now() < started + 90_000
-                ? 'Wait 90 seconds before clearing an uncertain order.'
-                : 'Open My Phoenix account to refresh your balance.'}
-            </small>
+            <small>Refresh your position before clearing this order.</small>
           ))}
         {error && (
           <p className="error" role="alert">
@@ -887,7 +853,7 @@ export function Trade({
           disabled={busy || clearing || !canClear}
           onClick={clearOrder}
         >
-          {clearing ? 'Checking Phoenix…' : 'I checked Phoenix · New order'}
+          {clearing ? 'Checking Phoenix…' : settled ? 'New order' : 'Clear checked order'}
         </button>
       </>
     )

@@ -137,6 +137,10 @@ export class Social {
       ${schema}
       CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY, name TEXT UNIQUE COLLATE NOCASE, address TEXT UNIQUE);
       CREATE TABLE IF NOT EXISTS sessions(hash TEXT PRIMARY KEY, uid TEXT, until INTEGER);
+      CREATE TABLE IF NOT EXISTS market_previews(hash TEXT NOT NULL, intent TEXT NOT NULL, slot INTEGER NOT NULL, until INTEGER NOT NULL);
+      CREATE INDEX IF NOT EXISTS market_preview_hash ON market_previews(hash);
+      CREATE INDEX IF NOT EXISTS market_preview_intent ON market_previews(intent,slot);
+      CREATE INDEX IF NOT EXISTS market_preview_expiry ON market_previews(until);
       CREATE TABLE IF NOT EXISTS challenges(msg TEXT PRIMARY KEY, address TEXT, until INTEGER);
       CREATE TABLE IF NOT EXISTS posts(id TEXT PRIMARY KEY, uid TEXT,symbol TEXT,body TEXT,side TEXT,link TEXT,ts INTEGER);
       CREATE TABLE IF NOT EXISTS comments(id TEXT PRIMARY KEY,uid TEXT,thread TEXT,body TEXT,ts INTEGER);

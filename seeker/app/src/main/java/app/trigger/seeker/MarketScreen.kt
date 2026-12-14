@@ -125,7 +125,8 @@ fun MarketScreen(model: TriggerModel, room: Room) {
             }
             if (model.user?.wallet == true) {
                 Rule()
-                LinkRow("Phoenix account", if (model.funds?.pending == true) "Check transaction" else null,
+                LinkRow("My live positions", if (model.funds?.pending == true) "Check transaction"
+                    else "View and close private Phoenix positions",
                     IconArt.Wallet) { model.openFunds() }
             }
             UpcomingNotice(model, market.symbol, onMarket = true)

@@ -10,7 +10,7 @@ import {
 import type { Wallet, WalletAccount } from '@wallet-standard/base'
 import type { StandardConnectFeature } from '@wallet-standard/features'
 import bs58 from 'bs58'
-import { marketReceiptKey, verifyMarketSignature } from './marketReceipt.ts'
+import { marketReceiptKey, verifyMarketSignature, type OrderReceipt } from './marketReceipt.ts'
 import type { MarketFilter } from './markets'
 import type { Exposure } from './leverage'
 import type { FundsPreview, FundsRequest } from './funds'
@@ -167,6 +167,7 @@ export type Room = {
 export type Replay = { ts: number; px: number; exit: number; end: number; side: Side; net: number }
 export type Preview = {
   transaction: string
+  receiptSlot?: number
   address: string
   execution?: 'market'
   limitTicks?: string
@@ -390,6 +391,7 @@ export async function sendOrder(
   preview: Preview,
   request: import('./order').Request,
   beforeDispatch: () => void,
+  record: (result: Pick<OrderReceipt, 'signature' | 'candidate' | 'declined'>) => void,
 ) {
   if (preview.expires < Date.now()) throw Error('Order preview expired. Request a fresh quote.')
   const { checkedOrder } = await import('./order')
@@ -403,15 +405,32 @@ export async function sendOrder(
   // checkedOrder requires exactly one signer. Preserve a private copy of
   // the message before handing the mutable wire bytes to an external wallet.
   const message = signer ? transaction.slice(65) : undefined
+  const { transaction: original, receiptSlot } = preview
   beforeDispatch()
-  const [submitted] = await feature.signAndSendTransaction({
-    account,
-    chain: 'solana:mainnet',
-    transaction,
-  })
-  const signature = checkedSignature(submitted?.signature)
-  if (message && signer) await verifyMarketSignature(signer, message, signature)
-  return signature
+  let signature: string
+  try {
+    const [submitted] = await feature.signAndSendTransaction({
+      account,
+      chain: 'solana:mainnet',
+      transaction,
+    })
+    signature = checkedSignature(submitted?.signature)
+  } catch (error) {
+    // A wallet error after handoff cannot rule out a submission. Retain the
+    // attempt and never display arbitrary wallet text as a settlement result.
+    record({ declined: (error as { code?: number } | null)?.code === 4001 })
+    return
+  }
+  if (message && signer) {
+    // Persist first so an interrupted verifier cannot discard the wallet ID.
+    record({ candidate: { signature, transaction: original, receiptSlot } })
+    try {
+      await verifyMarketSignature(signer, message, signature)
+    } catch {
+      return
+    }
+  }
+  record({ signature })
 }
 export function checkedSignature(signature?: Uint8Array) {
   if (!(signature instanceof Uint8Array) || signature.length !== 64 || !signature.some((byte) => byte !== 0))

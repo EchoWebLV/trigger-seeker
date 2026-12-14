@@ -95,10 +95,12 @@ fun PositionsScreen(model: TriggerModel, room: Room) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = Pad, vertical = 12.dp)) {
         item {
             MarketTitle(model, "Positions")
-            LinkRow("Phoenix account", if (model.funds?.pending == true) "Check transaction"
-                else "Deposit USDC, close live positions and withdraw", IconArt.Wallet) { model.openFunds() }
+            PrivatePositions(model, model.symbol)
+            Spacer(Modifier.height(16.dp))
             Rule()
             Spacer(Modifier.height(14.dp))
+            Heading("Shared positions · ${model.symbol}", 20)
+            Spacer(Modifier.height(6.dp))
             Body(if (room.market.tokenized) "Paper trades simulate tokenized reference prices. Phoenix positions are perpetual contracts. Neither gives ownership of the underlying asset."
                 else "Shared by Trigger participants. Paper trades are simulations. Phoenix positions reflect the latest sync.")
             if (!room.market.liveEnabled) Body(room.market.paperOnlyReason)

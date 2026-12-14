@@ -89,6 +89,7 @@ internal fun Page.keepLiveDraft(before: User?, after: User?, sameOrigin: Boolean
 internal class FundsPanel(private val draft: TicketDraft?, val action: FundsAction?) {
     val inTicket get() = draft != null
     val sizingUsd get() = draft?.sizingUsd
+    var review by mutableStateOf<FundsPreview?>(null)
 }
 
 // Market prices are public, but only within the server that supplied them.
@@ -983,7 +984,14 @@ class TriggerModel(application: Application) : AndroidViewModel(application) {
     }
 
     internal suspend fun checkOrderReceipt(marker: Attempt) {
-        if (marker === attempt) marker.checkReceipt(::receipt)
+        val api = service
+        fun current() = marker === attempt && api === service && api.token != null &&
+            user?.wallet == true && store.matches(api)
+        if (!current()) return
+        marker.checkReceipt(reconcile = { candidate ->
+            require(current())
+            api.post("phoenix-order-receipt", *candidate.fields()).also { require(current()) }
+        }, fetchState = ::receipt)
     }
 
     internal fun acknowledgeFunds(session: FundsSession, marker: FundsAttempt) = runAction {
@@ -995,16 +1003,23 @@ class TriggerModel(application: Application) : AndroidViewModel(application) {
             panel === fundsPanel && store.matches(api)) { "Wallet session changed." }
     }
 
-    internal fun previewFunds(session: FundsSession, panel: FundsPanel, request: FundsRequest,
-                              ready: (FundsPreview) -> Unit) = runAction { api ->
+    internal fun reviewClose(session: FundsSession, position: WalletPosition) {
+        if (busy || fundsPanel != null || funds !== session || session.pending || position.market == null) return
+        openFunds()
+        val panel = fundsPanel ?: return
+        previewFunds(session, panel, FundsRequest(FundsAction.Close, position = position))
+    }
+
+    internal fun previewFunds(session: FundsSession, panel: FundsPanel, request: FundsRequest) = runAction { api ->
         checkFundsSession(api, session, panel)
-        request.check(session.requireReady(), session.address, System.currentTimeMillis())
+        session.checkForReview(request)
+        checkFundsSession(api, session, panel)
         val response = api.post("phoenix-intent", *request.fields())
         checkFundsSession(api, session, panel)
         val preview = FundsPreview.from(response, request, session.requireReady(), System.currentTimeMillis())
         checkFundsSession(api, session, panel)
         preview.check(session.requireReady(), System.currentTimeMillis())
-        ready(preview)
+        panel.review = preview
     }
 
     internal fun submitFunds(host: ComponentActivity, session: FundsSession, panel: FundsPanel,
@@ -1224,7 +1239,7 @@ class TriggerModel(application: Application) : AndroidViewModel(application) {
                     pending = Attempt(order.symbol, order.side, System.currentTimeMillis(), market = ticket.market),
                     persist = { store.saveAttempt(key, it) },
                     update = { if (api == service) attempt = it },
-                    marketReceipt = if (ticket.market) MarketReceipt(order.address, bytes) else null,
+                    marketReceipt = if (ticket.market) MarketReceipt(order.address, order.transaction, order.receiptSlot) else null,
                 ) {
                     require(api == service) { "Wallet session changed." }
                     monitor.check(preview)
@@ -1234,9 +1249,12 @@ class TriggerModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         } finally {
+            if (api === service && attempt != null) funds?.orderReturned()
             awaitingWallet = false
         }
-        if (api == service) notice(if (ticket.market) "Submitted. Checking market order confirmation."
-            else "Submitted. Check fills on Phoenix before choosing to share.")
+        if (api == service && attempt?.signature != null) {
+            notice(if (ticket.market) "Submitted. Checking market order confirmation."
+                else "Submitted. Check fills on Phoenix before choosing to share.")
+        }
     }
 }
