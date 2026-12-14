@@ -12,6 +12,25 @@ export type OrderReceipt = {
   declined?: boolean
 }
 
+// Unlike optional UI preferences, a damaged or unreadable wallet marker
+// must never be treated as an empty slot. Keep the exact bytes for the lock.
+export function readOrderReceipt(key: string): {
+  marker: OrderReceipt | string | null
+  version: string
+  unavailable?: boolean
+} {
+  let version: string | undefined
+  try {
+    version = localStorage.getItem('trigger:' + key) ?? 'null'
+    const marker = JSON.parse(version)
+    if (marker === null || (marker && (typeof marker === 'string' || typeof marker === 'object')))
+      return { marker, version }
+  } catch {
+    // Use the same safety wait and manual review as an interrupted legacy order.
+  }
+  return { marker: 'pending', version: version ?? '', unavailable: version === undefined }
+}
+
 export function validSignature(value: unknown): value is string {
   if (typeof value !== 'string' || value.length < 64 || value.length > 88) return false
   const bytes = bs58.decodeUnsafe(value)
@@ -32,8 +51,11 @@ export function orderLookup(marker: OrderReceipt | string | null): Candidate | s
     return
   if ('candidate' in marker) {
     if (marker.execution !== 'market' || !validSignature(marker.candidate?.signature)) return
-    // A conflicting marker must never fall back to the generic receipt endpoint.
-    return 'signature' in marker ? { ...marker.candidate, receiptSlot: undefined } : marker.candidate
+    // Preserve the transaction link, but never verify unknown or conflicting formats.
+    const known =
+      Object.keys(marker).every((key) => ['id', 'started', 'execution', 'candidate'].includes(key)) &&
+      Object.keys(marker.candidate).every((key) => ['signature', 'transaction', 'receiptSlot'].includes(key))
+    return known ? marker.candidate : { ...marker.candidate, receiptSlot: undefined }
   }
   // Recognize only the original exact-receipt shape. Unknown versions or
   // flattened candidate metadata cannot authorize a signature-only check.

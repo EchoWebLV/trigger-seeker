@@ -1,6 +1,7 @@
 import { RefreshCw } from 'lucide-react'
 import { Token } from './Art'
 import { AccountLink } from './Phoenix'
+import { entryPrice, HoldingPnl, TotalPnl } from './HoldingPnl'
 import { canClose, type Holding } from './funds'
 import { type Session, number, levelPrice } from './model'
 import { usePhoenixAccount } from './phoenixAccount'
@@ -30,9 +31,14 @@ export function LivePositions({ session, portfolio, current, available, visit, m
       {portfolio && <AccountLink state={state} open={manageFunds} />}
       <div className="myPhoenixHead">
         <b>My positions</b>
-        <span className="crossStatus" data-ready={!!account}>
+        <span
+          className="crossStatus"
+          data-ready={!!account}
+          title={positions?.length ? 'Checks Phoenix about every 5 seconds while visible' : undefined}
+        >
           Phoenix · Cross
         </span>
+        {positions && <TotalPnl positions={positions} />}
         <button
           type="button"
           className="myRefresh"
@@ -61,12 +67,13 @@ export function LivePositions({ session, portfolio, current, available, visit, m
           )}
           {positions?.map((p) => {
             const long = p.netBaseLots > 0
+            const side = long ? 'Long' : 'Short'
             const label = (
               <>
                 <Token symbol={p.symbol} />
                 <span>
                   <b>{p.symbol}</b>
-                  <span data-tone={long ? 'gain' : 'loss'}>{long ? 'Long' : 'Short'}</span>
+                  <span data-tone={long ? 'gain' : 'loss'}>{side}</span>
                 </span>
               </>
             )
@@ -76,7 +83,7 @@ export function LivePositions({ session, portfolio, current, available, visit, m
                   <button
                     type="button"
                     className="myInstrument"
-                    aria-label={'View ' + p.symbol + ' market'}
+                    aria-label={'View ' + p.symbol + ' market, ' + side + ' position'}
                     onClick={() => visit(p.symbol)}
                   >
                     {label}
@@ -89,12 +96,17 @@ export function LivePositions({ session, portfolio, current, available, visit, m
                   {p.size.toLocaleString('en-US', { maximumFractionDigits: 12 })}
                 </div>
                 <div className="myMetric">
+                  <span>Entry</span>
+                  {entryPrice(p)}
+                </div>
+                <div className="myMetric">
                   <span>Mark</span>
                   {levelPrice(p.mark)}
                 </div>
                 <div className="myMetric">
                   <span>Value</span>${number(p.mark * p.size)}
                 </div>
+                <HoldingPnl holding={p} />
                 {canClose(p) ? (
                   <button
                     type="button"

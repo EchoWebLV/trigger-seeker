@@ -324,6 +324,102 @@ test('private account retains positions even without surplus and bounds withdraw
   }
 })
 
+test('private holdings use signed quote basis per market at the snapshot mark, even between ticks', async () => {
+  const { read, cross, calls, client } = await setup(short)
+  client.api.markets = () => assert.fail('Unexpected market lookup')
+  cross.positions[0].virtualQuotePositionLots = '26000000'
+  cross.positions.push({
+    symbol: 'SOL',
+    basePositionLots: '43',
+    virtualQuotePositionLots: '-25797900',
+    entryPriceTicks: '6000',
+    entryPriceUsd: '60',
+  })
+  cross.margin.positions.SOL = { positionValue: quote(25800000) }
+  cross.margin.unrealizedPnl = quote(-397900)
+  cross.margin.unsettledFundingOwed = quote(-1000000)
+  assert.deepEqual((await read()).positions, [
+    { symbol: 'BTC', netBaseLots: -4, size: 0.0004, mark: 66000, entryUsd: 65000, unrealizedPnlUsd: -0.4 },
+    {
+      symbol: 'SOL',
+      netBaseLots: 43,
+      size: 0.43,
+      mark: 60,
+      entryUsd: 25.7979 / 0.43,
+      unrealizedPnlUsd: 0.0021,
+    },
+  ])
+  assert.deepEqual(
+    calls.map((c) => c.method ?? c.options),
+    ['getMultipleAccounts', { traderPdaIndex: 0 }, 'getAccountInfo'],
+  )
+  cross.margin.positions.SOL.positionValue = quote(25795700)
+  cross.margin.unrealizedPnl = quote(-402200)
+  const sol = (await read()).positions[1]
+  assert.equal(sol.mark, 59.99)
+  assert.equal(sol.entryUsd, 25.7979 / 0.43)
+  assert.equal(sol.unrealizedPnlUsd, -0.0022)
+})
+
+test('small gains, losses and breakeven refresh across size and side changes, flat positions disappear', async () => {
+  const { read, cross } = await setup()
+  for (const [netBaseLots, basis, entryUsd, unrealizedPnlUsd] of [
+    [1, -119999, 0.119999, 0.000001],
+    [2, -240000, 0.12, 0],
+    [-1, 119999, 0.119999, -0.000001],
+    [-1, 120001, 0.120001, 0.000001],
+  ]) {
+    cross.positions = [
+      { symbol: 'DOGE', basePositionLots: String(netBaseLots), virtualQuotePositionLots: String(basis) },
+    ]
+    cross.margin.positions.DOGE = { positionValue: quote(netBaseLots * 120000) }
+    assert.deepEqual((await read()).positions, [
+      { symbol: 'DOGE', netBaseLots, size: Math.abs(netBaseLots), mark: 0.12, entryUsd, unrealizedPnlUsd },
+    ])
+  }
+  cross.positions = [{ symbol: 'DOGE', basePositionLots: '0', virtualQuotePositionLots: '0' }]
+  cross.margin.positions.DOGE = { positionValue: quote(0) }
+  assert.deepEqual((await read()).positions, [])
+})
+
+test('entry uses base units for negative lot decimals and read-only markets', async () => {
+  const { read, cross } = await setup()
+  cross.positions = [
+    { symbol: 'PUMP', basePositionLots: '1', virtualQuotePositionLots: '-125000' },
+    { symbol: 'UNKNOWN', basePositionLots: '-1', virtualQuotePositionLots: '3100000' },
+  ]
+  cross.margin.positions.PUMP = { positionValue: quote(123400) }
+  cross.margin.positions.UNKNOWN = { positionValue: quote(-3000000) }
+  assert.deepEqual((await read()).positions, [
+    {
+      symbol: 'PUMP',
+      netBaseLots: 1,
+      size: 100,
+      mark: 0.001234,
+      entryUsd: 0.00125,
+      unrealizedPnlUsd: -0.0016,
+    },
+    { symbol: 'UNKNOWN', netBaseLots: -1, size: 0.1, mark: 30, entryUsd: 31, unrealizedPnlUsd: 0.1 },
+  ])
+})
+
+test('missing or malformed basis leaves a usable holding and never enters a close review', async () => {
+  const { read, cross, review, sessions } = await setup(long)
+  cross.margin.unrealizedPnl = quote(0)
+  for (const basis of [undefined, null, -33600000, '0', '33600000', '-1.5', '-2e7', '-9007199254740992']) {
+    cross.positions[0].virtualQuotePositionLots = basis
+    assert.deepEqual((await read()).positions, [{ symbol: 'SOL', size: 0.56, netBaseLots: 56, mark: 60 }])
+  }
+  const withoutBasis = await review()
+  cross.positions[0].virtualQuotePositionLots = '-33600000'
+  const close = await review()
+  assert.equal(close.transaction, withoutBasis.transaction)
+  assert.ok(!('entryUsd' in close) && !('unrealizedPnlUsd' in close))
+  const pending = read()
+  sessions.set('main', { id: 'u', address: program })
+  await assert.rejects(pending, { status: 401 })
+})
+
 test('bad snapshots, stale chain data, wrong token owner, missing fee or upstream outage never imply an empty trader', async () => {
   for (const change of [
     ({ accounts }) => accounts.pop(),
@@ -363,6 +459,7 @@ test('rejects unknown fields, destinations, invalid amounts and positions before
     { ...long.request, netBaseLots: 1.5 },
     { ...long.request, mark: '60' },
     { ...long.request, amountUsd: 1 },
+    { ...long.request, entryUsd: 60, unrealizedPnlUsd: 0 },
     { ...long.request, symbol: 'UNKNOWN' },
   ]) {
     await assert.rejects(review(request), { status: 400 })

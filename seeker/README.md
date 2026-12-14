@@ -21,7 +21,7 @@ For distribution, supply your production origin at build time. The Gradle proper
 ./gradlew :app:assembleRelease -PtriggerOrigin=https://example.com
 ```
 
-Replace the example with your HTTPS origin. The 1.8.1 release (version code 10) is non-debuggable with shrinking disabled because R8 removed a Room constructor needed at startup by WorkManager. Before re-enabling shrinking, verify a clean install, scheduled alerts and wallet login. Sign the release APK with your Android certificate and publish Digital Asset Links for the chosen origin before distribution. The project includes no private keys.
+Replace the example with your HTTPS origin. The 1.8.2 release (version code 11) is non-debuggable with shrinking disabled because R8 removed a Room constructor needed at startup by WorkManager. Before re-enabling shrinking, verify a clean install, scheduled alerts and wallet login. Sign the release APK with your Android certificate and publish Digital Asset Links for the chosen origin before distribution. The project includes no private keys.
 
 ## Open a live position
 
@@ -92,6 +92,10 @@ Open **News** from the top bar or **Explore**. Choose **All markets** or a ticke
 4. Once the deposit is confirmed and the fresh account covers your sizing amount, choose **Back to order**. The ticket keeps its amount, levels and leverage through funding. Review the entry, TP and SL and approve the order separately. A confirmed passive limit can remain unfilled.
 5. Check your private positions in **Positions** or from the trade result, even if an order receipt is unconfirmed. **Phoenix account** also shows the count of resting orders. **Close** requests an immediate full-size, reduce-only trade within 1% of the reviewed mark. It cancels if it cannot fill in full. Check positions after confirmation. Other orders may remain open. Manage resting orders on Phoenix.
 6. Closing leaves funds on Phoenix. Choose **Withdraw** to send USDC back to the same connected wallet. The estimated maximum reserves the Phoenix fee. Withdrawal reduces collateral and may increase liquidation risk. Check your wallet for settlement.
+
+When you return to a market ticket after seeing its verified outcome, Trigger rechecks that receipt and your current account. A fresh ticket requires a new Open action and wallet approval. If the result is unknown, check your wallet and position before acknowledging the warning.
+
+**Live P&L** uses the [Phoenix entry and mark](https://docs.phoenix.trade/phoenix/margin-and-risk/entry-price-pnl) for the open position. The dollar value is unrealized, before fees and funding. Servers with no cost basis leave this value unavailable.
 
 Account balances and positions stay in memory. An outstanding transaction leaves a private action, timestamp and optional signature on the device. A market receipt that differs from the original message may also retain its unsigned preview and simulation slot for authenticated verification. A fresh position is visible independently of this check. Trigger polls for confirmation and never resubmits automatically. If confirmation is unavailable, check both the wallet and Phoenix before acting. A local warning can be cleared after 90 seconds with refreshed balances and explicit acknowledgment. Clearing it cannot cancel a transaction.
 

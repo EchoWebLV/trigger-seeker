@@ -36,10 +36,32 @@ private fun Double.decimal() = BigDecimal.valueOf(this)
 private fun BigDecimal.positiveAmount(rounding: RoundingMode) =
     setScale(6, rounding).takeIf { it.signum() > 0 }?.stripTrailingZeros()?.toPlainString().orEmpty()
 
-internal data class WalletPosition(val symbol: String, val lots: Long, val size: Double, val mark: Double) {
+internal data class WalletPosition(
+    val symbol: String, val lots: Long, val size: Double, val mark: Double,
+    val entryUsd: Double? = null, val unrealizedPnlUsd: Double? = null,
+) {
     val market get() = phoenixMarkets[symbol]?.takeIf { it.liveEnabled }
     val units get() = market?.units(abs(lots))?.stripTrailingZeros()?.toPlainString() ?: priceInput(size)
     val side get() = if (lots > 0) "Long" else "Short"
+
+    fun closeRequest() = FundsRequest(FundsAction.Close, position = copy(entryUsd = null, unrealizedPnlUsd = null))
+
+    fun entryText() = entryUsd?.let { displayUsd(it.decimal()) } ?: "Unavailable"
+    fun valueText() = displayUsd(mark.decimal() * size.decimal())
+    fun pnlText() = unrealizedPnlUsd?.let { sign(it) + displayUsd(abs(it).decimal()) } ?: "Unavailable"
+
+    // Phoenix has already accounted for direction. Use absolute entry notional, never cross margin.
+    fun pnlPercent(): String? {
+        val pnl = unrealizedPnlUsd ?: return null
+        val entry = entryUsd ?: return null
+        val percent = abs(pnl).decimal().movePointRight(2)
+            .divide(entry.decimal() * size.decimal(), 2, RoundingMode.HALF_UP)
+        return sign(pnl) + if (pnl != 0.0 && percent.signum() == 0) "<0.01%" else percent.toPlainString() + "%"
+    }
+
+    private fun sign(value: Double) = when { value > 0 -> "+"; value < 0 -> "−"; else -> "" }
+    private fun displayUsd(value: BigDecimal) = if (value.signum() > 0 && value < BigDecimal.ONE.movePointLeft(6))
+        "<$0.000001" else exactUsd(value.setScale(6, RoundingMode.HALF_UP))
 }
 
 internal data class PhoenixAccount(
@@ -68,7 +90,10 @@ internal fun JSONObject.phoenixAccount(wallet: String, now: Long): PhoenixAccoun
         val size = row.decimal("size")
         val mark = row.decimal("mark")
         require(symbol.matches(Regex("[A-Za-z0-9._-]{1,32}")) && lots != 0L && size > 0 && mark > 0) { FUNDS_CHANGED }
-        val position = WalletPosition(symbol, lots, size, mark)
+        // Optional view data is independent of the validated fields required to close.
+        fun metric(key: String) = (row.opt(key) as? Number)?.toDouble()?.takeIf { it.isFinite() }
+        val position = WalletPosition(symbol, lots, size, mark,
+            metric("entryUsd")?.takeIf { it > 0 }, metric("unrealizedPnlUsd"))
         position.market?.let {
             val expected = it.units(abs(lots)).toDouble()
             require(abs(expected - size) <= Math.ulp(expected)) { FUNDS_CHANGED }

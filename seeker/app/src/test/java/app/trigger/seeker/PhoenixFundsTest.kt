@@ -27,6 +27,99 @@ class PhoenixFundsTest {
     )
     private val account get() = snapshot().phoenixAccount(address, now)
 
+    @Test fun privatePerformanceUsesReportedPnlAndUnsignedEntryNotionalForBothDirections() {
+        fun holding(lots: Int, pnl: Double) = snapshot().put("positions", JSONArray().put(
+            row().put("netBaseLots", lots).put("size", .43).put("entryUsd", 50).put("unrealizedPnlUsd", pnl)
+        )).phoenixAccount(address, now).positions.single()
+
+        val long = holding(43, .215)
+        assertEquals(50.0, long.entryUsd!!, 0.0)
+        assertEquals(.215, long.unrealizedPnlUsd!!, 0.0)
+        assertEquals("+$0.215", long.pnlText())
+        assertEquals("+1.00%", long.pnlPercent())
+        val short = holding(-43, -.215)
+        assertEquals("−$0.215", short.pnlText())
+        assertEquals("−1.00%", short.pnlPercent())
+        assertEquals("−$0.000001", holding(-43, -.000001).pnlText())
+        assertEquals("+$0.000123", holding(43, .00012306).pnlText())
+        assertEquals("$0.00", holding(43, -0.0).pnlText())
+        assertEquals("0.00%", holding(43, 0.0).pnlPercent())
+        assertEquals("+<0.01%", holding(43, .000001).pnlPercent())
+        assertEquals("+<$0.000001", holding(43, .00000001).pnlText())
+        val close = long.closeRequest()
+        assertNull(close.position?.entryUsd)
+        assertNull(close.position?.unrealizedPnlUsd)
+        assertEquals(setOf("action", "symbol", "netBaseLots", "mark"),
+            objectOf(*close.fields()).keys().asSequence().toSet())
+    }
+
+    @Test fun missingOrMalformedDisplayFieldsDoNotInventPerformanceOrPreventClose() {
+        fun read(holding: JSONObject) = snapshot().put("positions", JSONArray().put(holding))
+            .phoenixAccount(address, now).positions.single()
+        for (missing in listOf(null, "4.20", false, JSONObject.NULL, JSONObject())) {
+            val value = read(row().put("entryUsd", missing).put("unrealizedPnlUsd", missing))
+            assertEquals(position, value)
+            assertEquals("Unavailable", value.pnlText())
+            assertNull(value.pnlPercent())
+            value.closeRequest().check(account, address, now)
+        }
+        for (invalid in listOf(-1, 0)) {
+            val value = read(row().put("entryUsd", invalid).put("unrealizedPnlUsd", -1.23))
+            assertNull(value.entryUsd)
+            assertEquals("−$1.23", value.pnlText())
+            assertNull(value.pnlPercent())
+        }
+        val entryOnly = read(row().put("entryUsd", .123456))
+        assertEquals(.123456, entryOnly.entryUsd!!, 0.0)
+        assertEquals("Unavailable", entryOnly.pnlText())
+    }
+
+    @Test fun visiblePositionsShareOneFiveSecondPollAndDisappearOnExpiredOrInvalidReads() = runBlocking {
+        var time = now
+        var reads = 0
+        val session = FundsSession(address, null, {
+            when (++reads) {
+                1 -> snapshot().put("positions", JSONArray().put(row().put("unrealizedPnlUsd", -3)))
+                2 -> snapshot().put("asOf", time).put("positions", JSONArray().put(row().put("unrealizedPnlUsd", 4)))
+                3 -> snapshot().put("asOf", time).put("address", "different")
+                else -> snapshot().put("asOf", time).put("positions", JSONArray())
+            }
+        }, { error("Read only") }, { time })
+        assertEquals(0L, session.pollDelay())
+        session.refresh()
+        assertEquals("−$3.00", session.current()!!.positions.single().pnlText())
+        assertEquals(5_000L, session.pollDelay())
+        time += 4_999L
+        assertEquals(1L, session.pollDelay())
+        time++
+        assertEquals(0L, session.pollDelay())
+        session.refresh()
+        assertEquals("+$4.00", session.current()!!.positions.single().pnlText())
+        time += 20_000
+        assertNull(session.current())
+        session.refresh()
+        assertNull(session.current())
+        assertEquals(10_000L, session.pollDelay())
+        session.refresh()
+        assertEquals(10_000L, session.pollDelay())
+        session.orderReturned()
+        assertEquals(0L, session.pollDelay())
+    }
+
+    @Test fun canceledScreenReadNeverDelaysTheNextVisibleAccountCheck() = runBlocking {
+        var first = true
+        val session = FundsSession(address, null, fetch = {
+            if (first) awaitCancellation()
+            snapshot()
+        }, persist = { true }, clock = { now })
+        val interrupted = launch { session.refresh() }
+        yield()
+        interrupted.cancelAndJoin()
+        first = false
+        assertEquals(0L, session.pollDelay())
+        assertEquals(account, session.refresh())
+    }
+
     private fun rejected(block: () -> Unit) {
         assertThrows(IllegalArgumentException::class.java, block)
     }
@@ -275,6 +368,134 @@ class PhoenixFundsTest {
             sent.checkClear(address, { sent }, { error("Terminal receipt needs no cooldown check") }, { now })
             assertFalse(Attempt.decode(sent.encode()).canClear(now))
         }
+    }
+
+    @Test fun onlyAnAlreadySeenTerminalMarketReceiptCanReopenOnANewVisitInTheSameSession() = runBlocking {
+        for (outcome in listOf(ReceiptState.Confirmed, ReceiptState.Failed)) {
+            val marker = Attempt("SOL", "Long", now, id, market = true)
+            fun session() = FundsSession(address, null, { snapshot() }, { error("No handoff") }, { now })
+            val session = session()
+            val visit = TicketVisit()
+            val page = Page.Trade(null)
+            visit.open(page, "SOL", null)
+            val first = visit.current(page, "SOL")!!
+            first.amount = "200"
+            first.leverage = "3"
+            session.markOutcomeSeen(marker)
+            assertFalse(session.canReopen(marker))
+            marker.checkReceipt { outcome }
+            assertFalse(session.canReopen(marker))
+            session.markOutcomeSeen(marker)
+            assertTrue(session.canReopen(marker))
+            assertFalse(first.reopening)
+            assertFalse(session().canReopen(marker))
+            assertFalse(session.canReopen(marker.copy().also { it.checkReceipt { outcome } }))
+            assertFalse(session.canReopen(Attempt.decode(marker.encode())))
+            visit.open(Page.Home(Tab.Positions), "SOL", null)
+            visit.open(page, "SOL", null, session.canReopen(marker))
+            val returning = visit.current(page, "SOL")!!
+            assertTrue(returning.reopening)
+            assertNotSame(first, returning)
+            visit.restart(returning, marker, null, automatic = true)
+            val next = visit.current(page, "SOL")!!
+            assertNotSame(returning, next)
+            assertFalse(next.reopening)
+            assertTrue(next.lastOutcome!!.contains(if (outcome == ReceiptState.Confirmed) "filled" else "failed"))
+            assertEquals("10", next.amount)
+            assertEquals("1", next.leverage)
+            next.amount = "50"
+            visit.restart(returning, marker, null, automatic = true)
+            assertSame(next, visit.current(page, "SOL"))
+            assertEquals("50", next.amount)
+        }
+    }
+
+    @Test fun paperNewsTicketKeepsItsVenueAndLabelsThePreviousOrderAsLive() = runBlocking {
+        val setup = Setup(Discussion("SOL-breakout", listOf(), listOf()), "Breakout", "Long",
+            60.0, 55.0, 65.0, "Trend", "Triggered", limit = 59.0)
+        val page = Page.Trade(setup, startPhoenix = false, newsAmount = 100)
+        val marker = Attempt("BTC", "Short", now, id, market = true)
+        marker.checkReceipt { ReceiptState.Confirmed }
+        val visit = TicketVisit()
+        visit.open(page, "SOL", null, reopening = true)
+        visit.restart(visit.current(page, "SOL")!!, marker, null, automatic = true)
+        val paper = visit.current(page, "SOL")!!
+        assertTrue(paper.paper)
+        assertFalse(paper.isMarket)
+        assertEquals("100", paper.amount)
+        assertEquals("Last Phoenix Live order · BTC short filled · ${timeLabel(now)}", paper.lastOutcome)
+    }
+
+    @Test fun unresolvedLimitsAndUnsavedReceiptsNeverAutoReopen() = runBlocking {
+        val session = FundsSession(address, null, { snapshot() }, { true }, { now })
+        val market = Attempt("SOL", "Short", now - UNKNOWN_WAIT_MS, id, market = true)
+        val invalid = Attempt.decode(JSONObject(market.encode()).put("signature", "bad").toString())
+        for (marker in listOf(market, invalid, market.unsigned(), market.copy(market = false),
+            market.copy().also { it.receiptSaveFailed = true })) {
+            marker.checkReceipt { if (marker === market) ReceiptState.Pending else ReceiptState.Failed }
+            session.markOutcomeSeen(marker)
+            assertFalse(session.canReopen(marker))
+        }
+        val draft = TicketVisit()
+        val page = Page.Trade(null)
+        draft.open(page, "SOL", null)
+        draft.restart(draft.current(page, "SOL")!!, market, null, automatic = false)
+        assertEquals("", draft.current(page, "SOL")!!.amount)
+        assertTrue(draft.current(page, "SOL")!!.lastOutcome!!.contains("unconfirmed"))
+    }
+
+    @Test fun terminalMarketRequiresFreshMatchingAccountAndUnchangedReceiptBeforeClearing() = runBlocking {
+        val marker = Attempt("SOL", "Long", now, id, market = true)
+        marker.checkReceipt { ReceiptState.Confirmed }
+        var current: Attempt? = marker
+        var reads = 0
+        suspend fun verify(result: PhoenixAccount?, during: () -> Unit = {}) {
+            marker.checkClear(address, { current }, { reads++; during(); result }, { now })
+        }
+        for (result in listOf(null, account.copy(address = "different"), account.copy(asOf = now - 20_000))) {
+            rejected { runBlocking { verify(result) } }
+        }
+        rejected { runBlocking { verify(account) { current = marker.copy() } } }
+        current = marker
+        rejected { runBlocking { verify(account) { current = null } } }
+        current = marker
+        verify(account)
+        assertEquals(6, reads)
+        assertFalse(marker.canClearSaved(marker.unsigned()))
+        assertTrue(marker.canClearSaved(marker))
+        assertFalse(marker.canClearSaved(marker.copy(time = now + 1)))
+        assertFalse(marker.canClearSaved(null))
+        marker.receiptSaveFailed = true
+        assertTrue(marker.canClearSaved(marker.unsigned()))
+    }
+
+    @Test fun lateResolutionWhileAcknowledgingUnknownOrderKeepsTheNewOutcomeVisible() {
+        val marker = Attempt("SOL", "Long", now - UNKNOWN_WAIT_MS, id, market = true)
+        rejected {
+            runBlocking {
+                marker.checkClear(address, { marker }, {
+                    marker.checkReceipt { ReceiptState.Confirmed }
+                    account
+                }, { now })
+            }
+        }
+        assertEquals(ReceiptState.Confirmed, marker.receipt)
+    }
+
+    @Test fun latePendingPollCannotUndoAnAlreadyViewedOutcomeOrUnlockAPendingTransfer() = runBlocking {
+        val transfer = FundsAttempt(FundsAction.Withdraw, now)
+        val session = FundsSession(address, transfer, { snapshot() }, { true }, { now })
+        val marker = Attempt("SOL", "Long", now - UNKNOWN_WAIT_MS, id, market = true)
+        val late = CompletableDeferred<ReceiptState>()
+        val earlier = launch { marker.checkReceipt { late.await() } }
+        yield()
+        marker.checkReceipt { ReceiptState.Confirmed }
+        session.markOutcomeSeen(marker)
+        late.complete(ReceiptState.Pending)
+        earlier.join()
+        assertEquals(ReceiptState.Confirmed, marker.receipt)
+        assertFalse(session.canReopen(marker))
+        assertTrue(session.pending)
     }
 
     @Test fun onlyDefinitePreSigningValidationFailuresClearAnInterruptionMarker() = runBlocking {

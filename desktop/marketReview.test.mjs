@@ -7,6 +7,7 @@ import { setup, signature } from './walletFixture.mjs'
 
 const funded = { order: true, registered: true, collateral: 250 }
 const receipt = 'phoenix-receipt/' + signature
+const acknowledge = 'I checked my wallet · New ticket'
 async function ticket(t, { side = 'Long', leverage = 1, manual = false } = {}) {
   const ui = await setup(t, funded)
   const { page, now, responses, button, connect, writes, calls } = ui
@@ -287,7 +288,7 @@ test('a wallet change on an older server retains the unverified ID and opens a f
   assert.match(await dialog.innerText(), /Long/)
   assert.match(await dialog.innerText(), /Mark \$53\.21/)
   assert.equal(await dialog.getByText(/filled in full|No entry filled|Could not match/).count(), 0)
-  assert.ok(await button('Clear checked order').isDisabled())
+  assert.ok(await button(acknowledge).isDisabled())
   await close.click()
   await button('Review close').waitFor()
   assert.match(await dialog.innerText(), /Sell 3\.75 SOL/)
@@ -352,7 +353,7 @@ test('a storage quota failure retains the wallet link in this ticket and the ori
   await button('Review close').waitFor()
   await button('Back to ticket').click()
   await link.waitFor()
-  assert.ok(await button('Clear checked order').isDisabled())
+  assert.ok(await button(acknowledge).isDisabled())
   await button('Close dialog').click()
   await button('Trade SOL').click()
   await dialog.getByText('Order unconfirmed').waitFor()
@@ -398,6 +399,242 @@ for (const state of ['confirmed', 'failed']) {
     assert.deepEqual(await calls(), ['login', 'send'])
   })
 }
+
+test('a seen fill reopens a fresh manual ticket only after rechecking the receipt and position', async (t) => {
+  const { page, button, open, amount, calls, writes, account, request, now, responses } = await ticket(t, {
+    leverage: 2,
+  })
+  await open.click()
+  await page.getByText('Market order filled in full.').waitFor()
+  await page.getByText('No open SOL position').waitFor()
+  await button('Close dialog').click()
+  const held = Promise.withResolvers()
+  await page.route(
+    '**/api/' + receipt,
+    async (route) => {
+      await page.route('**/api/phoenix-account', (read) => held.resolve(read), { times: 1 })
+      await route.fallback()
+    },
+    { times: 1 },
+  )
+  await button('Trade SOL').click()
+  const read = await held.promise
+  assert.equal(await open.count(), 0)
+  await read.fulfill({ json: { ...account, asOf: now } })
+  await page
+    .locator('.tradeForm')
+    .getByText(/Last SOL market order filled/)
+    .waitFor()
+  await page.locator('.crossEstimate').waitFor()
+  assert.equal(await button('New order').count(), 0)
+  assert.equal(await amount.inputValue(), '10')
+  assert.equal(await page.locator('.orderSetup').count(), 0)
+  assert.equal(await page.locator('#ticketLeverage').inputValue(), '1')
+  assert.ok(await open.isEnabled())
+  assert.deepEqual(await calls(), ['login', 'send'])
+  assert.equal(writes.length, 3)
+  delete responses.preview.leverage
+  delete responses.preview.sizingUsd
+  await amount.fill(String(request.usd))
+  await page.locator('.tradeInputs .Stop input').fill(String(request.stop))
+  await page.locator('.tradeInputs .Target input').fill(String(request.target))
+  await open.evaluate((el) => {
+    el.click()
+    el.click()
+  })
+  await page.getByText('Market order filled in full.', { exact: true }).waitFor()
+  assert.deepEqual(await calls(), ['login', 'send', 'send'])
+  assert.equal(writes.length, 4)
+  assert.equal(writes.at(-1).body.setupId, undefined)
+})
+
+test('a different signature on an exact receipt cannot retire a seen order', async (t) => {
+  const { page, button, open, account, responses, calls, writes } = await ticket(t)
+  const key = 'trigger:pending:' + account.address + ':SOL'
+  const marker = () => page.evaluate((k) => JSON.parse(localStorage.getItem(k)), key)
+  // The current GET response omits the signature.
+  await open.click()
+  await page.getByText('Market order filled in full.').waitFor()
+  await page.getByText('No open SOL position').waitFor()
+  const prior = await marker()
+  assert.equal(prior.signature, signature)
+  await button('Close dialog').click()
+  const other = signature.slice(0, -1) + (signature.endsWith('1') ? '2' : '1')
+  responses[receipt] = { state: 'confirmed', signature: other }
+  await button('Trade SOL').click()
+  const unknown = page.getByText('Order unconfirmed')
+  await unknown.or(page.locator('.tradeForm')).waitFor()
+  assert.deepEqual(await marker(), prior)
+  assert.ok(await unknown.isVisible())
+  assert.equal(await open.count(), 0)
+  responses[receipt] = { state: 'confirmed', signature }
+  await button('Check status again').click()
+  await page.getByText('Market order filled in full.').waitFor()
+  await page.getByText('No open SOL position').waitFor()
+  assert.deepEqual(await marker(), prior)
+  assert.deepEqual(await calls(), ['login', 'send'])
+  assert.equal(writes.length, 3)
+})
+
+test('unreadable order storage cannot bypass the pending order guard', async (t) => {
+  const { page, button, account, open, calls, writes } = await ticket(t)
+  const key = 'trigger:pending:' + account.address + ':SOL'
+  await page.evaluate((k) => localStorage.setItem(k, '{'), key)
+  await open.click()
+  await button('Close dialog').click()
+  await button('Trade SOL').click()
+  await page.getByText('Order unconfirmed').waitFor()
+  assert.equal(await open.count(), 0)
+  assert.equal(await page.evaluate((k) => localStorage.getItem(k), key), '{')
+  assert.deepEqual(await calls(), ['login'])
+  assert.equal(writes.length, 2)
+})
+
+test('a storage read error never grants permission to replace an unknown marker', async (t) => {
+  const { page, button, account, open, calls } = await ticket(t)
+  await button('Close dialog').click()
+  await page.evaluate(
+    (key) => {
+      const read = Storage.prototype.getItem
+      Storage.prototype.getItem = function (k) {
+        if (k === key) throw new DOMException('Unavailable', 'SecurityError')
+        return read.call(this, k)
+      }
+    },
+    'trigger:pending:' + account.address + ':SOL',
+  )
+  await button('Trade SOL').click()
+  await page.getByText('No open SOL position').waitFor()
+  await page.clock.fastForward(91_000)
+  await page.evaluate(() => window.dispatchEvent(new Event('online')))
+  await page.getByText('No open SOL position').waitFor()
+  assert.equal(await open.count(), 0)
+  assert.equal(await page.locator('dialog input[type="checkbox"]').count(), 0)
+  assert.ok(await button('Clear checked order').isDisabled())
+  assert.deepEqual(await calls(), ['login'])
+})
+
+test('a seen failed candidate is rechecked on a new setup without replaying the old short', async (t) => {
+  const { page, button, amount, calls, writes, responses, release, marker, room } = await changedReceipt(t, {
+    side: 'Short',
+    manual: true,
+  })
+  responses[checkRoute] = { signature, state: 'failed' }
+  await release()
+  await page.getByText(/No entry filled/).waitFor()
+  await page.getByText('No open SOL position').waitFor()
+  await button('Close dialog').click()
+  await page.locator('.ideaBody').first().click()
+  await page
+    .locator('.tradeForm')
+    .getByText(/Last SOL market order failed/)
+    .waitFor()
+  await page.locator('.crossEstimate').waitFor()
+  assert.match(await page.locator('.orderSetup').innerText(), /Test signal ·\s+Long/)
+  assert.equal(await amount.inputValue(), '10')
+  assert.equal(await page.locator('.tradeInputs .Stop input').inputValue(), String(room.strategies[0].stop))
+  assert.equal(await marker(), null)
+  assert.deepEqual(
+    writes.map(({ key }) => key),
+    ['challenge', 'login', 'preview', checkRoute, checkRoute],
+  )
+  assert.deepEqual(await calls(), ['login', 'send'])
+})
+
+for (const change of ['pending', 'foreign', 'changed marker', 'session', 'wallet', 'dismissed', 'locked']) {
+  test('a seen order stays protected on reopen after ' + change, async (t) => {
+    const { page, button, account, open, responses, now, calls } = await ticket(t)
+    const key = 'trigger:pending:' + account.address + ':SOL'
+    const marker = () => page.evaluate((k) => JSON.parse(localStorage.getItem(k)), key)
+    await open.click()
+    await page.getByText(/filled in full/).waitFor()
+    await page.getByText('No open SOL position').waitFor()
+    const original = await marker()
+    await button('Close dialog').click()
+    const held = Promise.withResolvers()
+    await page.route('**/api/' + receipt, async (route) => {
+      if (change !== 'pending')
+        await page.route('**/api/phoenix-account', (read) => held.resolve(read), { times: 1 })
+      await route.fallback()
+    })
+    if (change === 'pending') responses[receipt] = { state: 'pending' }
+    await button('Trade SOL').click()
+    if (change === 'pending') {
+      await page.getByText('Submitted to Solana').waitFor()
+      assert.equal(await open.count(), 0)
+      responses[receipt] = { state: 'confirmed' }
+      await page.clock.fastForward(2600)
+      await page.getByText(/filled in full/).waitFor()
+      await page.getByText('No open SOL position').waitFor()
+    } else {
+      const read = await held.promise
+      if (change === 'locked')
+        await page.evaluate(
+          (address) =>
+            new Promise((resolve) => {
+              void navigator.locks.request('phoenix-pending:' + address, () => {
+                resolve()
+                return new Promise(() => {})
+              })
+            }),
+          account.address,
+        )
+      if (change === 'foreign') account.address = 'foreign'
+      if (change === 'wallet')
+        await page.evaluate(() => {
+          window.walletDouble.accounts = []
+        })
+      if (change === 'session') await page.evaluate(() => localStorage.removeItem('trigger:session'))
+      if (change === 'dismissed') await button('Close dialog').click()
+      if (change === 'changed marker') {
+        delete original.signature
+        await page.evaluate(([k, v]) => localStorage.setItem(k, JSON.stringify(v)), [key, original])
+      }
+      await read.fulfill({ json: { ...account, asOf: now } })
+      if (change === 'foreign') await page.getByText(/Position unavailable/).waitFor()
+      else if (change === 'wallet') await page.getByText('No open SOL position').waitFor()
+      else if (change === 'changed marker') await page.getByText('Order unconfirmed').waitFor()
+      else if (change === 'locked') await page.getByText(/wallet action is already in progress/).waitFor()
+      else await page.locator('dialog').waitFor({ state: 'detached' })
+    }
+    assert.equal(await open.count(), 0)
+    assert.deepEqual(await marker(), original)
+    assert.deepEqual(await calls(), ['login', 'send'])
+  })
+}
+
+test('an uncertain market needs one explicit acknowledgment, the wait and a fresh account recheck', async (t) => {
+  const { page, button, open, responses, release, marker, calls, writes, dialog, now, account } =
+    await changedReceipt(t, { noSlot: true })
+  await release()
+  await dialog.getByText('Order unconfirmed').waitFor()
+  await dialog.getByText('No open SOL position').waitFor()
+  const prior = await marker()
+  const start = button(acknowledge)
+  assert.ok(await start.isDisabled())
+  await page.clock.fastForward(91_000)
+  await page.evaluate(() => window.dispatchEvent(new Event('online')))
+  await start.and(page.locator(':enabled')).waitFor()
+  assert.equal(await dialog.locator('input[type="checkbox"]').count(), 0)
+  assert.equal(await open.count(), 0)
+  responses['phoenix-account'] = { ...account, asOf: now }
+  await start.click()
+  await dialog.getByText(/Refresh your Phoenix account/).waitFor()
+  assert.deepEqual(await marker(), prior)
+  delete responses['phoenix-account']
+  await button('Refresh position').click()
+  await start.and(page.locator(':enabled')).waitFor()
+  await page.setViewportSize({ width: 320, height: 740 })
+  assert.ok(await start.evaluate((el) => el.scrollWidth <= el.clientWidth + 1))
+  await start.evaluate((el) => {
+    el.click()
+    el.click()
+  })
+  await dialog.locator('.tradeForm').waitFor()
+  assert.equal(await marker(), null)
+  assert.deepEqual(await calls(), ['login', 'send'])
+  assert.equal(writes.length, 3)
+})
 
 test('unmatched and substituted replies stay uncertain even with an open position', async (t) => {
   const { page, open, account, button, close, dialog, release, lookups, calls, responses, marker, key } =
@@ -504,7 +741,7 @@ test('temporary verification outage allows another check without repeating the o
   await release()
   await dialog.getByText('Order unconfirmed').waitFor()
   const before = await marker()
-  assert.ok(await button('Clear checked order').isDisabled())
+  assert.ok(await button(acknowledge).isDisabled())
   responses[checkRoute] = { signature, state: 'confirmed' }
   await button('Check status again').click()
   await dialog.getByText(/filled in full/).waitFor()
@@ -538,7 +775,7 @@ for (const refused of [true, false]) {
       await dialog.getByText('Order unconfirmed').waitFor()
       assert.equal(await dialog.getByText(/declined request/).count(), refused ? 1 : 0)
       assert.equal(await dialog.locator('a[href*="/tx/"]').count(), 0)
-      assert.ok(await button('Clear checked order').isDisabled())
+      assert.ok(await button(acknowledge).isDisabled())
       assert.equal(await open.count(), 0)
       assert.deepEqual(
         writes.map(({ key }) => key),

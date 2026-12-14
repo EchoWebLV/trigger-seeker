@@ -91,6 +91,11 @@ export function usePhoenixAccount(session: Session | null) {
       sequence.current++
     }
   }, [address, refresh])
+  const data = snapshot && sameSession(snapshot.session, session) ? snapshot.value : undefined
+  const account = address && navigator.onLine && currentAccount(data, address) ? data : undefined
+  // Only an open position needs the faster P&L cadence. The refresh used
+  // here is the same authenticated read used by the rest of the ticket.
+  const interval = account?.positions.length ? 5_000 : 10_000
   useEffect(() => {
     if (!address) return
     const onChange = () => tick((n) => n + 1)
@@ -100,7 +105,7 @@ export function usePhoenixAccount(session: Session | null) {
     const clock = setInterval(onChange, 1000)
     const poll = setInterval(() => {
       if (!loading) reload()
-    }, 10_000)
+    }, interval)
     window.addEventListener('storage', onChange)
     window.addEventListener('triggerFundsChanged', onChange)
     window.addEventListener('online', reload)
@@ -113,9 +118,7 @@ export function usePhoenixAccount(session: Session | null) {
       window.removeEventListener('online', reload)
       document.removeEventListener('visibilitychange', reload)
     }
-  }, [address, refresh, loading])
-  const data = snapshot && sameSession(snapshot.session, session) ? snapshot.value : undefined
-  const account = address && navigator.onLine && currentAccount(data, address) ? data : undefined
+  }, [address, refresh, loading, interval])
   const pending = address ? pendingFunds(address) : null
   return {
     account,
@@ -158,7 +161,10 @@ export function useReceipt(session: Session | null, receipt?: string | Candidate
       if (disposed) return
       const publish = (state: ReceiptState) => set({ session, signature, attempt, state })
       const state = result?.state
-      if (match && (result?.signature !== signature || state === 'unmatched')) publish('unknown')
+      // Exact lookups may omit the signature. Any returned ID must match.
+      const checkSignature = match || result?.signature !== undefined
+      if ((checkSignature && result?.signature !== signature) || (match && state === 'unmatched'))
+        publish('unknown')
       else if (state === 'failed' || state === 'confirmed') publish(state)
       else if (Date.now() >= until) publish('unknown')
       else {

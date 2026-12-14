@@ -29,6 +29,7 @@ import {
   useReceipt,
   type AccountState,
 } from './phoenixAccount'
+import { entryPrice, HoldingPnl } from './HoldingPnl'
 import './funds.css'
 
 const usdc = (n: number) => n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 6 })
@@ -156,8 +157,9 @@ function Overview({ a, go, reconnect }: { a: PhoenixAccount; go: (p: Page) => vo
                   </span>
                 </b>
                 <small>
-                  {decimal(p.size)} {p.symbol} · Mark ${decimal(p.mark)}
+                  {decimal(p.size)} {p.symbol} · Entry {entryPrice(p)} · Mark ${decimal(p.mark)}
                 </small>
+                <HoldingPnl holding={p} inline />
               </div>
               {canClose(p) ? (
                 <button
@@ -226,6 +228,7 @@ function ActionDetails({
             </div>
           )}
         </div>
+        {p?.netBaseLots === request.netBaseLots && <HoldingPnl holding={p} inline />}
         <p>
           Reduce only. This order must fill in full immediately within 1% of the reference mark or cancel. The
           fee estimate uses the standard market rate. Resting orders can still fill. Proceeds stay on Phoenix
@@ -328,6 +331,7 @@ function Settlement({ state, session, busy, done }: SettlementProps) {
             account.positions.map((p) => (
               <small key={p.symbol}>
                 {decimal(p.size)} {p.symbol} {p.netBaseLots > 0 ? 'long' : 'short'}
+                <HoldingPnl holding={p} inline />
               </small>
             ))}
         </>

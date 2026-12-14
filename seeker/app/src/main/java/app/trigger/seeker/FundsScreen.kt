@@ -11,7 +11,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -30,13 +33,14 @@ internal fun WatchFunds(model: TriggerModel, session: FundsSession) {
     LaunchedEffect(lifecycle, session, marker) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (model.busy) delay(100)
-            if (session.pending && marker?.signature != null) {
-                session.checkReceipt(model::receipt)
-                delay(10_000)
-            }
+            if (session.pending && marker?.signature != null) session.checkReceipt(model::receipt)
             while (true) {
-                if (!model.busy && !session.loading && !session.checking) session.refresh()
-                delay(10_000)
+                val wait = session.pollDelay()
+                when {
+                    wait > 0 -> delay(wait)
+                    model.busy || session.loading || session.checking -> delay(500)
+                    else -> session.refresh()
+                }
             }
         }
     }
@@ -224,6 +228,30 @@ internal fun PrivatePositions(model: TriggerModel, featured: String) {
 }
 
 @Composable
+private fun ColumnScope.HoldingPerformance(position: WalletPosition) {
+    Gap(10.dp)
+    Label("Unrealized P&L")
+    val color = position.unrealizedPnlUsd?.let(::changeColor) ?: Muted
+    Text(buildAnnotatedString {
+        append(position.pnlText())
+        position.pnlPercent()?.let {
+            withStyle(SpanStyle(fontSize = 14.sp)) { append("  $it of entry value") }
+        }
+    }, color = color, fontWeight = Strong, fontSize = 22.sp, lineHeight = 27.sp)
+}
+
+@Composable
+internal fun TicketHolding(account: PhoenixAccount, position: WalletPosition) {
+    Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(16.dp)).padding(14.dp)) {
+        Label("Private · ${timeLabel(account.asOf, "HH:mm:ss")}")
+        Heading("My ${position.side.lowercase()} · ${position.units} ${position.symbol}", 17)
+        HoldingPerformance(position)
+        Gap(6.dp)
+        Body("Entry ${position.entryText()} · Mark ${exactUsd(position.mark)}")
+    }
+}
+
+@Composable
 private fun ColumnScope.LivePositionRows(
     account: PhoenixAccount, featured: String, active: Boolean, close: (WalletPosition) -> Unit,
 ) {
@@ -240,8 +268,12 @@ private fun ColumnScope.LivePositionRows(
             Heading(position.symbol, 20, Modifier.weight(1f))
             Pill(position.side, color = direction(position.side))
         }
+        HoldingPerformance(position)
+        Gap(4.dp)
         PairRow("Size", "${position.units} ${position.symbol}")
+        PairRow("Entry", position.entryText())
         PairRow("Mark", exactUsd(position.mark))
+        PairRow("Position value", position.valueText())
         if (position.market != null) {
             Action("Close ${position.symbol} ${position.side.lowercase()}", Modifier.fillMaxWidth(), enabled = active) {
                 close(position)
@@ -278,7 +310,7 @@ private fun AccountBody(
             Gap()
             Heading("My live positions", 21)
             Label("Private · ${timeLabel(account.asOf, "HH:mm:ss")}")
-            LivePositionRows(account, model.symbol, active) { preview(FundsRequest(FundsAction.Close, position = it)) }
+            LivePositionRows(account, model.symbol, active) { preview(it.closeRequest()) }
             Gap()
             Rule()
         }
@@ -348,7 +380,7 @@ private fun AccountBody(
             Rule()
             Gap()
             Heading("My live positions", 21)
-            LivePositionRows(account, model.symbol, active) { preview(FundsRequest(FundsAction.Close, position = it)) }
+            LivePositionRows(account, model.symbol, active) { preview(it.closeRequest()) }
         }
         Gap(14.dp)
         LinkRow("Check orders on Phoenix", "Review resting limits, conditional exits and cancellations.", IconArt.UpRight) {
@@ -438,6 +470,11 @@ private fun FundsReview(
             }
             FundsAction.Close -> {
                 val p = requireNotNull(request.position)
+                account?.positions?.singleOrNull { it.symbol == p.symbol && it.lots == p.lots }?.let {
+                    HoldingPerformance(it)
+                    PairRow("Entry", it.entryText())
+                    PairRow("Current mark", exactUsd(it.mark))
+                }
                 PairRow(if (p.lots > 0) "Sell" else "Buy", "${p.units} ${p.symbol}")
                 PairRow("Reviewed mark", exactUsd(p.mark))
                 PairRow(if (p.lots > 0) "Minimum price" else "Maximum price", exactUsd(requireNotNull(preview.limit)))

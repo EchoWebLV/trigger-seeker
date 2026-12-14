@@ -53,10 +53,12 @@ These routes require a wallet session. A missing session returns 401 and a guest
 
 ### Private snapshot
 
-`GET /api/phoenix-account` returns `{address,asOf,registered,walletUsd,walletSol,collateralUsd,availableUsd,withdrawableUsd,withdrawFeeUsd?,positions:[{symbol,netBaseLots,size,mark}],openOrders}`. Only accept the current wallet and an `asOf` less than 20 seconds old and at most 5 seconds ahead. Read at most 30 times per user per minute.
+`GET /api/phoenix-account` returns `{address,asOf,registered,walletUsd,walletSol,collateralUsd,availableUsd,withdrawableUsd,withdrawFeeUsd?,positions:[{symbol,netBaseLots,size,mark,entryUsd?,unrealizedPnlUsd?}],openOrders}`. Only accept the current wallet and an `asOf` less than 20 seconds old and at most 5 seconds ahead. Read at most 30 times per user per minute.
 
 - Wallet funds are native SOL and USDC in the wallet's associated token account. A fresh Solana bank establishes whether the default trader account exists. A missing trader or a verified empty uninitialized trader has `registered:false`, zero Phoenix amounts and no positions or orders. An unavailable or inconsistent RPC or Phoenix response returns 503.
 - Phoenix values cover trader PDA 0, cross subaccount 0. `collateralUsd` is effective collateral and `availableUsd` estimates free margin after initial margin, both floored at zero. Open positions remain visible at zero. Signed `netBaseLots` is positive for a long and negative for a short. `size` is the absolute base quantity. `openOrders` counts resting orders. Unsupported contracts are read-only.
+- `entryUsd` is the average entry price of the remaining position. `unrealizedPnlUsd` is its signed dollar gain or loss at the same snapshot's Phoenix `mark`. Both follow [Phoenix entry and P&L accounting](https://docs.phoenix.trade/phoenix/margin-and-risk/entry-price-pnl). Divide the absolute virtual quote balance in dollars by `size` for entry. For P&L, add the signed virtual quote and signed position value in integer quote lots before converting to dollars. Fees and funding are separate.
+- Both numbers are private and for display only. Zero P&L means breakeven. Show missing values as unavailable and keep the position usable. Never persist these fields or send them in a close request.
 - `withdrawableUsd` estimates withdrawable quote collateral before fees, capped by the quote balance after funding. `withdrawFeeUsd` is the larger of the immediate and queue fees in the current Phoenix withdrawal queue header. Use integer micro-USDC for comparisons. Neither free margin nor a preview guarantees a payout.
 
 ### Unsigned reviews

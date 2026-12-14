@@ -87,6 +87,8 @@ test('missing metadata cannot turn a candidate into a generic lookup', () => {
     assert.equal(orderLookup({ ...marker, signature, ...patch }), undefined)
   }
   assert.equal(canMatch(orderLookup({ ...marker, signature })), false)
+  assert.equal(canMatch(orderLookup({ ...marker, version: 2 })), false)
+  assert.equal(canMatch(orderLookup({ ...marker, candidate: { ...candidate, version: 2 } })), false)
   // Even a flattened candidate must never look like an exact legacy receipt.
   const legacy = { started: 1, id: 'legacy', execution: 'market', signature }
   assert.equal(orderLookup({ ...legacy, ...candidate }), undefined)

@@ -29,8 +29,9 @@ internal data class FundsAttempt(val action: FundsAction, val time: Long, val si
 internal suspend fun pollReceipt(
     fetch: suspend () -> JSONObject,
     pause: suspend () -> Unit = { delay(2_500) },
+    once: Boolean = false,
 ): ReceiptState {
-    repeat(8) { i ->
+    repeat(if (once) 1 else 8) { i ->
         if (i > 0) pause()
         try {
             val state = fetch().opt("state") as? String
@@ -92,20 +93,45 @@ internal class FundsSession(
         private set
     private var revision = 0L
     private var lastTime = 0L
+    private var lastRead: Long? = null
     private var submitting = false
+    private var seenMarket: Attempt? = null
 
     fun current(now: Long = clock()) = account?.takeIf { it.current(address, now) }
+
+    // Screens share the last read so switching between holdings, a ticket and the
+    // account dialog does not start a new poll each time. Preflight always reads again.
+    fun pollDelay(): Long {
+        val last = lastRead ?: return 0L
+        val interval = if (account?.positions?.isNotEmpty() == true) 5_000L else 10_000L
+        return (last + interval - clock()).coerceIn(0L, interval)
+    }
+
+    // The marker is transient and compared by identity. Neither a restored receipt
+    // nor a new session for the same wallet inherits a previously viewed outcome.
+    fun markOutcomeSeen(marker: Attempt) {
+        if (marker.market && marker.receipt != ReceiptState.Pending) seenMarket = marker
+    }
+
+    fun canReopen(marker: Attempt) = marker === seenMarket && marker.receipt != ReceiptState.Pending &&
+        !marker.receiptSaveFailed && !pending
+
+    fun forgetOutcome() { seenMarket = null }
 
     private fun invalidate() {
         revision++
         account = null
+        lastRead = null
         loading = false
         unavailable = false
     }
 
     // Hide the preflight snapshot immediately, including when the adapter returned
     // no signature. The visible screen reads the account independently of receipt polling.
-    fun orderReturned() = invalidate()
+    fun orderReturned() {
+        seenMarket = null
+        invalidate()
+    }
 
     suspend fun refresh(): PhoenixAccount? {
         val read = ++revision
@@ -116,6 +142,7 @@ internal class FundsSession(
             if (read != revision) return null
             require(value.asOf >= lastTime) { FUNDS_CHANGED }
             lastTime = value.asOf
+            lastRead = clock()
             account = value
             unavailable = false
             return value
@@ -123,6 +150,7 @@ internal class FundsSession(
             throw e
         } catch (_: Exception) {
             if (read == revision) {
+                lastRead = clock()
                 account = null
                 unavailable = true
             }

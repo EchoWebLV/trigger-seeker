@@ -33,6 +33,7 @@ internal fun attemptKey(origin: String, user: User): String {
 }
 
 internal const val UNKNOWN_WAIT_MS = 90_000L
+internal const val RECEIPT_POLL_MS = 10_000L
 
 // Kept under its own key. An older APK sees only the unsigned warning and cannot
 // accidentally confirm an unrelated transaction through its signature-only endpoint.
@@ -66,25 +67,57 @@ internal data class Attempt(
     var receiptSaveFailed by mutableStateOf(false)
     var receipt by mutableStateOf(ReceiptState.Pending)
         private set
+    private var nextPoll = 0L
+
+    fun receiptPollDelay() = (nextPoll - System.currentTimeMillis()).coerceIn(0L, RECEIPT_POLL_MS)
+
+    // Only a matching first response can skip the receipt on a new visit. A
+    // changed or uncertain result gets a new identity and stays on screen,
+    // even if the ordinary status poll subsequently confirms it.
+    suspend fun recheckOutcome(
+        current: () -> Attempt?,
+        reconcile: suspend (OrderCandidate) -> JSONObject,
+        fetch: suspend (String) -> JSONObject,
+    ): Attempt {
+        require(this === current() && market && canPoll && !receiptSaveFailed && receipt != ReceiptState.Pending)
+        val latest = pollReceipt(once = true, fetch = {
+            if (candidate != null) {
+                reconcile(candidate).also { require(it.opt("signature") == candidate.signature) }
+            } else {
+                fetch(requireNotNull(signature)).also {
+                    require(!it.has("signature") || it.opt("signature") == signature)
+                }
+            }
+        })
+        require(this === current()) { "Order status changed. Review the latest transaction." }
+        if (latest == receipt) return this
+        return copy().also {
+            it.receipt = latest
+            if (latest == ReceiptState.Pending) it.nextPoll = System.currentTimeMillis() + RECEIPT_POLL_MS
+        }
+    }
 
     suspend fun checkReceipt(
         reconcile: (suspend (OrderCandidate) -> JSONObject)? = null,
         fetchState: suspend (String) -> ReceiptState,
     ) {
         if (receipt != ReceiptState.Pending) return
-        receipt = when {
+        val result = when {
             candidate?.receiptSlot != null && reconcile != null -> pollReceipt({
                 reconcile(candidate).also { require(it.opt("signature") == candidate.signature) }
             })
             signature != null -> fetchState(signature)
             else -> ReceiptState.Pending
         }
+        // A poll from a previous screen can finish after a newer one has settled.
+        if (receipt == ReceiptState.Pending) receipt = result
     }
 
     fun unsigned() = copy(signature = null, candidate = null)
     fun canPersistOver(current: Attempt?) = if (walletSignature == null) current == null
         else current == unsigned()
 
+    fun canClearSaved(current: Attempt?) = current == this || receiptSaveFailed && current == unsigned()
     fun canClear(now: Long) = receipt != ReceiptState.Pending || now - time >= UNKNOWN_WAIT_MS
 
     // A refresh can outlive a session or be superseded by a signed receipt.
@@ -93,11 +126,14 @@ internal data class Attempt(
         clock: () -> Long = System::currentTimeMillis,
     ) {
         require(this === current()) { "Order status changed. Review the latest transaction." }
-        if (receipt != ReceiptState.Pending) return
-        require(canClear(clock())) { "Wait 90 seconds before clearing an uncertain order." }
+        val before = receipt
+        if (!market && before != ReceiptState.Pending) return
+        require(canClear(clock())) { "Wait 90 seconds before starting another order." }
         val account = refresh()
-        require(this === current() && canClear(clock())) { "Order status changed. Review the latest transaction." }
-        require(account?.current(wallet, clock()) == true) { "Couldn’t refresh Phoenix. Your order warning is still active." }
+        require(this === current() && before == receipt && canClear(clock())) {
+            "Order status changed. Review the latest transaction."
+        }
+        require(account?.current(wallet, clock()) == true) { "Couldn’t refresh Phoenix. Check your connection and try again." }
     }
 
     fun encode(): String = objectOf("symbol" to symbol, "side" to side, "time" to time,

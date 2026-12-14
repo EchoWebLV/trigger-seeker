@@ -37,6 +37,72 @@ class SubmissionTest {
     private fun receipt(key: String, bytes: ByteArray, slot: Long? = null) =
         MarketReceipt(key, Base64.getEncoder().encodeToString(bytes), slot)
 
+    @Test fun reopeningRequiresOneFreshMatchingReceiptBeforeAutomaticClear() = runBlocking {
+        val signature = Base58.encode(proof)
+        val candidate = OrderCandidate(signature, Base64.getEncoder().encodeToString(packet(0x73)), 42L)
+        for (bound in listOf(false, true)) for (state in listOf("confirmed", "failed")) {
+            val marker = pending.copy(market = true, signature = signature.takeUnless { bound },
+                candidate = candidate.takeIf { bound })
+            marker.checkReceipt(reconcile = { objectOf("state" to state, "signature" to signature) }) {
+                if (state == "confirmed") ReceiptState.Confirmed else ReceiptState.Failed
+            }
+            val session = FundsSession(signer, null, { error("No account read") }, { error("No write") })
+            session.markOutcomeSeen(marker)
+            suspend fun verify(response: () -> JSONObject): Attempt {
+                var reads = 0
+                val latest = marker.recheckOutcome({ marker }, reconcile = {
+                    assertTrue(bound)
+                    assertSame(candidate, it)
+                    reads++
+                    response()
+                }, fetch = {
+                    assertFalse(bound)
+                    assertEquals(signature, it)
+                    reads++
+                    response()
+                })
+                assertEquals(1, reads)
+                return latest
+            }
+            assertSame(marker, verify { objectOf("state" to state, "signature" to signature) })
+            if (!bound) assertSame(marker, verify { objectOf("state" to state) })
+            val other = if (state == "confirmed") ReceiptState.Failed else ReceiptState.Confirmed
+            val changed = verify { objectOf("state" to other.name.lowercase(), "signature" to signature) }
+            assertEquals(other, changed.receipt)
+            assertFalse(session.canReopen(changed))
+            for (reply in listOf<() -> JSONObject>(
+                { objectOf("state" to "pending", "signature" to signature) },
+                { throw IOException() },
+                { objectOf("state" to true, "signature" to signature) },
+                { objectOf("state" to state, "signature" to "unrelated") },
+                { objectOf("state" to if (bound) state else "unknown") },
+            )) {
+                val fresh = verify(reply)
+                assertNotSame(marker, fresh)
+                assertEquals(marker.encode(), fresh.encode())
+                assertEquals(ReceiptState.Pending, fresh.receipt)
+                assertFalse(session.canReopen(fresh))
+                assertFalse(fresh.canClear(marker.time))
+                assertTrue(fresh.receiptPollDelay() > 0L)
+            }
+        }
+    }
+
+    @Test fun detachedReceiptRecheckCannotUpdateAReplacementSession() {
+        val marker = pending.copy(market = true, signature = Base58.encode(proof))
+        var active: Attempt? = marker
+        runBlocking { marker.checkReceipt { ReceiptState.Confirmed } }
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                marker.recheckOutcome({ active }, { error("Unexpected reconciliation") }) {
+                    active = marker.copy()
+                    objectOf("state" to "confirmed")
+                }
+            }
+        }
+        assertEquals(ReceiptState.Pending, active?.receipt)
+    }
+
     @Test fun marketReceiptVerifiesAnImmutableCopyOfTheExactMessage() = runBlocking {
         val bytes = packet(0x72)
         val marker = pending.copy(market = true)

@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.Lifecycle
@@ -164,7 +165,7 @@ class TriggerModel(application: Application) : AndroidViewModel(application) {
     private var chartRange by mutableStateOf(ChartRange(store.range))
     val range get() = chartRange.displayed
     val pendingRange get() = chartRange.requested.takeIf { it != range }
-    internal var attempt by mutableStateOf(store.lastAttempt(origin, session?.user))
+    internal var attempt by mutableStateOf(store.lastAttempt(origin, session?.user), referentialEqualityPolicy())
         private set
     internal var funds by mutableStateOf(store.fundsSession(service, session?.user))
         private set
@@ -217,10 +218,12 @@ class TriggerModel(application: Application) : AndroidViewModel(application) {
     private val ticketVisit = TicketVisit().apply { open(page, symbol, room?.market) }
     internal fun ticketDraft(visit: Page.Trade) = ticketVisit.current(visit, symbol)
 
-    private fun navigate(pages: List<Page>) {
+    private fun viewedMarket() = attempt?.takeIf { funds?.canReopen(it) == true }
+
+    private fun navigate(pages: List<Page>, sessionChanged: Boolean = false) {
         history = pages
         if (fundsPanel?.inTicket == true) fundsPanel = null
-        ticketVisit.open(page, symbol, room?.market)
+        ticketVisit.open(page, symbol, room?.market, reopening = !sessionChanged && viewedMarket() != null)
     }
 
     val canBack get() = history.size > 1 || page != Page.Home(Tab.Market)
@@ -344,7 +347,8 @@ class TriggerModel(application: Application) : AndroidViewModel(application) {
         val item = card.opportunity ?: return
         if (!currentCard(card, generation)) return
         if (attempt != null) {
-            open(Page.Trade(null))
+            if (viewedMarket() != null) return resolve(item.destination(), phoenix = false, newsAmount = card.usd)
+            open(Page.Trade(null, startPhoenix = false))
             return notice("Check the previous order before trading again.")
         }
         // Sign-in never resumes a submission. The reader must tap the refreshed
@@ -517,7 +521,7 @@ class TriggerModel(application: Application) : AndroidViewModel(application) {
 
     internal fun openCopy(source: CopySource) {
         if (busy || page != Page.Home(Tab.CopyTrade)) return
-        if (attempt != null) {
+        if (attempt != null && viewedMarket() == null) {
             open(Page.Trade(null))
             return notice("Check your previous order first.")
         }
@@ -580,7 +584,7 @@ class TriggerModel(application: Application) : AndroidViewModel(application) {
                          newsAmount: Int? = null) {
         if (busy) return
         if (!target.valid) return notice("This setup link is incomplete.")
-        if (attempt != null && !details) {
+        if (attempt != null && !details && viewedMarket() == null) {
             open(Page.Trade(null))
             return notice("Review the previous order before opening a new ticket.")
         }
@@ -734,7 +738,8 @@ class TriggerModel(application: Application) : AndroidViewModel(application) {
             if (!page.keepGuestInputs(user, next?.user, url == origin) &&
                 !page.keepLiveDraft(user, next?.user, url == origin)) {
                 screenGeneration++
-                navigate(if ((page as? Page.Trade)?.source != null) listOf(Page.Home(Tab.CopyTrade)) else history)
+                navigate(if ((page as? Page.Trade)?.source != null) listOf(Page.Home(Tab.CopyTrade)) else history,
+                    sessionChanged = true)
             }
             clearCopies()
             context.scheduleAlerts(false)
@@ -757,7 +762,7 @@ class TriggerModel(application: Application) : AndroidViewModel(application) {
             attempt = store.lastAttempt(url, next?.user)
             if (attempt?.let { it.signature == null } == true || history.any { it is Page.Exit }) {
                 fundsPanel = null
-                navigate(initialPages())
+                navigate(initialPages(), sessionChanged = true)
             }
         }
         store.setSession(next, url)
@@ -978,7 +983,9 @@ class TriggerModel(application: Application) : AndroidViewModel(application) {
         if (api.token == null || user?.wallet != true) return ReceiptState.Pending
         val result = pollReceipt({
             require(api === service)
-            api.get("phoenix-receipt/" + segment(checkedTxId(signature)))
+            api.get("phoenix-receipt/" + segment(checkedTxId(signature))).also {
+                require(!it.has("signature") || it.opt("signature") == signature)
+            }
         })
         return if (api === service) result else ReceiptState.Pending
     }
@@ -991,7 +998,10 @@ class TriggerModel(application: Application) : AndroidViewModel(application) {
         marker.checkReceipt(reconcile = { candidate ->
             require(current())
             api.post("phoenix-order-receipt", *candidate.fields()).also { require(current()) }
-        }, fetchState = ::receipt)
+        }, fetchState = { signature ->
+            val result = receipt(signature)
+            if (current()) result else ReceiptState.Pending
+        })
     }
 
     internal fun acknowledgeFunds(session: FundsSession, marker: FundsAttempt) = runAction {
@@ -1007,7 +1017,7 @@ class TriggerModel(application: Application) : AndroidViewModel(application) {
         if (busy || fundsPanel != null || funds !== session || session.pending || position.market == null) return
         openFunds()
         val panel = fundsPanel ?: return
-        previewFunds(session, panel, FundsRequest(FundsAction.Close, position = position))
+        previewFunds(session, panel, position.closeRequest())
     }
 
     internal fun previewFunds(session: FundsSession, panel: FundsPanel, request: FundsRequest) = runAction { api ->
@@ -1164,17 +1174,38 @@ class TriggerModel(application: Application) : AndroidViewModel(application) {
         return preview
     }
 
-    internal fun newOrder(marker: Attempt) = runAction { api ->
-        val account = requireNotNull(user)
-        val balances = funds
-        fun current() = attempt.takeIf { service === api && balances === funds && store.matches(api) }
-        marker.checkClear(account.address, ::current, { balances?.refresh() })
-        require(store.clearAttempt(attemptKey(api.origin, account), marker)) {
-            "Couldn’t clear order status. Check the latest transaction."
-        }
-        if (marker === current()) {
-            ticketVisit.current(page, symbol)?.reset(room?.market)
-            attempt = null
+    internal fun newOrder(marker: Attempt, draft: TicketDraft, automatic: Boolean = false) = runAction { api ->
+        try {
+            val account = requireNotNull(user)
+            val balances = requireNotNull(funds) { FUNDS_CHANGED }
+            fun current() = attempt.takeIf {
+                service === api && funds === balances && balances.address == account.address && store.matches(api) &&
+                    fundsPanel == null && ticketVisit.current(page, symbol) === draft &&
+                    (!automatic || draft.reopening && balances.canReopen(marker))
+            }
+            if (automatic) {
+                val latest = marker.recheckOutcome(::current,
+                    reconcile = { api.post("phoenix-order-receipt", *it.fields()) },
+                    fetch = { api.get("phoenix-receipt/" + segment(checkedTxId(it))) })
+                if (latest !== marker) {
+                    // Keep the durable warning. The receipt screen owns the next account read.
+                    balances.orderReturned()
+                    attempt = latest
+                    return@runAction
+                }
+            }
+            marker.checkClear(account.address, ::current, { balances.refresh() })
+            require(store.clearAttempt(api, account, marker)) {
+                "Order status changed. Check the latest transaction."
+            }
+            if (marker === current()) {
+                balances.forgetOutcome()
+                ticketVisit.restart(draft, marker, room?.market, automatic)
+                attempt = null
+            }
+        } finally {
+            // A failed check returns to the receipt. Never retry a reset in a loop.
+            draft.reopening = false
         }
     }
 

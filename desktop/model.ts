@@ -13,7 +13,7 @@ import bs58 from 'bs58'
 import { marketReceiptKey, verifyMarketSignature, type OrderReceipt } from './marketReceipt.ts'
 import type { MarketFilter } from './markets'
 import type { Exposure } from './leverage'
-import type { FundsPreview, FundsRequest } from './funds'
+import { currentAccount, type FundsPreview, type FundsRequest, type PhoenixAccount } from './funds.ts'
 import type { LeverageGuide } from './guide'
 
 export type User = { id: string; name: string; address: string }
@@ -274,6 +274,9 @@ export async function api<T>(path: string, displayed: Session | null, body?: obj
   }
   const result = await res.json()
   if (path !== 'logout') assertSession(displayed)
+  // Only an authenticated, fresh account read can restore a previously chosen wallet.
+  if (path === 'phoenix-account' && !body && token && displayed && mayRestore)
+    restoreWallet(displayed, result)
   return result
 }
 export const installed = () =>
@@ -286,16 +289,69 @@ export function canTrade(wallet: Wallet) {
   ]
   return typeof feature?.signAndSendTransaction === 'function'
 }
-let connected: { wallet: Wallet; account: WalletAccount } | undefined
+const walletHint = 'trigger:wallet'
+const mainnet = (account: WalletAccount) =>
+  Array.isArray(account.chains) && account.chains.includes('solana:mainnet')
+let connected: { wallet: Wallet; session: Session; source: 'login' | 'reconnect' | 'restore' } | undefined
+let mayRestore = true
+
+function uniqueProvider(name: string) {
+  const matches = getWallets()
+    .get()
+    .filter((wallet) => wallet.name === name)
+  return matches.length === 1 ? matches[0] : undefined
+}
+function tradingAccount(wallet: Wallet, address: string, requireSingle = true) {
+  if (!canTrade(wallet) || !installed().includes(wallet)) return
+  const accounts = wallet.accounts.filter(mainnet)
+  if (requireSingle && accounts.length !== 1) return
+  const matching = accounts.filter((account) => account.address === address)
+  if (matching.length === 1) return matching[0]
+}
+function restoreWallet(session: Session, data: PhoenixAccount) {
+  const { address } = session.user
+  if (document.hidden || !navigator.onLine || !currentAccount(data, address)) return
+  mayRestore = false
+  try {
+    const hint = JSON.parse(sessionStorage.getItem(walletHint) || 'null')
+    if (!hint?.name || hint.address !== address) return
+    const wallet = uniqueProvider(hint.name)
+    if (wallet && tradingAccount(wallet, address)) connected = { wallet, session, source: 'restore' }
+  } catch {
+    // Missing storage or an unavailable provider leaves an explicit reconnect.
+  }
+}
+function linkWallet(wallet: Wallet, session: Session, source: 'login' | 'reconnect') {
+  connected = { wallet, session, source }
+  try {
+    sessionStorage.setItem(walletHint, JSON.stringify({ name: wallet.name, address: session.user.address }))
+  } catch {
+    // The wallet can still be used until this page is reloaded.
+  }
+  return session
+}
 export async function signIn(wallet: Wallet, displayed: Session | null, guard?: () => void) {
   assertSession(displayed)
   guard?.()
+  mayRestore = false
   const features = wallet.features as StandardConnectFeature & SolanaSignMessageFeature
   const { accounts } = await features['standard:connect'].connect()
+  assertSession(displayed)
   guard?.()
-  const account = accounts.find((a) => a.chains.includes('solana:mainnet'))
+  const authorized = accounts.filter(mainnet)
+  if (displayed?.user.address && authorized.length > 1)
+    throw Error('Choose a single Solana mainnet account in your wallet.')
+  const [account] = authorized
   if (!account) throw Error('Choose a Solana mainnet account')
   const address = account.address
+  if (displayed?.token && address && displayed.user.address === address && canTrade(wallet)) {
+    const data = await api<PhoenixAccount>('phoenix-account', displayed)
+    guard?.()
+    const live = tradingAccount(wallet, address)
+    if (!live || document.hidden || !navigator.onLine || !currentAccount(data, address))
+      throw Error('Could not verify this wallet. Check your account and reconnect.')
+    return linkWallet(wallet, displayed, 'reconnect')
+  }
   const { message } = await api<{ message: string }>('challenge', displayed, { address })
   const nonce = message.split('\n')[2]?.slice(7)
   if (
@@ -322,24 +378,39 @@ export async function signIn(wallet: Wallet, displayed: Session | null, guard?: 
   if (session.user.address !== account.address) throw Error('The wallet and account do not match.')
   assertSession(displayed)
   guard?.()
-  connected = { wallet, account }
-  return session
+  return linkWallet(wallet, session, 'login')
 }
 export function unlink() {
+  mayRestore = false
   connected = undefined
+  try {
+    sessionStorage.removeItem(walletHint)
+  } catch {
+    // Storage may be disabled.
+  }
+}
+// Providers can replace an authorized account object without changing its address.
+// Keep the connection identity stable, but resolve the live object at every handoff.
+function liveSigner(address: string) {
+  const connection = connected
+  if (
+    !connection ||
+    address !== connection.session.user.address ||
+    !sameSession(connection.session, activeSession())
+  )
+    return
+  const { wallet, source } = connection
+  if (source === 'restore' && uniqueProvider(wallet.name) !== wallet) return
+  const account = tradingAccount(wallet, address, source !== 'login')
+  if (account) return { connection, wallet, account }
 }
 export function walletConnected(address: string) {
-  return (
-    !!connected &&
-    canTrade(connected.wallet) &&
-    connected.account.address === address &&
-    connected.wallet.accounts.some((a) => a.address === address && a.chains.includes('solana:mainnet'))
-  )
+  return !!liveSigner(address)
 }
 function signingWallet(address: string) {
-  if (!connected || !walletConnected(address))
-    throw Error('Reconnect the matching Solana wallet before signing.')
-  return connected
+  const signer = liveSigner(address)
+  if (!signer) throw Error('Reconnect the matching Solana wallet before signing.')
+  return signer
 }
 
 export async function sendFunds(
@@ -352,19 +423,20 @@ export async function sendFunds(
   const address = session.user.address
   const { checkedFunds, checkedRegistrationSignature } = await import('./fundsWire')
   const transaction = await checkedFunds(preview, request, address)
-  const signer = signingWallet(address)
-  const { wallet, account } = signer
+  const { wallet, connection } = signingWallet(address)
   const guard = () => {
     assertSession(session)
-    if (signer !== signingWallet(address) || preview.expires <= Date.now())
+    const signer = signingWallet(address)
+    if (connection !== signer.connection || preview.expires <= Date.now())
       throw Error('The wallet changed or the review expired. Review the action again.')
     checkReview()
+    return signer.account
   }
   const chain = 'solana:mainnet'
   if (request.action === 'register') {
     const feature = (wallet.features as Partial<SolanaSignTransactionFeature>)[SolanaSignTransaction]
     if (!feature) throw Error('Use a wallet with Solana transaction signing to set up Phoenix.')
-    guard()
+    const account = guard()
     // The wallet may modify its input in place. Retain the checked original.
     const [result] = await feature.signTransaction({ account, chain, transaction: transaction.slice() })
     const signed = checkedRegistrationSignature(transaction, result?.signedTransaction)
@@ -382,7 +454,7 @@ export async function sendFunds(
     SolanaSignAndSendTransaction
   ]
   if (!feature) throw Error('Use a wallet that can sign and send Solana transactions.')
-  guard()
+  const account = guard()
   beforeDispatch()
   const [submitted] = await feature.signAndSendTransaction({ account, chain, transaction })
   return checkedSignature(submitted?.signature)

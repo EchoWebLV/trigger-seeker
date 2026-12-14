@@ -8,6 +8,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.withResumed
 import kotlinx.coroutines.delay
 
 @Composable
@@ -25,15 +26,26 @@ internal fun OrderStatus(model: TriggerModel, attempt: Attempt, newOrder: () -> 
     }
     val state = attempt.receipt
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val visible = !model.busy && model.fundsPanel == null
+    LaunchedEffect(lifecycle, attempt, state, visible) {
+        if (visible && attempt.market && state != ReceiptState.Pending) {
+            withFrameNanos { }
+            lifecycle.withResumed {
+                if (model.page is Page.Trade && model.attempt === attempt && !model.busy && model.fundsPanel == null)
+                    model.funds?.markOutcomeSeen(attempt)
+            }
+        }
+    }
     LaunchedEffect(lifecycle, attempt) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            delay(attempt.receiptPollDelay())
             while (attempt.canPoll && attempt.receipt == ReceiptState.Pending && model.attempt === attempt) {
                 model.checkOrderReceipt(attempt)
                 if (attempt.receipt != ReceiptState.Pending && model.attempt === attempt) {
                     if (!model.busy && model.fundsPanel == null) model.funds?.refresh()
                     break
                 }
-                delay(10_000)
+                delay(RECEIPT_POLL_MS)
             }
         }
     }
@@ -87,12 +99,23 @@ internal fun OrderStatus(model: TriggerModel, attempt: Attempt, newOrder: () -> 
             Gap()
             if (state == ReceiptState.Pending) {
                 val seconds = ((attempt.time + UNKNOWN_WAIT_MS - now + 999) / 1000).coerceAtLeast(0)
-                Body(if (seconds > 0) "Wait $seconds seconds before clearing this warning. The order may still settle."
-                    else "Starting a new order requires a fresh Phoenix account check.")
+                Body(when {
+                    seconds > 0 -> "Wait $seconds seconds before starting another order. This one may still settle."
+                    attempt.market -> "Check your wallet and Phoenix fills first. This order could still fill. Trigger will recheck your account."
+                    else -> "Starting a new order requires a fresh Phoenix account check."
+                })
                 Gap(8.dp)
             }
-            Action("New order", Modifier.fillMaxWidth(), bright = false, enabled = !model.busy && attempt.canClear(now)) {
-                if (state == ReceiptState.Pending) acknowledge = true else newOrder()
+            key(state) {
+                val label = when {
+                    !attempt.market -> "New order"
+                    state == ReceiptState.Pending -> "I checked my wallet · New ticket"
+                    else -> "New ticket"
+                }
+                Action(label, Modifier.fillMaxWidth(), bright = false, enabled = !model.busy && attempt.canClear(now)) {
+                    if (model.attempt !== attempt || attempt.receipt != state || model.busy) return@Action
+                    if (!attempt.market && state == ReceiptState.Pending) acknowledge = true else newOrder()
+                }
             }
             Gap(12.dp)
             SyncAction(model, attempt.symbol)

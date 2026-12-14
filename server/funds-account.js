@@ -58,7 +58,20 @@ function holding(row, margin, spec) {
   check(Number.isSafeInteger(ticks) && ticks > 0)
   const mark = ticksToUsdWithMarketParams(ticks, spec)
   check(positive(mark) && positive(size))
-  return { symbol, netBaseLots, size, mark }
+  const position = { symbol, netBaseLots, size, mark }
+
+  // The HTTP snapshot's margin.unrealizedPnl covers the whole subaccount.
+  // Match Rise's per-market math in signed quote lots. The open basis can
+  // fall between ticks, so the rounded entryPriceTicks loses precision.
+  const raw = row.virtualQuotePositionLots
+  if (typeof raw !== 'string' || !/^-?\d+$/.test(raw)) return position
+  const basis = Number(raw)
+  if (!Number.isSafeInteger(basis) || Math.sign(basis) !== -Math.sign(netBaseLots)) return position
+  return {
+    ...position,
+    entryUsd: quoteLotsToUsd(Math.abs(basis)) / size,
+    unrealizedPnlUsd: quoteLotsToUsd(value + basis),
+  }
 }
 
 async function crossBalances(client, account) {

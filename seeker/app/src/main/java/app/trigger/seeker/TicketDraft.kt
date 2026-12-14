@@ -11,17 +11,42 @@ import java.math.RoundingMode
 internal class TicketVisit {
     private var draft by mutableStateOf<TicketDraft?>(null)
 
-    fun open(page: Page, symbol: String, quote: Market?) {
-        draft = (page as? Page.Trade)?.let { TicketDraft(it, symbol, quote) }
+    fun open(page: Page, symbol: String, quote: Market?, reopening: Boolean = false) {
+        draft = (page as? Page.Trade)?.let { TicketDraft(it, symbol, quote, reopening) }
     }
 
     fun current(page: Page, symbol: String): TicketDraft? =
         draft?.takeIf { it.page === page && it.symbol == symbol }
+
+    // Replace the entire form, including its tap callbacks. An acknowledgement
+    // starts blank and cannot carry the previous order's amount or approval.
+    fun restart(previous: TicketDraft, marker: Attempt, quote: Market?, automatic: Boolean) {
+        if (previous !== draft) return
+        val note = if (!marker.market) null else {
+            val status = when (marker.receipt) {
+                ReceiptState.Confirmed -> "filled"
+                ReceiptState.Failed -> "failed"
+                ReceiptState.Pending -> "still unconfirmed"
+            }
+            "Last Phoenix Live order · ${marker.symbol} ${marker.side.lowercase()} $status · ${timeLabel(marker.time)}"
+        }
+        draft = TicketDraft(previous.page, previous.symbol, quote, lastOutcome = note).apply {
+            if (previous.copyRejected) rejectCopy()
+            if (!automatic) {
+                amount = ""
+                limit = ""
+            }
+        }
+    }
 }
 
 // Only editable fields survive configuration changes. Reviews, unsigned packets,
 // balances and approval callbacks never belong to this object or saved state.
-internal class TicketDraft(val page: Page.Trade, val symbol: String, quote: Market?) {
+internal class TicketDraft(
+    val page: Page.Trade, val symbol: String, quote: Market?,
+    reopening: Boolean = false, val lastOutcome: String? = null,
+) {
+    var reopening by mutableStateOf(reopening)
     private val initialSide get() = page.source?.side ?: page.setup?.side ?: "Long"
     private val initialStop get() = page.setup?.stop?.let(::priceInput).orEmpty()
     private val initialTarget get() = page.setup?.target?.let(::priceInput).orEmpty()
@@ -118,18 +143,5 @@ internal class TicketDraft(val page: Page.Trade, val symbol: String, quote: Mark
         if (next == "Dollar risk" && isMarket) chooseExecution("Limit")
         mode = next
         resetSizing()
-    }
-
-    fun reset(quote: Market?) {
-        venue = page.firstVenue(symbol, quote)
-        execution = "Market"
-        needsDefaults = page.setup == null
-        side = initialSide
-        mode = "Order size"
-        amount = ""
-        leverage = "1"
-        limit = ""
-        stop = initialStop
-        target = initialTarget
     }
 }

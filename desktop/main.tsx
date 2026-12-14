@@ -1167,7 +1167,9 @@ function App() {
           'Connect a wallet',
           <>
             <p>
-              Sign a message to prove ownership of your Solana address. This is free and moves no funds.{' '}
+              {user?.address
+                ? 'Reconnect ' + short(user.address) + '. A different account requires a new sign-in.'
+                : 'Sign a message to prove ownership of your Solana address. This is free and moves no funds.'}{' '}
               {user && !user.address
                 ? 'Connecting replaces this guest session. Guest activity stays public and you will lose access to it.'
                 : 'Each transaction requires separate approval.'}
@@ -1181,8 +1183,10 @@ function App() {
                   perform(async () => {
                     const s = await signIn(w, session, guard)
                     guard()
-                    if (session) void api('logout', session, {}).catch(() => {})
-                    saveSession(s)
+                    if (!sameSession(session, s)) {
+                      if (session) void api('logout', session, {}).catch(() => {})
+                      saveSession(s)
+                    }
                     show(modal.returnTo || null)
                     notify('Connected ' + short(s.user.address))
                   })

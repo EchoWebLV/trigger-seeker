@@ -28,7 +28,20 @@ private val levelInput = Regex("[0-9]{0,12}(\\.[0-9]{0,14})?")
 @Composable
 fun TradeScreen(model: TriggerModel, page: Page.Trade) {
     val draft = model.ticketDraft(page) ?: return
-    key(draft) { draft.EditTicket(model) }
+    key(draft) {
+        val receipt = model.attempt
+        when {
+            receipt == null -> draft.EditTicket(model)
+            draft.reopening -> {
+                ScrollPage { Body("Checking your previous order and Phoenix account…") }
+                LaunchedEffect(model.busy, receipt) {
+                    if (!model.busy && model.ticketDraft(page) === draft && model.attempt === receipt)
+                        model.newOrder(receipt, draft, automatic = true)
+                }
+            }
+            else -> OrderStatus(model, receipt) { model.newOrder(receipt, draft) }
+        }
+    }
 }
 
 @Composable
@@ -75,15 +88,6 @@ private fun TicketDraft.EditTicket(model: TriggerModel) {
         source != null -> copyRejected || !source.canCopy(model.room, now) || source.symbol != symbol
         setup != null -> !setup.active(now) || !model.current(setup)
         else -> false
-    }
-    val receipt = model.attempt
-    if (receipt != null) {
-        OrderStatus(model, receipt) {
-            live = null
-            review = null
-            model.newOrder(receipt)
-        }
-        return
     }
     LaunchedEffect(quote, canUsePhoenix, direct, side) {
         if (canUsePhoenix) seedExits(quote, System.currentTimeMillis())
@@ -160,7 +164,15 @@ private fun TicketDraft.EditTicket(model: TriggerModel) {
             }) { Text(if (paper) "Phoenix Live" else "Practice with paper") }
         }
         Gap(10.dp)
+        lastOutcome?.let {
+            Body(it, PaperWhite)
+            Gap(10.dp)
+        }
         if (!paper) {
+            balance?.positions?.singleOrNull { it.symbol == symbol }?.let {
+                TicketHolding(balance, it)
+                Gap(12.dp)
+            }
             Choices(listOf("Market", "Limit"), execution, Modifier.fillMaxWidth()) {
                 if (!model.busy) chooseExecution(it)
             }

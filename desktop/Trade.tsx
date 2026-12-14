@@ -32,7 +32,7 @@ import { allowsGuide, readGuide } from './guide'
 import { AccountLink, PhoenixPanel } from './Phoenix'
 import { pendingFunds, usePhoenixAccount, useReceipt, withWalletLock } from './phoenixAccount'
 import { currentAccount, shortfall, type Holding, type PhoenixAccount } from './funds'
-import { orderLookup, type OrderReceipt } from './marketReceipt'
+import { orderLookup, readOrderReceipt, type OrderReceipt } from './marketReceipt'
 import { OrderStatus } from './OrderStatus'
 import './leverage.css'
 import { categoryOf, liveRestriction, ownershipLabel } from './markets'
@@ -48,7 +48,6 @@ import {
   short,
   walletConnected,
   sendOrder,
-  storage,
   save,
   type Market,
   type Side,
@@ -87,6 +86,10 @@ type Props = {
 }
 type Approval = { preview: Preview; exposure?: Exposure; revoked?: boolean }
 type Panel = 'overview' | 'register' | 'deposit' | Holding
+type Outcome = 'confirmed' | 'failed'
+// A receipt is only familiar within the session that displayed it. Nothing
+// here survives a reload, can establish settlement, or authorizes a trade.
+const seenOrders = new WeakMap<Session, Map<string, { version: string; outcome: Outcome }>>()
 
 function matchesSetup(strategy: Setup, latest?: Setup, now = Date.now()) {
   return (
@@ -169,21 +172,33 @@ export function Trade({
   const [error, warn] = useState('')
   const receiptKey = 'pending:' + user?.address + ':' + m.symbol
   const [openedAt] = useState(Date.now)
-  const [verifiedOrder, verifyOrder] = useState('')
+  const [verifiedOrder, verifyOrder] = useState<string>()
   const [clearing, setClearing] = useState(false)
+  const clearingOrder = useRef(false)
+  const [lastOrder, setLastOrder] = useState<{ session: Session; outcome: Outcome }>()
   const [temporary, keepTemporary] = useState<{ key: string; saved: string; value: OrderReceipt }>()
   // Earlier versions stored just a signature or 'pending'. Start their wait at reopen.
-  const stored = user?.address ? storage<string | OrderReceipt | null>(receiptKey, null) : null
-  const storedVersion = JSON.stringify(stored)
+  const {
+    marker: stored,
+    version: storedVersion,
+    unavailable,
+  } = user?.address ? readOrderReceipt(receiptKey) : { marker: null, version: 'null' }
   const unsaved = temporary?.key === receiptKey && temporary.saved === storedVersion
   const marker = unsaved ? temporary.value : stored
   const sent = !!marker
+  const marketReceipt = typeof marker === 'object' && marker?.execution === 'market'
   const lookup = orderLookup(marker)
   const started =
     marker && typeof marker === 'object' && Number.isSafeInteger(marker.started) && marker.started > 0
       ? marker.started
       : openedAt
-  const orderVersion = JSON.stringify(marker)
+  const orderVersion = unsaved ? JSON.stringify(marker) : storedVersion
+  // Capture eligibility once, before this ticket can send anything or show a
+  // first-time result. A new marker while the sheet is open always needs review.
+  const [previous, setPrevious] = useState(() => {
+    const seen = session && seenOrders.get(session)?.get(receiptKey)
+    if (seen?.version === orderVersion) return { ...seen, session }
+  })
   function recordOrder(value: OrderReceipt | null) {
     save(receiptKey, value)
     window.dispatchEvent(new Event('triggerFundsChanged'))
@@ -196,7 +211,8 @@ export function Trade({
   const [panel, manage] = useState<Panel>()
   const receiptStatus = useReceipt(session, busy ? undefined : lookup, orderVersion)
   const uncertain = sent && !busy && receiptStatus.state === 'unknown'
-  const settled = receiptStatus.state === 'confirmed' || receiptStatus.state === 'failed'
+  const settled =
+    receiptStatus.state === 'confirmed' || receiptStatus.state === 'failed' ? receiptStatus.state : undefined
   const snapshot = usePhoenixAccount((live || sent) && wallet ? session : null)
   const { refreshAfterReceipt, snapshotId } = snapshot
   // Neither the account seen before wallet handoff nor the one seen while
@@ -211,8 +227,41 @@ export function Trade({
   const funds = awaitingRead ? { ...snapshot, loading: true, account: undefined } : snapshot
   const { account, pending } = funds
   const wait = Math.max(0, Math.ceil((started + 90_000 - Date.now()) / 1000))
-  const canVerify = uncertain && !!account && wait === 0
-  const canClear = (settled && !!account) || (canVerify && verifiedOrder === orderVersion)
+  const canVerify = uncertain && !unavailable && !!account && wait === 0
+  const canClear =
+    (!!settled && !!account) || (canVerify && (marketReceipt || verifiedOrder === orderVersion))
+  const reopening =
+    !!previous &&
+    previous.session === session &&
+    previous.version === orderVersion &&
+    !unsaved &&
+    !pending &&
+    !panel &&
+    (receiptStatus.state === 'checking' || (settled === previous.outcome && (!!account || funds.loading)))
+  useEffect(() => {
+    if (reopening) {
+      if (settled && account) void clearOrder(true)
+      return
+    }
+    // Pending, changed and unavailable results stay on the receipt, even
+    // when a later poll on this same ticket succeeds.
+    if (previous) setPrevious(undefined)
+    if (!session || !marketReceipt || !settled || !account || unsaved || panel || document.hidden) return
+    const seen = seenOrders.get(session) ?? new Map()
+    seen.set(receiptKey, { version: orderVersion, outcome: settled })
+    seenOrders.set(session, seen)
+  }, [
+    reopening,
+    previous,
+    session,
+    receiptKey,
+    orderVersion,
+    marketReceipt,
+    settled,
+    account,
+    unsaved,
+    panel,
+  ])
   const [rawConfig, publishConfig] = useTicketData<SizingConfig>(
     sent ? null : 'sizing/' + m.symbol,
     session,
@@ -535,7 +584,8 @@ export function Trade({
     if (live) {
       assertSession(session)
       requireFunded()
-      if (storage(receiptKey, '')) throw Error('A previous order may still be pending. Check Phoenix first.')
+      if (readOrderReceipt(receiptKey).marker)
+        throw Error('A previous order may still be pending. Check Phoenix first.')
     }
     if (delayed || !navigator.onLine || !currentSpot(market)) throw Error('Waiting for fresh prices.')
     const reason = live && liveRestriction(market)
@@ -685,8 +735,8 @@ export function Trade({
           accept(undefined)
         },
         (result) => {
-          const previous = storage<OrderReceipt | null>(receiptKey, null)
-          if (previous?.id !== tracked.id) return
+          const { marker: previous, version } = readOrderReceipt(receiptKey)
+          if (typeof previous !== 'object' || previous?.id !== tracked.id) return
           const value = { ...tracked, ...result }
           try {
             recordOrder(value)
@@ -694,7 +744,7 @@ export function Trade({
             // Only the larger wallet response can fall back to this ticket.
             // The pre-dispatch write above must always succeed.
             if (!result.candidate && !result.signature) throw error
-            keepTemporary({ key: receiptKey, saved: JSON.stringify(previous), value })
+            keepTemporary({ key: receiptKey, saved: version, value })
           }
         },
       )
@@ -776,9 +826,10 @@ export function Trade({
       setBusy(false)
     }
   }
-  async function clearOrder() {
-    if (busy || clearing || !canClear || !user?.address) return
-    verifyOrder('')
+  async function clearOrder(automatic = false) {
+    if (busy || clearingOrder.current || !canClear || !session || !user?.address) return
+    clearingOrder.current = true
+    verifyOrder(undefined)
     setClearing(true)
     warn('')
     try {
@@ -787,20 +838,35 @@ export function Trade({
         if (uncertain) {
           const fresh = await funds.refresh()
           if (!currentAccount(fresh, user.address) || Date.now() < started + 90_000)
-            throw Error('Refresh your Phoenix account before clearing this order.')
+            throw Error('Refresh your Phoenix account before starting a new ticket.')
+        } else if (!currentAccount(current.current.account, user.address)) {
+          throw Error('Refresh your Phoenix account before starting a new ticket.')
         }
         assertSession(session)
-        if (!mounted.current || JSON.stringify(storage(receiptKey, null)) !== storedVersion)
+        const latest = readOrderReceipt(receiptKey)
+        if (
+          !mounted.current ||
+          !sameSession(session, current.current.session) ||
+          latest.unavailable ||
+          latest.version !== storedVersion
+        )
           throw Error('The previous order changed. Check its status again.')
+        if (automatic && (document.hidden || !walletConnected(user.address) || pendingFunds(user.address)))
+          return
         recordOrder(null)
-        setLeverage(1)
+        seenOrders.get(session)?.delete(receiptKey)
+        setLastOrder(marketReceipt && settled ? { session, outcome: settled } : undefined)
+        if (!automatic) setLeverage(1)
       })
     } catch (e) {
       warn((e as Error).message)
     } finally {
+      clearingOrder.current = false
+      setPrevious(undefined)
       setClearing(false)
     }
   }
+  if (reopening) return <p role="status">Checking your previous order and position…</p>
   if (panel && session?.user.address)
     return (
       <PhoenixPanel
@@ -828,12 +894,21 @@ export function Trade({
         />
         {uncertain &&
           !clearing &&
-          (canVerify ? (
+          (unavailable ? (
+            <small>Allow browser storage to check the previous order before trading.</small>
+          ) : marketReceipt ? (
+            <small>
+              Check your wallet and position to avoid a duplicate.
+              {wait > 0
+                ? ' Wait ' + wait + 's before starting a new ticket.'
+                : !account && ' Refresh your position first.'}
+            </small>
+          ) : canVerify ? (
             <label className="accept">
               <input
                 type="checkbox"
                 checked={verifiedOrder === orderVersion}
-                onChange={(e) => verifyOrder(e.target.checked ? orderVersion : '')}
+                onChange={(e) => verifyOrder(e.target.checked ? orderVersion : undefined)}
               />
               I checked my wallet and Phoenix for this order.
             </label>
@@ -847,14 +922,23 @@ export function Trade({
             {error}
           </p>
         )}
-        <button
-          type="button"
-          className="secondary wide"
-          disabled={busy || clearing || !canClear}
-          onClick={clearOrder}
-        >
-          {clearing ? 'Checking Phoenix…' : settled ? 'New order' : 'Clear checked order'}
-        </button>
+        {(!marketReceipt || settled || uncertain) && (
+          <button
+            key={JSON.stringify([orderVersion, receiptStatus.state, canClear])}
+            type="button"
+            className="secondary wide"
+            disabled={busy || clearing || !canClear}
+            onClick={() => void clearOrder()}
+          >
+            {clearing
+              ? 'Checking Phoenix…'
+              : settled
+                ? 'New order'
+                : marketReceipt
+                  ? 'I checked my wallet · New ticket'
+                  : 'Clear checked order'}
+          </button>
+        )}
       </>
     )
   function actionLabel() {
@@ -871,6 +955,12 @@ export function Trade({
   }
   return (
     <form className="tradeForm" onSubmit={(e) => e.preventDefault()}>
+      {lastOrder && lastOrder.session === session && (
+        <small className="tradeGuide" role="status">
+          Last {m.symbol} market order{' '}
+          {lastOrder.outcome === 'confirmed' ? 'filled in full.' : 'failed. No entry filled.'}
+        </small>
+      )}
       {changed && strategy && (
         <div className="note changedSetup" role="status">
           <strong>This setup changed.</strong> The old levels can’t be traded.

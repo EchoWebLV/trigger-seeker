@@ -3,6 +3,7 @@ import { ArrowUpRight, RefreshCw } from 'lucide-react'
 import { canClose, type Holding } from './funds'
 import type { Candidate, OrderReceipt } from './marketReceipt'
 import type { AccountState, useReceipt } from './phoenixAccount'
+import { entryPrice, HoldingPnl } from './HoldingPnl'
 import './orderStatus.css'
 
 type Props = {
@@ -100,7 +101,10 @@ export function OrderStatus(props: Props) {
             <strong>
               <span className={'side ' + side}>{side}</span> {decimal(holding.size)} {symbol}
             </strong>
-            <small>Mark ${decimal(holding.mark)}</small>
+            <small>
+              Entry {entryPrice(holding)} · Mark ${decimal(holding.mark)}
+            </small>
+            <HoldingPnl holding={holding} inline />
             {canClose(holding) ? (
               <button
                 type="button"

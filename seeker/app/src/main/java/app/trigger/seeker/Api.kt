@@ -115,11 +115,15 @@ class Store(context: Context) {
         }
     }
 
-    internal suspend fun clearAttempt(key: String, expected: Attempt): Boolean = withContext(Dispatchers.IO) {
-        synchronized(submissions) {
-            val current = submissions.getString(key, null)?.let { Attempt.decode(it) }
-            // An interrupted signature write may leave the original pending marker.
-            (current == expected || current == expected.unsigned()) && saveStatus(key, null)
+    internal suspend fun clearAttempt(api: Api, user: User, expected: Attempt): Boolean = withContext(Dispatchers.IO) {
+        synchronized(prefs) {
+            if (!matches(api) || session?.user?.id != user.id || session?.user?.address != user.address)
+                return@withContext false
+            val key = attemptKey(api.origin, user)
+            synchronized(submissions) {
+                val current = submissions.getString(key, null)?.let { Attempt.decode(it) }
+                expected.canClearSaved(current) && saveStatus(key, null)
+            }
         }
     }
 

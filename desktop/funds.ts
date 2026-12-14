@@ -1,7 +1,14 @@
 import markets from './phoenix-markets.json' with { type: 'json' }
 import assets from './rwa-markets.json' with { type: 'json' }
 
-export type Holding = { symbol: string; netBaseLots: number; size: number; mark: number }
+export type Holding = {
+  symbol: string
+  netBaseLots: number
+  size: number
+  mark: number
+  entryUsd?: number
+  unrealizedPnlUsd?: number
+}
 export type PhoenixAccount = {
   address: string
   asOf: number
