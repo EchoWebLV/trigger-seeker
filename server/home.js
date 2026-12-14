@@ -195,16 +195,32 @@ export function createHome({ feed, news, opportunities, activeSignals, copy, now
 
   async function snapshot() {
     const start = now()
-    refresh(quotes, start, 5000, () => feed.crypto())
+    const scanSetups = () => refresh(setups, now(), 30000, opportunities)
+    refresh(quotes, start, 5000, async () => {
+      const batch = await feed.crypto()
+      const scan = setups.value
+      if (!scan?.total || scan.scanned !== scan.total || scan.updated !== batch.updated) scanSetups()
+      return batch
+    })
     refresh(headlines, start, 15000, () => news.headlines())
-    refresh(setups, start, 30000, () => opportunities())
-    let updated = start,
-      coins = ranked(quotes.value?.markets, updated)
-    if (!coins.length && quotes.pending) {
-      await quotes.pending
-      updated = now()
-      coins = ranked(quotes.value?.markets, updated)
+    // Start cold reads in parallel. Recheck even a complete scan after a
+    // minute if the quote provider keeps returning the same batch.
+    if (!quotes.value || start >= setups.next + 30000) scanSetups()
+    if (quotes.pending && !ranked(quotes.value?.markets, start).length) await quotes.pending
+    // A cached scan usually finishes within this same request. Slow work
+    // stays shared in the background, with one time budget for both reads.
+    if (quotes.pending || setups.pending) {
+      let timer
+      await Promise.race([
+        Promise.resolve(quotes.pending).then(() => setups.pending),
+        new Promise((resolve) => {
+          timer = setTimeout(resolve, 75)
+        }),
+      ])
+      clearTimeout(timer)
     }
+    const updated = now()
+    const coins = ranked(quotes.value?.markets, updated)
     if (!coins.length) return { updated, partial: sources.slice(), coins }
     const symbols = coins.map((m) => m.symbol)
     const global = newsFeed(headlines.value) ? headlines.value : null

@@ -253,7 +253,8 @@ test('setups match the exact fresh spot and current signal, never a watch or inv
   assert.deepEqual((await home()).coins, [])
 })
 
-test('cold quote response never waits for optional data and concurrent readers share pending work', async () => {
+test('cold quote response bounds the wait for optional data and shares pending work', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
   const f = fixture()
   const stories = Promise.withResolvers()
   const scans = Promise.withResolvers()
@@ -266,13 +267,19 @@ test('cold quote response never waits for optional data and concurrent readers s
   }
   f.quotes = coinSymbols.map((s) => quote(s))
   const home = createHome(f.input)
-  const responses = await Promise.all(Array.from({ length: 100 }, home))
+  const first = Promise.all(Array.from({ length: 100 }, home))
+  await tick()
+  t.mock.timers.tick(100)
+  const responses = await first
   assert.ok(responses.every((r) => r === responses[0]))
   assert.equal(responses[0].coins.length, 20)
   assert.deepEqual(responses[0].partial, ['whales', 'news', 'setups'])
   assert.deepEqual(f.calls, { quotes: 1, setups: 1, observations: 1, scans: ['BTC'], news: [undefined] })
   f.at += 5000
-  await home()
+  const followup = home()
+  await tick()
+  t.mock.timers.tick(100)
+  await followup
   assert.deepEqual(f.calls.scans, ['BTC'])
   stories.resolve({ cached: [], unavailable: [], items: [story(1, 'Bearish')] })
   plans.resolve({
@@ -414,6 +421,99 @@ for (const state of ['flat', 'unavailable']) {
     },
   )
 }
+
+test('Home pairs fresh 55-second crypto batches with cached setups on 15-second polls', async () => {
+  const f = fixture()
+  const scans = []
+  const polls = [0, 5, 20, 35, 50, 65, 80, 95, 110, 125, 140, 155, 170, 185, 200, 215, 230, 245]
+  const batch = () => Math.floor((f.at - start) / 55000)
+  const timestamp = () => start + 55000 * batch()
+  const price = () => 60 + batch()
+  const signals = coinSymbols.slice(0, 13)
+  f.active = new Set(signals.map((_, i) => id(i + 1)))
+  f.input.feed.crypto = async () => {
+    f.calls.quotes++
+    await tick()
+    return {
+      updated: timestamp(),
+      markets: coinSymbols.map((s) => ({ ...quote(s, 1, 100, timestamp()), price: price() })),
+    }
+  }
+  f.input.opportunities = async () => {
+    scans.push((f.at - start) / 1000)
+    await tick()
+    return {
+      updated: timestamp(),
+      scanned: 20,
+      total: 20,
+      items: signals.map((symbol, i) => ({
+        symbol,
+        price: price(),
+        setup: {
+          ...signal,
+          id: symbol + '-breakout',
+          signalId: id(i + 1),
+          entry: price(),
+          expires: start + 300000,
+        },
+      })),
+    }
+  }
+  const home = createHome(f.input)
+  for (const second of polls) {
+    f.at = start + second * 1000
+    const [snapshot, concurrent] = await Promise.all([home(), home()])
+    assert.equal(snapshot, concurrent)
+    const active = snapshot.coins.flatMap((coin) => coin.setups)
+    assert.equal(active.length, 13, 'active count at ' + second + 's')
+    assert.ok(active.every((s) => s.entry === price()))
+    assert.ok(snapshot.coins.every((coin) => coin.price === price()))
+    assert.ok(!snapshot.partial.includes('setups'))
+  }
+  assert.equal(f.calls.quotes, polls.length)
+  assert.deepEqual(scans, [0, 65, 110, 170, 230])
+})
+
+test('a late quote starts a shared scan in the background without holding the previous pair', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const f = fixture()
+  const item = (price) => ({
+    symbol: 'SOL',
+    price,
+    setup: { ...signal, entry: price, expires: start + 120000 },
+  })
+  f.setups.items = [item(60)]
+  const home = createHome(f.input)
+  await home()
+  f.at += 55000
+  const quoteRead = Promise.withResolvers()
+  f.input.feed.crypto = () => quoteRead.promise
+  const pending = home()
+  await tick()
+  t.mock.timers.tick(100)
+  const [previous] = (await pending).coins
+  assert.equal(previous.price, 60)
+  assert.equal(previous.setups[0].entry, 60)
+  assert.equal(f.calls.setups, 1)
+  f.setups = { ...f.setups, updated: f.at, items: [item(61)] }
+  quoteRead.resolve({ updated: f.at, markets: [{ ...quote('SOL', 1, 100, f.at), price: 61 }] })
+  await tick()
+  assert.equal(f.calls.setups, 2)
+  const [latest] = (await home()).coins
+  assert.equal(latest.price, 61)
+  assert.equal(latest.setups[0].entry, 61)
+})
+
+test('a stalled quote batch still gets periodic scans and expires on the original deadline', async () => {
+  const f = fixture()
+  f.input.feed.crypto = async () => ({ updated: start, markets: f.quotes })
+  const home = createHome(f.input)
+  for (const second of [0, 5, 20, 35, 50, 65, 80, 95, 110, 125, 140, 155]) {
+    f.at = start + second * 1000
+    assert.equal((await home()).coins.length, second < 150 ? 1 : 0)
+  }
+  assert.equal(f.calls.setups, 3)
+})
 
 test('Home flags a setup from a different quote until the next scan corroborates the new price', async () => {
   const f = fixture()

@@ -2,11 +2,11 @@
 
 **What’s moving right now?** Use Market pulse to spot active coins, inspect large positions and read the headlines behind each market. Open a Phoenix market order with your own amount, leverage and exits. Practice is available without a wallet.
 
-[My positions](https://trigger-production-5dc72541.up.railway.app/?positions=1) · [Try Copy Trade](https://trigger-production-5dc72541.up.railway.app/copy) · [Watch the demo](https://trigger-production-5dc72541.up.railway.app/demo) · [Market news](https://trigger-production-5dc72541.up.railway.app/news) · [Explore stocks](https://trigger-production-5dc72541.up.railway.app/stocks) · [Market pulse](https://trigger-production-5dc72541.up.railway.app/) · [Explore markets](https://trigger-production-5dc72541.up.railway.app/?market=SOL) · [Download MP4](https://github.com/EchoWebLV/trigger-seeker/releases/download/v1.9.0/Trigger-Demo.mp4) · [Release and checksum](https://github.com/EchoWebLV/trigger-seeker/releases/tag/v1.9.0)
+[Market pulse](https://trigger-production-5dc72541.up.railway.app/) · [My positions](https://trigger-production-5dc72541.up.railway.app/?positions=1) · [Try Copy Trade](https://trigger-production-5dc72541.up.railway.app/copy) · [Watch the demo](https://trigger-production-5dc72541.up.railway.app/demo) · [Market news](https://trigger-production-5dc72541.up.railway.app/news) · [Explore stocks](https://trigger-production-5dc72541.up.railway.app/stocks) · [Explore markets](https://trigger-production-5dc72541.up.railway.app/?market=SOL) · [Download MP4](https://github.com/EchoWebLV/trigger-seeker/releases/download/v1.9.0/Trigger-Demo.mp4) · [Release and checksum](https://github.com/EchoWebLV/trigger-seeker/releases/tag/v1.9.0)
 
-Built for [Long Tail, Consumer Apps with CoinGecko Data](https://superteam.fun/earn/listing/long-tail-consumer-apps-with-coingecko-data/) in December 2026. Trigger's new Copy Trade feature connects a sample of public positions from Phoenix and Hyperliquid to CoinGecko market context, an independent simulation and an exit watch. The browser handles the full practice flow. The native Android app is optional.
+Built for [Long Tail, Consumer Apps with CoinGecko Data](https://superteam.fun/earn/listing/long-tail-consumer-apps-with-coingecko-data/) in December 2026. Explore the live map on the web or in the native Android app. Pick a market to compare public positions from Phoenix and Hyperliquid with CoinGecko prices, news and trade setups.
 
-![Trigger on the web with SOL positions, price gaps and a paper thesis](docs/copy-trade.png)
+![Market pulse with BTC selected, a sampled long, a bearish headline and a short setup](docs/market-pulse.png)
 
 ## Market pulse
 
@@ -26,7 +26,7 @@ You can explore without a wallet. Selecting a bubble never submits an order. Use
 4. Check the estimated size, worst entry price and exits. Manual and copy tickets start with an editable 4% take profit and 2% stop loss based on the opening mark. Setup tickets keep the signal's exits. Tap **Open long on Phoenix** or **Open short on Phoenix**. Trigger checks the order in the background. Review the real-money transaction in your wallet and approve it to submit.
 5. The [Phoenix market order](https://docs.phoenix.trade/sdk/orders) must fill in full within an adverse price move of 0.30% from the rounded reference or cancel. It cannot rest on the book. The same transaction attaches take profit and stop loss for this order's size. Take profit uses a limit and the stop allows 1% slippage with tick rounding. Both can fail to fill. Network fees can apply even to a failed transaction.
 6. After wallet approval, check the receipt and your current position separately. The position panel shows your latest Phoenix cross position for that market. **Order unconfirmed** means Trigger could not verify this particular order. A position can still be open. Check the wallet transaction, refresh the position and avoid placing a duplicate. Older interrupted orders may lack a transaction link.
-7. [My positions](https://trigger-production-5dc72541.up.railway.app/?positions=1) and **Portfolio** show your private Phoenix cross positions across markets. Select a symbol to view its market. Sharing is optional. **Close** requests a full reduce-only order with a 1% adverse price limit from the reviewed mark. If the order cannot fill in full at that limit it may fail or expire. Closing leaves remaining collateral in Phoenix. **Withdraw** returns available USDC to the connected wallet after approval. Check fees, outstanding orders, balances and [withdrawal rules](https://docs.phoenix.trade/phoenix/collateral-and-accounts/collateral).
+7. [Market pulse](https://trigger-production-5dc72541.up.railway.app/) · [My positions](https://trigger-production-5dc72541.up.railway.app/?positions=1) and **Portfolio** show your private Phoenix cross positions across markets. Select a symbol to view its market. Sharing is optional. **Close** requests a full reduce-only order with a 1% adverse price limit from the reviewed mark. If the order cannot fill in full at that limit it may fail or expire. Closing leaves remaining collateral in Phoenix. **Withdraw** returns available USDC to the connected wallet after approval. Check fees, outstanding orders, balances and [withdrawal rules](https://docs.phoenix.trade/phoenix/collateral-and-accounts/collateral).
 
 **Starting another order.** A funded market ticket goes from your Open button to wallet approval after the account, market and order checks. If you have already seen a confirmed or failed market order in the same session, reopening Trade checks its status and your position again. Once both checks pass, the new ticket shows the previous outcome without making you dismiss the receipt. An uncertain market order still has a 90-second wait and a single acknowledgment. Verify the wallet and open position before starting another ticket. Starting a ticket does not send an order.
 
@@ -42,7 +42,9 @@ A market order cannot reverse an existing position. Close it first if you want t
 
 ![Trigger market ticket using a test wallet and illustrative prices](docs/phoenix.png)
 
-## Try it in a minute
+## Try Copy Trade in a minute
+
+![Trigger on the web with SOL positions, price gaps and a paper thesis](docs/copy-trade.png)
 
 1. Open [SOL Copy Trade](https://trigger-production-5dc72541.up.railway.app/copy) in any modern browser. No wallet, install or deposit is needed to practice. A guest profile is created on your first action. Paper trades and posts are public.
 2. Pick a position. Long means a bet on a rise, short on a fall. The big dollar figure is the size of the position. It tells you nothing about the trader's profit or confidence.
@@ -178,7 +180,7 @@ npm run build
 npm start
 ```
 
-Open [News](http://127.0.0.1:8787/news), [Stocks](http://127.0.0.1:8787/stocks), [Copy Trade](http://127.0.0.1:8787/copy) or [Markets](http://127.0.0.1:8787/). The service binds to loopback by default. On macOS, `npm run mac` builds an ad hoc signed launcher beside a folder named `Trigger`. This requires Apple Command Line Tools. For local testing, keep the server key in your own private `.env`. For frontend development run `npm run dev` beside the API and use `http://127.0.0.1:5173`.
+Open [Home](http://127.0.0.1:8787/), [News](http://127.0.0.1:8787/news), [Stocks](http://127.0.0.1:8787/stocks), [Copy Trade](http://127.0.0.1:8787/copy) or [Markets](http://127.0.0.1:8787/?market=SOL). The service binds to loopback by default. On macOS, `npm run mac` builds an ad hoc signed launcher beside a folder named `Trigger`. This requires Apple Command Line Tools. For local testing, keep the server key in your own private `.env`. For frontend development run `npm run dev` beside the API and use `http://127.0.0.1:5173`.
 
 | Variable | Use |
 | --- | --- |
