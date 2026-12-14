@@ -107,13 +107,20 @@ internal fun HeadlineCard(model: TriggerModel, card: NewsCard, now: Long) {
         }
         key(card.actionKey(generation)) {
             if (setup != null) {
-                Text("Public paper position · $symbol ${setup.name}", fontSize = 13.sp, color = Muted)
+                Text("Public paper position · 1x · $symbol ${setup.name}", fontSize = 13.sp, color = Muted)
+                val estimate = Levels(market?.price ?: setup.entry, setup.stop, setup.target).estimate(card.usd.toDouble())
+                Text("Est. stop ${signed(-estimate.loss.toDouble(), false)} · Target ${signed(estimate.gain.toDouble(), false)}",
+                    fontSize = 13.sp, color = PaperWhite)
                 Gap(8.dp)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Action("Paper ${setup.side.lowercase()} · \$${card.usd}", Modifier.weight(1f),
                         enabled = !model.busy, icon = IconArt.Bolt) { model.paperNews(card, generation) }
                     Action("Setup", Modifier.border(1.dp, Line, CircleShape), bright = false,
                         enabled = !model.busy, icon = IconArt.UpRight) { model.reviewNews(card, generation) }
+                }
+                Gap(8.dp)
+                Action("Review size and leverage", Modifier.fillMaxWidth(), bright = false, enabled = !model.busy) {
+                    model.reviewNews(card, generation, details = false)
                 }
             } else {
                 card.reason?.let { Text(it, color = Muted, fontSize = 13.sp, lineHeight = 18.sp) }

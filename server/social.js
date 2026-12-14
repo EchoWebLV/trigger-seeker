@@ -4,6 +4,7 @@ import bs58 from 'bs58'
 import { schema, evaluate, history, reputation, settleReferences, verifyWindow } from './signals.js'
 import { freshQuote } from './freshness.js'
 import { symbols } from './markets.js'
+import { validSizing, isAllowedSizing, leverageAtLots } from '../desktop/phoenixSizing.js'
 
 export const check = (test, message = 'Check the input and try again', status = 400) => {
   if (!test) throw Object.assign(new Error(message), { status })
@@ -38,6 +39,46 @@ const allowed = ['🔥', '🐂', '🐻', '👀', '❤️', '🤝']
 const setups = ['breakout', 'pullback', 'reversal', 'momentum']
 export const setupId = (t) =>
   typeof t === 'string' && symbols.some((s) => setups.some((a) => s + '-' + a === t))
+// usd always contains the entire requested position value. Validate in cents so
+// a fractional cent or an inconsistent amount can never change a ticket silently.
+export function orderSizing(b) {
+  const { leverage, sizingUsd } = b
+  if (leverage === undefined && sizingUsd === undefined) return null
+  check(
+    b.riskUsd === undefined && b.newsStoryId === undefined && b.newsScope === undefined,
+    'Dollar risk and one-tap News orders cannot use a sizing multiplier.',
+  )
+  check(
+    Number.isSafeInteger(leverage) && leverage >= 2 && num(sizingUsd, 1, 1000000),
+    'Choose a whole leverage multiplier and a sizing amount of at least $1.',
+  )
+  const cents = Math.round(sizingUsd * 100)
+  check(
+    sizingUsd === cents / 100 && Number.isSafeInteger(cents * leverage) && b.usd === (cents * leverage) / 100,
+    'Check the sizing amount and total position value in cents.',
+  )
+  return { leverage, sizingUsd }
+}
+export function requireSizing(config, symbol) {
+  check(
+    validSizing(config, symbol),
+    'Fresh Phoenix leverage limits unavailable. Try again or choose 1x.',
+    503,
+  )
+  return config
+}
+export function checkLeverage(b, config, entry, exposure, orderLots) {
+  requireSizing(config, b.symbol)
+  const { leverage, sizingUsd, side } = b
+  const limit = 'Leverage exceeds the current Phoenix limit for this position size. Review your ticket.'
+  check(isAllowedSizing(config, sizingUsd, leverage, entry, side, !!exposure, exposure?.netBaseLots), limit)
+  if (exposure) {
+    check(sizingUsd <= exposure.collateralUsd, 'Sizing amount exceeds effective cross collateral.')
+    check(Number.isSafeInteger(orderLots) && orderLots > 0, 'Invalid Phoenix order size.')
+    const net = exposure.netBaseLots + (side === 'Long' ? orderLots : -orderLots)
+    check(leverage <= leverageAtLots(config, Math.abs(net)), limit)
+  }
+}
 export function checkRisk(b, entry, stop, size) {
   if (b.riskUsd === undefined) return
   check(num(b.riskUsd, 0.01, 100000), 'Risk must be between $0.01 and $100,000')
@@ -462,7 +503,7 @@ export class Social {
     this.notify(user, symbol, 'published a thesis on ' + symbol + '.')
     return { id: key }
   }
-  write(action, user, b, markets = [], plans = [], copiedSource = null) {
+  write(action, user, b, markets = [], plans = [], { copiedSource, sizing } = {}) {
     const { symbol, side, thread, emoji, userId } = b,
       uid = user.id
     if (action === 'name') {
@@ -534,12 +575,16 @@ export class Social {
         return { ok: true }
       }
       check(num(b.usd, 1, 1000000) && ['Long', 'Short'].includes(side), 'Choose a side and $1 to $1,000,000')
+      const multiplier = orderSizing(b)
+      const size = b.usd / price
+      if (multiplier) checkLeverage(b, sizing, price)
       const record = {
         id: id(),
         symbol,
         side,
         entry: price,
-        size: b.usd / price,
+        size,
+        ...multiplier,
         opened: now,
         closed: 0,
         mark: price,
@@ -548,6 +593,12 @@ export class Social {
         status: 'Open',
         signature: '',
         events: [{ time: now, text: 'Paper ' + side.toLowerCase() + ' at $' + quoteText(price) }],
+      }
+      if (multiplier) {
+        record.events.push({
+          time: now,
+          text: `Simulated sizing · $${b.sizingUsd.toFixed(2)} × ${b.leverage} = $${b.usd.toFixed(2)} · No liquidation or funding.`,
+        })
       }
       if (
         b.setupId !== undefined ||
@@ -601,7 +652,7 @@ export class Social {
       }
       this.savePosition(uid, record)
       this.notify(user, symbol, 'opened a simulated ' + side.toLowerCase() + ' on ' + symbol + '.')
-      return { id: record.id }
+      return { id: record.id, ...multiplier }
     }
     check(false, 'Route not found', 404)
   }

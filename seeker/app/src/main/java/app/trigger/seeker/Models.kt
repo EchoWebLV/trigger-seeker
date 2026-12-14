@@ -108,6 +108,7 @@ data class Position(
     val mode: String, val status: String, val signature: String, val events: List<Event>,
     val setupId: String = "", val stop: Double? = null, val target: Double? = null,
     val signalId: String = "", val custom: Boolean = false, val closeReason: String = "", val verifiedAt: Long = 0,
+    val leverage: Int? = null, val sizingUsd: Double? = null,
 ) {
     val paper get() = mode == "paper"
     val open get() = closed == 0L && status == "Open"
@@ -259,13 +260,15 @@ private fun JSONObject.posts() = optJSONArray("posts").list {
 }
 private fun JSONObject.positions() = optJSONArray("positions").list { p ->
     with(p) {
+        val sizing = paperSizing()
         Position(getString("id"), author(), getString("symbol"), getString("side"), getDouble("entry"),
             getDouble("size"), if (optBoolean("unpriced")) 0.0 else finite("mark") ?: 0.0,
             getDouble("pnl"), getLong("opened"), getLong("closed"),
             getString("mode"), getString("status"), optString("signature"),
             optJSONArray("events").list { Event(it.getLong("time"), it.getString("text")) },
             optionalId("setupId"), finite("stop")?.takeIf { it > 0 }, finite("target")?.takeIf { it > 0 },
-            optionalId("signalId"), optBoolean("custom"), optionalId("closeReason"), optLong("verifiedAt"))
+            optionalId("signalId"), optBoolean("custom"), optionalId("closeReason"), optLong("verifiedAt"),
+            sizing?.leverage, sizing?.sizingUsd)
     }
 }
 fun JSONObject.room(): Room {

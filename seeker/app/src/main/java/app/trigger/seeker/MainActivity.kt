@@ -165,7 +165,7 @@ private fun Content(model: TriggerModel, page: Page) {
             val p = page.position
             PositionScreen(model, p.latestDetails(room?.positions.orEmpty(), model.profiles[p.author.id]?.positions.orEmpty()))
         }
-        is Page.Trade -> TradeScreen(model, page.setup, page.source)
+        is Page.Trade -> TradeScreen(model, page)
         is Page.Home -> when {
             page.tab == Tab.Profile -> ProfileScreen(model, model.user)
             page.tab == Tab.Explore -> OpportunitiesScreen(model)

@@ -1,6 +1,7 @@
 import { createServer } from 'node:http'
 import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs'
 import { extname, resolve, sep } from 'node:path'
+import { createSolanaRpc } from '@solana/kit'
 import { createFeed, report, symbols as universe } from './markets.js'
 import { copyService } from './copy.js'
 import { createCopySources } from './copy-sources.js'
@@ -10,8 +11,9 @@ import { createNews } from './news.js'
 import { newsForSetups, paperFromNews } from './news-orders.js'
 import { createCallouts } from './callouts.js'
 import { scanner } from './signals.js'
-import { Social, check, validSymbol, setupId, requirePlan } from './social.js'
+import { Social, check, validSymbol, setupId, requirePlan, orderSizing, requireSizing } from './social.js'
 import { preview, syncWallet, rpcUrl } from './phoenix.js'
+import { readExposure, requireFreshExposure } from './exposure.js'
 
 const port = Number(process.env.PORT || 8787),
   host = process.env.HOST || '127.0.0.1'
@@ -19,6 +21,7 @@ const root = resolve('dist'),
   dir = process.env.TRIGGER_DATA || 'data'
 mkdirSync(dir, { recursive: true })
 const store = new Social(dir + '/trigger.sqlite')
+const rpc = createSolanaRpc(rpcUrl)
 const feed = createFeed({
   key: process.env.COINGECKO_API_KEY,
   rpc: rpcUrl,
@@ -109,6 +112,17 @@ async function route(req, url) {
       return { ...coverage, ...social }
     }
     if (a === 'markets') return feed.list()
+    if (kind === 'sizing' && a === 'sizing/' + param) {
+      validSymbol(param)
+      return requireSizing(await feed.sizing(param), param)
+    }
+    if (kind === 'exposure' && a === 'exposure/' + param) {
+      check(viewer, 'Reconnect to Trigger', 401)
+      limit('exposure:' + viewer.id, 30)
+      const result = await readExposure(feed.client, viewer, param, rpc)
+      check(store.session(token)?.id === viewer.id, 'Please sign in again.', 401)
+      return result
+    }
     if (a === 'opportunities') return opportunities(viewer)
     if (kind === 'copy') {
       limit('copy:' + ip, 24)
@@ -159,6 +173,13 @@ async function route(req, url) {
   }
   check(viewer, 'Reconnect to Trigger', 401)
   limit(viewer.id, 60)
+  let sizing
+  if (body.leverage !== undefined || body.sizingUsd !== undefined) {
+    check(a === 'paper' || a === 'preview', 'Leverage requires a new ticket.')
+    orderSizing(body)
+    validSymbol(body.symbol)
+    if (a === 'paper') sizing = requireSizing(await feed.sizing(body.symbol), body.symbol)
+  }
   if (body.newsStoryId !== undefined || body.newsScope !== undefined) {
     check(a === 'paper', 'News cards are for paper trades only.')
     limit('news-tickets:' + ip, 20)
@@ -171,7 +192,7 @@ async function route(req, url) {
     limit('copy-tickets:' + ip, 20)
     const source = await copy.verify(body)
     check(store.session(token)?.id === viewer.id, 'Please sign in again.', 401)
-    if (a === 'paper') return copy.paper(viewer, body, source)
+    if (a === 'paper') return copy.paper(viewer, body, source, sizing)
   }
   const phoenixPost = a === 'post' && body.positionId && store.attachment(viewer, body).mode === 'phoenix'
   if (a === 'sync' || a === 'preview' || a === 'link' || phoenixPost) {
@@ -179,10 +200,11 @@ async function route(req, url) {
     if (a === 'preview') {
       const verify = async () => requirePlan(body, (await selected(body)).strategies, body.entry, true)
       if (body.setupId !== undefined || body.signalId !== undefined) await verify()
-      const result = await preview(feed, viewer, body)
+      const result = await preview(feed, viewer, body, rpc)
       if (copying) await copy.verify(body)
       if (body.setupId !== undefined) await verify()
       check(store.session(token)?.id === viewer.id, 'Please sign in again.', 401)
+      if (result.exposure) requireFreshExposure(result.exposure)
       return result
     }
     try {
@@ -214,13 +236,12 @@ async function route(req, url) {
     void observeSymbol(symbol)
     return result
   }
-  if (a === 'paper' && body.setupId !== undefined) {
-    const current = await selected(body)
+  if (a === 'paper') {
+    const current = body.setupId !== undefined ? await selected(body) : await feed.list()
     check(store.session(token)?.id === viewer.id, 'Please sign in again.', 401)
-    return store.write(a, viewer, body, current.markets, current.strategies)
+    return store.write(a, viewer, body, current.markets, current.strategies, { sizing })
   }
-  const quoteRequired = ['paper', 'close'].includes(a)
-  return store.write(a, viewer, body, quoteRequired ? (await feed.list()).markets : [])
+  return store.write(a, viewer, body, a === 'close' ? (await feed.list()).markets : [])
 }
 
 const server = createServer(async (req, res) => {

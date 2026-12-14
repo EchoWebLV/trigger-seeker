@@ -17,7 +17,8 @@ import {
   Zap,
 } from 'lucide-react'
 import { Token, tone } from './Art'
-import { levelPrice, percent, price, type Market } from './model'
+import { levelPrice, percent, price, type Market, type Setup } from './model'
+import { PerpReview } from './PerpReview'
 import { categoryOf } from './markets'
 import { newsOrder, paperSizes, storyFilters, type StoryCard, type StoryFilter } from './newsCards'
 
@@ -25,7 +26,14 @@ export type NewsActions = {
   viewer?: string
   watching: string[]
   busy: boolean
-  review: (symbol: string, setup: string, signal: string, current: () => boolean) => void
+  review: (
+    symbol: string,
+    setup: string,
+    signal: string,
+    current: () => boolean,
+    livePlan: Setup | undefined,
+    initialUsd: number,
+  ) => void
   submit: (path: 'paper' | 'watch', body: object, current: () => boolean, done: (id: string) => void) => void
   positions: () => void
   notify: (message: string) => void
@@ -320,6 +328,14 @@ export function NewsCard({
           </div>
           {setup && order ? (
             <>
+              <PerpReview
+                key={'phoenix:' + actionKey}
+                market={market}
+                side={setup.side}
+                setup={setup}
+                disabled={actions.busy}
+                review={() => actions.review(symbol, setup.id, setup.signalId, current, setup, amount)}
+              />
               <div className="newsOrderActions">
                 {done ? (
                   <button className="primary newsPositions" onClick={actions.positions}>
@@ -349,7 +365,7 @@ export function NewsCard({
                   key={'review:' + actionKey}
                   className="secondary newsReview"
                   disabled={actions.busy}
-                  onClick={() => actions.review(symbol, setup.id, setup.signalId, current)}
+                  onClick={() => actions.review(symbol, setup.id, setup.signalId, current, undefined, amount)}
                 >
                   Setup <ArrowUpRight />
                 </button>
@@ -360,7 +376,7 @@ export function NewsCard({
                     <Check /> Paper {setup.side.toLowerCase()} opened
                   </>
                 ) : (
-                  'One tap opens a public paper position at market.'
+                  'One tap opens a public paper position at 1×. Adjust leverage in Setup.'
                 )}
               </small>
             </>

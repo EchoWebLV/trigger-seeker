@@ -86,6 +86,8 @@ export async function paperFromNews({ news, selected, store, viewer, token }, b)
       (b.newsScope === '' || b.newsScope === b.symbol) &&
       b.copyId === undefined &&
       b.riskUsd === undefined &&
+      b.leverage === undefined &&
+      b.sizingUsd === undefined &&
       ['Long', 'Short'].includes(b.side) &&
       [10, 25, 50, 100].includes(b.usd) &&
       setupId(b.setupId) &&

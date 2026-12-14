@@ -86,16 +86,21 @@ internal fun Levels.phoenixIssue(symbol: String, side: String, mark: Double?, pl
 internal data class Ticket(
     val symbol: String, val side: String, val usd: Double, val paper: Boolean,
     val original: Setup?, val levels: Levels?, val riskUsd: Double?, val source: CopySource? = null,
+    val sizing: LeveragedSize? = null, val manualLive: Boolean = false,
 ) {
     init {
         require(validAmount(usd, paper) && side in listOf("Long", "Short"))
         require(paper || phoenixMarkets[symbol]?.liveEnabled == true) { "Live orders are unavailable for $symbol." }
+        require(sizing == null || (riskUsd == null && sizing.usd == usd))
+        // A missing source or signal must never turn a reviewed order into a manual order.
+        require(manualLive == (!paper && original == null && source == null))
         if (source != null) {
             require(source.id.isNotBlank() && source.symbol == symbol && source.side == side && symbol in phoenixMarkets)
             require(original == null && riskUsd == null)
             if (paper) require(levels == null) else require(levels != null && levels.valid(side))
         } else if (original == null) {
-            require(paper && levels == null && riskUsd == null)
+            if (paper) require(levels == null && riskUsd == null)
+            else require(levels != null && levels.valid(side))
         } else {
             require(original.side == side && original.tradable && original.discussion.id.startsWith("$symbol-"))
             require(original.signalId.isNotBlank())
@@ -104,8 +109,8 @@ internal data class Ticket(
             // to seven significant figures and still travels unchanged as originalEntry.
             if (paper) require(abs(levels.entry / original.entry - 1) < 1e-6)
             else require(levels.entry == original.limit)
-            if (riskUsd != null) require(levels.riskSize(riskUsd) == usd)
         }
+        if (riskUsd != null) require(levels?.riskSize(riskUsd) == usd)
     }
 
     fun requireWalletHandoff(next: Room, now: Long, proof: CopyProof? = null) {
@@ -114,7 +119,7 @@ internal data class Ticket(
         requireLiveMarket(next.market)
         if (source != null) {
             require(proof?.current(source, now) == true && source.canCopy(next, now)) { COPY_CHANGED }
-        } else {
+        } else if (!manualLive) {
             require(original != null)
             val match = SignalTarget(symbol, original.discussion.id, original.signalId).match(next, now)
             require(original.stillTriggered(match)) { "This signal changed. Request a fresh preview." }
@@ -138,7 +143,7 @@ internal data class Ticket(
         "setupId" to original?.discussion?.id, "signalId" to original?.signalId,
         "originalEntry" to original?.entry, "originalStop" to original?.stop, "originalTarget" to original?.target,
         "entry" to levels?.entry?.takeUnless { paper }, "stop" to levels?.stop, "target" to levels?.target,
-        "riskUsd" to riskUsd,
+        "riskUsd" to riskUsd, "leverage" to sizing?.leverage, "sizingUsd" to sizing?.sizingUsd,
     )
 }
 

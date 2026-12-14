@@ -182,10 +182,15 @@ try {
       )
       await load()
       await tradeReady()
+      await page.getByLabel('Paper size', { exact: true }).selectOption('10')
       await ready.locator('.newsReview').click()
       await page.locator('dialog .orderSetup').waitFor()
+      assert.equal(await button('Paper trade').getAttribute('aria-pressed'), 'true')
+      assert.equal(await page.locator('dialog .budgetRow input').inputValue(), '10')
+      assert.equal(await page.locator('dialog #ticketLeverage').inputValue(), '1')
       assert.equal(writes.filter((path) => path === '/api/paper').length, 1)
       await button('Close dialog').click()
+      console.log('PASS Setup preserves the selected News amount and starts in Paper at 1×')
     }
   } else {
     await page.locator('.newsStories .newsEmpty').waitFor()

@@ -150,6 +150,8 @@ fun PositionRow(model: TriggerModel, position: Position, showAuthor: Boolean = t
         }
         Gap(6.dp)
         Text("${quantity(p.size)} ${p.symbol} · Entry ${money(p.entry)}", color = Muted, fontSize = 14.sp)
+        if (p.paper && p.leverage != null && p.sizingUsd != null)
+            Body("Simulated sizing · ${money(p.sizingUsd)} × ${p.leverage}")
         if (p.paper) Source(compact = true)
         if (p.mode == "phoenix" && p.open) {
             Gap(6.dp)
@@ -186,6 +188,11 @@ fun PositionScreen(model: TriggerModel, position: Position) {
         Rule()
         Gap(6.dp)
         PairRow("Size", "${quantity(p.size)} ${p.symbol}")
+        if (p.paper && p.leverage != null && p.sizingUsd != null) {
+            PairRow("Simulated sizing", "${money(p.sizingUsd)} × ${p.leverage}")
+            PairRow("Entry value", money(p.size * p.entry))
+            Body("Paper trades simulate neither funding nor liquidation.")
+        }
         PairRow("Entry", money(p.entry))
         PairRow(if (p.open) "Mark" else "Exit", if (p.priced) money(p.mark) else "Unavailable")
         if (p.signalId.isNotBlank()) {

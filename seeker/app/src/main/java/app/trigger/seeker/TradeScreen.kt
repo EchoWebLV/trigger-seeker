@@ -53,15 +53,19 @@ internal fun OrderStatus(model: TriggerModel, attempt: Attempt, newOrder: () -> 
 }
 
 @Composable
-internal fun ReviewOrder(model: TriggerModel, order: Order, riskUsd: Double?, changed: Boolean, source: CopySource?, cancel: () -> Unit, submit: () -> Unit) {
+internal fun ReviewOrder(model: TriggerModel, preview: LivePreview, changed: Boolean, invalidation: String?,
+                         cancel: () -> Unit, submit: () -> Unit) {
+    val ticket = preview.ticket
+    val source = ticket.source
+    val order = preview.order
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(order) {
-        while (now < order.expires) {
+    LaunchedEffect(preview) {
+        while (now < preview.expires) {
             delay(250)
             now = System.currentTimeMillis()
         }
     }
-    val seconds = ((order.expires - now + 999) / 1000).coerceAtLeast(0)
+    val seconds = ((preview.expires - now + 999) / 1000).coerceAtLeast(0)
     ScrollPage {
         Label("Mainnet · cross margin")
         Gap(7.dp)
@@ -72,6 +76,7 @@ internal fun ReviewOrder(model: TriggerModel, order: Order, riskUsd: Double?, ch
         }
         Gap(10.dp)
         Body(when {
+            invalidation != null -> invalidation
             changed && source != null -> COPY_CHANGED
             changed -> "Setup changed. Return to the market for the latest levels."
             seconds == 0L -> "Quote expired. Request a new preview."
@@ -87,15 +92,24 @@ internal fun ReviewOrder(model: TriggerModel, order: Order, riskUsd: Double?, ch
         PairRow("Wallet", shorten(order.address))
         val market = order.market
         val units = market.units(order.baseLots)
-        PairRow("Notional", exactUsd(units * market.price(order.entryTicks)))
+        ticket.sizing?.let {
+            SizingRows(it)
+            PairRow("Requested value", money(ticket.usd))
+        }
+        PairRow("Notional", exactUsd(preview.notional))
         PairRow("Size", "${units.stripTrailingZeros().toPlainString()} ${order.symbol}")
         PairRow("Limit", exactUsd(market.price(order.entryTicks)))
         PairRow("Take profit", exactUsd(market.price(order.targetTicks)), Up)
         PairRow("Stop trigger", exactUsd(market.price(order.stopTicks)), Down)
-        riskUsd?.let { PairRow("Risk budget", money(it)) }
-        ExposureRows(order.exposure())
+        ticket.riskUsd?.let { PairRow("Risk budget", money(it)) }
+        ExposureRows(order.exposure(), ticket.sizing)
         PairRow("Estimated fee", exactUsd(order.fee))
         PairRow("Stop tolerance", "1% + tick rounding")
+        val account = preview.account?.takeIf { it.current(order.symbol, now) }
+        if (account != null) {
+            CrossRows(account, order.side, preview.notional.toDouble())
+            Gap(12.dp)
+        } else Body("Current account leverage unavailable.")
         Rule()
         UpcomingNotice(model, order.symbol)
         Gap(15.dp)
@@ -104,7 +118,8 @@ internal fun ReviewOrder(model: TriggerModel, order: Order, riskUsd: Double?, ch
         Gap(12.dp)
         Body("Estimates exclude fees and slippage. Review the transaction in your wallet. You can choose to sync and share positions after submission.")
         Gap(20.dp)
-        Action("Review in wallet", Modifier.fillMaxWidth(), enabled = !model.busy && seconds > 0 && model.fresh && !changed,
+        Action("Review in wallet", Modifier.fillMaxWidth(),
+            enabled = !model.busy && seconds > 0 && model.fresh && !changed && invalidation == null,
             loading = model.busy, icon = IconArt.Wallet, onClick = submit)
         Gap(10.dp)
         Action("Back to order", Modifier.fillMaxWidth(), bright = false, enabled = !model.busy, onClick = cancel)

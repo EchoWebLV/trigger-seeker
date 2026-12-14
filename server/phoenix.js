@@ -17,9 +17,10 @@ import {
   getBase64EncodedWireTransaction,
   pipe,
 } from '@solana/kit'
-import { check, validSymbol, checkRisk } from './social.js'
+import { check, validSymbol, checkRisk, orderSizing, requireSizing, checkLeverage } from './social.js'
 import { createHash } from 'node:crypto'
-import { tradingSession } from './sessions.js'
+import { marketSizing, tradingSession } from './sessions.js'
+import { readExposure, requireFreshExposure } from './exposure.js'
 import { freshQuote } from './freshness.js'
 import assets from '../desktop/rwa-markets.json' with { type: 'json' }
 import registry from '../desktop/phoenix-markets.json' with { type: 'json' }
@@ -27,6 +28,7 @@ import registry from '../desktop/phoenix-markets.json' with { type: 'json' }
 export const program = 'EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih'
 export const rpcUrl = process.env.SOLANA_RPC_URL || 'https://api.mainnet-beta.solana.com'
 export function normalizeOrder(b, m, mark) {
+  const multiplier = orderSizing(b)
   const direction = b.side === 'Long' ? 1 : -1
   check(
     ['Long', 'Short'].includes(b.side) &&
@@ -54,6 +56,7 @@ export function normalizeOrder(b, m, mark) {
   check(size > 0, 'Amount is below the minimum lot for this market.')
   checkRisk(b, entry, stop, size)
   return {
+    ...multiplier,
     side: b.side,
     symbol: b.symbol,
     entry,
@@ -65,19 +68,30 @@ export function normalizeOrder(b, m, mark) {
   }
 }
 
-export async function buildOrder(client, authority, b, mark) {
+export async function buildOrder(client, authority, b, mark, rpc = createSolanaRpc(rpcUrl)) {
   validSymbol(b.symbol)
+  const requested = Date.now()
   const market = await client.api.markets().getMarket(b.symbol)
-  check(market.marketStatus === 'active' && !market.isolatedOnly, 'Market unavailable for cross margin.')
+  check(
+    market.marketStatus === 'active' && market.isolatedOnly === false,
+    'Market unavailable for cross margin.',
+  )
   const session = tradingSession(b.symbol, market)
   check(session.liveEnabled, session.liveReason, 503)
   const spec = registry[b.symbol]
   check(
-    spec && Object.entries(spec).every(([key, v]) => v === market[key]),
+    spec && market.symbol === b.symbol && Object.entries(spec).every(([key, v]) => v === market[key]),
     'Phoenix changed this market. Update the market registry before using live orders.',
     503,
   )
   const quote = normalizeOrder(b, market, mark)
+  const numBaseLots = lots(quote.size, market)
+  if (quote.leverage) {
+    const config = requireSizing(marketSizing(b.symbol, market, requested), b.symbol)
+    const exposure = await readExposure(client, { address: authority }, b.symbol, rpc)
+    checkLeverage(b, config, b.entry, exposure, Number(numBaseLots))
+    quote.exposure = exposure
+  }
   const side = b.side === 'Long' ? Side.Bid : Side.Ask
   const toTick = (p) => ticks(p, market, 'nearest')
   const flow = await client.ixs.buildPlaceLimitOrderWithConditionalsFlow({
@@ -85,7 +99,7 @@ export async function buildOrder(client, authority, b, mark) {
     symbol: b.symbol,
     side,
     priceInTicks: toTick(quote.entry),
-    numBaseLots: lots(quote.size, market),
+    numBaseLots,
     marginType: MarginType.Cross,
     subaccountIndex: 0,
     pdaIndex: 0,
@@ -101,7 +115,6 @@ export async function buildOrder(client, authority, b, mark) {
     'Unexpected order instructions',
   )
   check(flow.instructions.at(-1)?.accounts?.[8]?.address === spec.marketPubkey, 'Incorrect Phoenix market')
-  const rpc = createSolanaRpc(rpcUrl)
   const { value: block } = await rpc.getLatestBlockhash({ commitment: 'confirmed' }).send()
   const msg = pipe(
     createTransactionMessage({ version: 'legacy' }),
@@ -125,36 +138,36 @@ export async function buildOrder(client, authority, b, mark) {
     entryTicks: String(toTick(quote.entry)),
     stopTicks: String(toTick(quote.stop)),
     targetTicks: String(toTick(quote.target)),
-    baseLots: String(lots(quote.size, market)),
+    baseLots: String(numBaseLots),
     address: authority,
-    expires: Date.now() + 30000,
+    expires: quote.exposure ? quote.exposure.asOf + 20000 : Date.now() + 30000,
     createsAccount: !!flow.named.createConditionalOrdersAccount,
   }
 }
 
-function checkPreviewMarket(symbol, market) {
+function checkPreviewMarket(symbol, market, leveraged) {
   const now = Date.now()
   check(
     market?.mark > 0 && Math.abs(now - market.markTime) < 20000,
     'Live Phoenix mark unavailable. Try again shortly.',
     503,
   )
-  if (assets[symbol]) {
+  if (assets[symbol] || leveraged) {
     check(market.liveEnabled === true, market.liveReason || 'Phoenix session unavailable.', 503)
     check(freshQuote(market, now), 'Waiting for fresh CoinGecko data', 503)
   }
 }
 
-export async function preview(feed, user, b) {
+export async function preview(feed, user, b, rpc = createSolanaRpc(rpcUrl)) {
   check(user.address, 'Sign in with a Solana wallet first', 403)
   validSymbol(b.symbol)
   try {
     const { markets } = await feed.list()
     const market = markets.find((m) => m.symbol === b.symbol)
-    checkPreviewMarket(b.symbol, market)
-    const result = await buildOrder(feed.client, user.address, b, market.mark)
+    checkPreviewMarket(b.symbol, market, b.leverage)
+    const result = await buildOrder(feed.client, user.address, b, market.mark, rpc)
     // Only the wallet can sign. Simulation checks registration, collateral and program constraints.
-    const { value } = await createSolanaRpc(rpcUrl)
+    const { value } = await rpc
       .simulateTransaction(result.transaction, {
         encoding: 'base64',
         commitment: 'confirmed',
@@ -162,11 +175,12 @@ export async function preview(feed, user, b) {
       })
       .send()
     check(
-      !value.err,
+      value.err === null,
       'Order simulation failed. Check Phoenix registration, USDC margin, order size and SOL for fees.',
       422,
     )
-    checkPreviewMarket(b.symbol, market)
+    checkPreviewMarket(b.symbol, market, b.leverage)
+    if (result.exposure) requireFreshExposure(result.exposure)
     return result
   } catch (e) {
     if (e.status && e.status < 600 && e.status >= 400 && e.constructor === Error) throw e

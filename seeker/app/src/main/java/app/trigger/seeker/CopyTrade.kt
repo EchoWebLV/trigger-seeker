@@ -87,7 +87,9 @@ internal fun JSONObject.copyProof(source: CopySource, now: Long): CopyProof {
 
 // A copy starts at the user's own Phoenix limit, never at the source entry.
 // Snap to a non-crossing tick while preserving the explicit editable input.
-internal fun CopySource.passiveInput(quote: Market?): String {
+internal fun CopySource.passiveInput(quote: Market?) = passiveInput(quote, symbol, side)
+
+internal fun passiveInput(quote: Market?, symbol: String, side: String): String {
     if (quote == null || quote.symbol != symbol || !quote.liveEnabled || quote.stale ||
         quote.mark <= 0 || !quote.mark.isFinite()) return ""
     val market = phoenixMarkets[symbol] ?: return ""

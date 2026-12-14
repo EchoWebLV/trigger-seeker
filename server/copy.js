@@ -373,7 +373,7 @@ export function copyService(store, feed, sources) {
     } else store.exec('DELETE FROM copy_watch WHERE uid=? AND key=?', user.id, row.key)
     return { following: enable }
   }
-  function paper(user, b, ref) {
+  function paper(user, b, ref, sizing) {
     const row = current(b.symbol, b.copyId)
     requireSource(
       ref.id === b.copyId &&
@@ -381,7 +381,7 @@ export function copyService(store, feed, sources) {
         row.key === keyFor(ref.src) &&
         Date.now() - ref.verifiedAt < 10000,
     )
-    return store.write('paper', user, b, [ref.market], [], ref.src)
+    return store.write('paper', user, b, [ref.market], [], { copiedSource: ref.src, sizing })
   }
   let busy = false
   async function monitor() {

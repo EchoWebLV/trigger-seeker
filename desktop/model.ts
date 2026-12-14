@@ -9,6 +9,7 @@ import type { Wallet, WalletAccount } from '@wallet-standard/base'
 import type { StandardConnectFeature } from '@wallet-standard/features'
 import bs58 from 'bs58'
 import type { MarketFilter } from './markets'
+import type { Exposure } from './leverage'
 
 export type User = { id: string; name: string; address: string }
 export type Session = { token: string; user: User }
@@ -93,6 +94,8 @@ export type Post = Thread & {
 export type Position = {
   id: string
   mode: 'paper' | 'phoenix'
+  leverage?: number
+  sizingUsd?: number
   opened: number
   closed: number
   side: Side
@@ -159,6 +162,9 @@ export type Replay = { ts: number; px: number; exit: number; end: number; side: 
 export type Preview = {
   transaction: string
   address: string
+  leverage?: number
+  sizingUsd?: number
+  exposure?: Exposure
   expires: number
   size: number
   symbol: string
@@ -224,11 +230,14 @@ export function assertSession(displayed: Session | null) {
 // Storage can change between a click and dispatch. It may invalidate a request, never authorize one.
 export async function api<T>(path: string, displayed: Session | null, body?: object): Promise<T> {
   assertSession(displayed)
-  const token = displayed?.token
+  const publicSizing = path.startsWith('sizing/')
+  const token = publicSizing ? undefined : displayed?.token
   const headers: Record<string, string> = { 'Content-Type': 'application/json' }
   if (token && !['guest', 'challenge', 'login'].includes(path)) headers.Authorization = 'Bearer ' + token
   const res = await fetch('/api/' + path, {
     method: body ? 'POST' : 'GET',
+    cache: publicSizing || path.startsWith('exposure/') ? 'no-store' : undefined,
+    credentials: publicSizing ? 'omit' : undefined,
     headers,
     body: body ? JSON.stringify(body) : undefined,
     signal: AbortSignal.timeout(18000),

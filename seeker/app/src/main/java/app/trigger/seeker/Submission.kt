@@ -5,8 +5,21 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import org.json.JSONException
 import org.json.JSONObject
+import java.io.IOException
 import java.security.MessageDigest
+
+// An unreadable success response can still represent an open position. Do not retry the POST.
+internal suspend fun paperReceipt(post: suspend () -> JSONObject): JSONObject? = try {
+    post()
+} catch (e: ServerError) {
+    throw e
+} catch (_: IOException) {
+    null
+} catch (_: JSONException) {
+    null
+}
 
 internal fun attemptKey(origin: String, user: User): String {
     val scope = listOf(origin, user.id, user.address).joinToString("\u0000")

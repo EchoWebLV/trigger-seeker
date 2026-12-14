@@ -32,11 +32,20 @@ import {
 import { Chart, Intro, Logo, Mini, Pattern, Token, Returns, tone } from './Art'
 import { Discovery } from './Discovery'
 import { Trade } from './Trade'
+import { requirePaperSizing } from './leverage'
+import { PerpReview } from './PerpReview'
 import { EventCalendar, EventStrip, NewsPage, type NewsScope } from './News'
 import type { NewsActions } from './NewsCard'
 import { CopyTrade } from './CopyTrade'
 import { currentSpot, type CopyItem } from './copy'
-import { categories, categoryOf, matches, referenceAsset, type MarketFilter } from './markets'
+import {
+  categories,
+  categoryOf,
+  liveRestriction,
+  matches,
+  referenceAsset,
+  type MarketFilter,
+} from './markets'
 import { Scorecard, Participation, Indicators, Timeline, RecordSummary, Opportunities } from './Insights'
 import {
   activeSession,
@@ -83,6 +92,7 @@ import './style.css'
 import './insights.css'
 import './copy.css'
 import './news.css'
+import './perps.css'
 
 type Modal =
   | {
@@ -103,7 +113,14 @@ type Modal =
     }
   | { type: 'profile'; id: string }
   | { type: 'thread'; item: Setup | Post }
-  | { type: 'trade'; strategy?: Setup; side?: Side; copy?: CopyItem }
+  | {
+      type: 'trade'
+      strategy?: Setup
+      side?: Side
+      copy?: CopyItem
+      initialMode?: 'paper' | 'phoenix'
+      initialUsd?: number
+    }
   | { type: 'history'; item: Setup }
   | { type: 'position'; item: Position }
   | { type: 'exit'; item: Position; thesis?: Post }
@@ -268,9 +285,27 @@ function App() {
     return s
   }
   const send = async <T = any,>(action: string, payload: object, guard?: () => void): Promise<T> => {
+    const from = scene.current
     const displayed = await account(guard)
     guard?.()
-    const r = await api<T>(action, displayed, payload)
+    let r: T
+    try {
+      r = await api<T>(action, displayed, payload)
+      if (action === 'paper') requirePaperSizing(payload, r)
+    } catch (e) {
+      const { status } = e as { status?: number }
+      if (action !== 'paper' || (status && status < 500)) throw e
+      // The write may have succeeded even if its receipt was lost. Never
+      // invite a resubmission or dismiss a different ticket the user opened.
+      refresh()
+      const message = 'Paper trade unconfirmed. Check Positions before trying again.'
+      if (modal?.type === 'trade' && scene.current === from) {
+        show(null)
+        setTab('Positions')
+        notify(message)
+      }
+      throw Error(message)
+    }
     if (action === 'post') setDrafts((all) => ({ ...all, [JSON.stringify([displayed.user.id, symbol])]: '' }))
     refresh()
     return r
@@ -498,7 +533,12 @@ function App() {
     save('saved', a)
     setSaved(a)
   }
-  const openTrade = (strategy?: Setup, side?: Side) => show({ type: 'trade', strategy, side })
+  const openTrade = (
+    strategy?: Setup,
+    side?: Side,
+    initialMode: 'paper' | 'phoenix' = 'paper',
+    initialUsd?: number,
+  ) => show({ type: 'trade', strategy, side, initialMode, initialUsd })
   const newsPending = useRef(false)
   const submitNews: NewsActions['submit'] = (action, body, current, done) => {
     if (busy || newsPending.current || !news || modal) return
@@ -519,7 +559,14 @@ function App() {
       newsPending.current = false
     })
   }
-  function visitSignal(asset: string, id: string, signalId: string, current?: () => boolean) {
+  function visitSignal(
+    asset: string,
+    id: string,
+    signalId: string,
+    current?: () => boolean,
+    livePlan?: Setup,
+    initialUsd?: number,
+  ) {
     const from = scene.current
     perform(async () => {
       const nextRange = symbol === asset ? range : '1D'
@@ -529,10 +576,25 @@ function App() {
       const plan = next.strategies.find(
         (s) => s.id === id && s.signalId === signalId && s.status === 'Triggered' && s.expires > Date.now(),
       )
+      if (next.market.symbol !== asset) return notify('The market changed. Refresh and try again.')
+      if (livePlan) {
+        const reason = liveRestriction(next.market)
+        if (reason) return notify(reason)
+        if (
+          !plan ||
+          plan.side !== livePlan.side ||
+          plan.entry !== livePlan.entry ||
+          plan.stop !== livePlan.stop ||
+          plan.target !== livePlan.target
+        ) {
+          return notify('The setup changed. Check the latest levels before reviewing on Phoenix.')
+        }
+      }
       select(asset)
       setRoom(next)
       displayRange(nextRange)
-      if (!next.stale && currentSpot(next.market) && plan) openTrade(plan)
+      if (!next.stale && currentSpot(next.market) && plan)
+        openTrade(plan, undefined, livePlan ? 'phoenix' : 'paper', initialUsd)
       else notify('That signal ended or is stale. Review the current setups.')
     })
   }
@@ -642,7 +704,7 @@ function App() {
         <p>{p.text}</p>
         {position && (
           <button className="postLink" onClick={() => show({ type: 'position', item: position })}>
-            {position.mode === 'paper' ? 'Paper' : 'Phoenix'} ·{' '}
+            {position.mode === 'paper' ? paperLabel(position) : 'Phoenix'} ·{' '}
             {position.closed ? 'Closed' : syncDelayed(position) ? 'Sync delayed' : 'Open'} ·{' '}
             {price(position.entry)}{' '}
             {position.closed ? <b data-tone={tone(position.pnl)}>{currency(position.pnl)}</b> : null}{' '}
@@ -652,6 +714,9 @@ function App() {
         {tools(p, inDialog)}
       </article>
     )
+  }
+  function paperLabel(p: Position) {
+    return p.leverage && p.leverage > 1 ? 'Paper · ' + p.leverage + '×' : 'Paper'
   }
   function pos(p: Position) {
     return (
@@ -663,7 +728,7 @@ function App() {
               {p.symbol} · <span className={'side ' + p.side}>{p.side}</span>
             </b>
             <small>
-              {p.mode === 'paper' ? 'Paper' : 'Phoenix'} ·{' '}
+              {p.mode === 'paper' ? paperLabel(p) : 'Phoenix'} ·{' '}
               {p.closed
                 ? 'Closed'
                 : syncDelayed(p)
@@ -720,6 +785,15 @@ function App() {
     const ready = s.status === 'Triggered' && !replaced
     const details = () => show({ type: 'thread', item: s })
     const open = () => openTrade(s)
+    const liveReview = ready && (
+      <PerpReview
+        market={room?.market}
+        setup={s}
+        side={s.side}
+        disabled={!fresh || busy}
+        review={() => visitSignal(symbol, s.id, s.signalId, undefined, s)}
+      />
+    )
     const launch = (
       <span className={'ideaCTA ' + s.side}>
         Open {s.side.toLowerCase()}{' '}
@@ -753,6 +827,7 @@ function App() {
             )}
           </div>
           {levels(s)}
+          {liveReview}
           {ready && (
             <>
               <Participation s={s} />
@@ -827,6 +902,7 @@ function App() {
           <Scorecard stats={s.score} short />
           <Participation s={s} />
         </button>
+        {liveReview}
         <div className="setupBar">
           {tools(s)}
           {replay}
@@ -941,10 +1017,13 @@ function App() {
             ) : (
               <Opportunities
                 session={session}
+                markets={markets}
                 watching={room?.watching || []}
                 busy={busy}
                 visit={select}
-                ticket={visitSignal}
+                ticket={(asset, plan, live) =>
+                  visitSignal(asset, plan.id, plan.signalId, undefined, live ? plan : undefined)
+                }
               />
             )}
             <Credit />
@@ -1463,6 +1542,12 @@ function App() {
                   ? 'Last synced ' + (p.verifiedAt ? stamp(p.verifiedAt) : 'unknown')
                   : 'Open'}
             </p>
+            {p.mode === 'paper' && !!p.leverage && p.leverage > 1 && !!p.sizingUsd && (
+              <p className="paperSizing">
+                ${number(p.sizingUsd)} × {p.leverage} = ${number(p.entry * p.size)} at entry. Practice only.
+                No liquidation, fees or funding simulated.
+              </p>
+            )}
             {p.setupId && p.target && p.stop ? (
               <p className="positionPlan">
                 {p.setupId.split('-')[1]} {p.custom ? '· Edited exits' : ''} ·{' '}
@@ -1572,8 +1657,10 @@ function App() {
               copy={modal.copy}
               strategy={modal.strategy}
               latest={room.strategies.find((s) => s.id === modal.strategy?.id)}
-              updateSetup={(s) => show({ type: 'trade', strategy: s })}
+              updateSetup={(s) => show({ type: 'trade', strategy: s, initialUsd: modal.initialUsd })}
               initialSide={modal.side}
+              initialMode={modal.initialMode}
+              initialUsd={modal.initialUsd}
               session={session}
               send={send}
               onWallet={goWallet}
@@ -1905,7 +1992,7 @@ function App() {
                     stale={!fresh}
                     paused={!!modal}
                     send={send}
-                    review={(copy) => show({ type: 'trade', copy })}
+                    review={(copy, initialMode) => show({ type: 'trade', copy, initialMode })}
                     profile={(id) => show({ type: 'profile', id })}
                     notify={notify}
                   />

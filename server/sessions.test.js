@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createSessionReader, tradingSession } from './sessions.js'
+import { createMarketReader, tradingSession } from './sessions.js'
 import { buildOrder, preview } from './phoenix.js'
 import { freshQuote } from './freshness.js'
 import { Social } from './social.js'
@@ -43,7 +43,7 @@ test('only an exact active Phoenix session can enable live trades, including on 
 test('concurrent readers share one session request and fail closed on missing markets and refresh failures', async () => {
   let at = Date.now(),
     calls = 0
-  const get = createSessionReader({
+  const { sessions: get } = createMarketReader({
     now: () => at,
     request: async () => {
       if (++calls === 1) return Response.json([equity(at)])
@@ -59,6 +59,67 @@ test('concurrent readers share one session request and fail closed on missing ma
   assert.equal((await get()).NVDA.liveEnabled, false)
   assert.equal((await get()).NVDA.liveEnabled, false)
   assert.equal(calls, 2)
+})
+test('public sizing shares the session refresh, projects pinned market data only and expires on failure', async () => {
+  let at = Date.now(),
+    calls = 0
+  const market = {
+    symbol: 'GOLD',
+    ...pins.GOLD,
+    marketStatus: 'active',
+    isolatedOnly: true,
+    leverageTiers: [{ maxLeverage: 12, maxSizeBaseLots: 1500, limitOrderRiskFactor: 0.9 }],
+  }
+  const { sizing, sessions } = createMarketReader({
+    now: () => at,
+    request: async (_, options) => {
+      assert.equal(options.cache, 'no-store')
+      if (++calls > 1) throw Error()
+      return Response.json([market, equity(at)])
+    },
+  })
+  const [gold, flags] = await Promise.all([sizing('GOLD'), sessions()])
+  assert.equal(flags.GOLD.liveEnabled, false)
+  assert.equal(flags.NVDA.liveEnabled, true)
+  assert.deepEqual(gold, {
+    symbol: 'GOLD',
+    asOf: at,
+    baseLotsDecimals: pins.GOLD.baseLotsDecimals,
+    tiers: [{ maxLeverage: 12, maxSizeBaseLots: 1500 }],
+  })
+  at += 29999
+  assert.deepEqual(await sizing('GOLD'), gold)
+  assert.equal(await sizing('NVDA'), null)
+  assert.equal(calls, 1)
+  at++
+  assert.equal(await sizing('GOLD'), null)
+  assert.equal(calls, 2)
+})
+
+test('sizing rejects duplicate markets, broken pins, missing tiers and invalid order of tier limits', async () => {
+  const market = { symbol: 'SOL', ...pins.SOL, marketStatus: 'active' }
+  const first = { maxLeverage: 20, maxSizeBaseLots: 10000 }
+  const full = { ...market, leverageTiers: [first] }
+  for (const rows of [
+    [market],
+    [full, full],
+    [{ ...full, symbol: 'BTC' }],
+    [{ ...full, marketPubkey: pins.BTC.marketPubkey }],
+    [{ ...full, baseLotsDecimals: 5 }],
+    [{ ...full, tickSize: 1 }],
+    [{ ...full, marketStatus: 'halted' }],
+    ...[
+      [],
+      [null],
+      [first, first],
+      [first, { maxLeverage: 21, maxSizeBaseLots: 12000 }],
+      [{ ...first, maxLeverage: 1.5 }],
+      [{ ...first, maxSizeBaseLots: '10000' }],
+    ].map((leverageTiers) => [{ ...market, leverageTiers }]),
+  ]) {
+    const reader = createMarketReader({ request: async () => Response.json(rows) })
+    assert.equal(await reader.sizing('SOL'), null)
+  }
 })
 test('live preview checks fresh per-market session and quote before requesting an unsigned order', async () => {
   const now = Date.now()

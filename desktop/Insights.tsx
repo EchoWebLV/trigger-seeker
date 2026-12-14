@@ -9,6 +9,7 @@ import {
   percent,
   stamp,
   type Scan,
+  type Market,
   type Session,
   type Setup,
   type Score,
@@ -16,6 +17,7 @@ import {
   type Signal,
 } from './model'
 import { tone, Token } from './Art'
+import { PerpReview } from './PerpReview'
 export function Scorecard({ stats, short = false }: { stats: Score; short?: boolean }) {
   if (!stats.trades) return <span className="sub">No completed replay trades</span>
   return (
@@ -149,12 +151,13 @@ export function RecordSummary({ record: r }: { record: Profile['reputation'] }) 
 }
 type FeedProps = {
   session: Session | null
+  markets: Market[]
   watching: string[]
   busy: boolean
   visit: (symbol: string) => void
-  ticket: (symbol: string, id: string, signalId: string) => void
+  ticket: (symbol: string, plan: Setup, live: boolean) => void
 }
-export function Opportunities({ session, watching, busy, visit, ticket }: FeedProps) {
+export function Opportunities({ session, markets, watching, busy, visit, ticket }: FeedProps) {
   const [scan, setScan] = useState<Scan>(),
     [fail, message] = useState(''),
     [version, change] = useState(0),
@@ -264,6 +267,13 @@ export function Opportunities({ session, watching, busy, visit, ticket }: FeedPr
             </div>
             <Scorecard stats={s.score} short />
             <Participation s={s} />
+            <PerpReview
+              market={markets.find((m) => m.symbol === symbol)}
+              side={s.side}
+              setup={s}
+              disabled={busy}
+              review={() => ticket(symbol, s, true)}
+            />
             <div className="flex">
               <button className="link" onClick={() => visit(symbol)}>
                 View market
@@ -271,9 +281,9 @@ export function Opportunities({ session, watching, busy, visit, ticket }: FeedPr
               <button
                 disabled={busy}
                 className={'ideaCTA ' + s.side}
-                onClick={() => ticket(symbol, s.id, s.signalId)}
+                onClick={() => ticket(symbol, s, false)}
               >
-                Open {s.side.toLowerCase()} {s.side === 'Long' ? <ArrowUpRight /> : <ArrowDownRight />}
+                Paper {s.side.toLowerCase()} {s.side === 'Long' ? <ArrowUpRight /> : <ArrowDownRight />}
               </button>
             </div>
           </article>

@@ -1,5 +1,6 @@
 import assets from '../desktop/rwa-markets.json' with { type: 'json' }
 import pins from '../desktop/phoenix-markets.json' with { type: 'json' }
+import { validSizing } from '../desktop/phoenixSizing.js'
 
 const endpoint = 'https://perp-api.phoenix.trade/v1/view/exchange/markets'
 const paper = (liveReason) => ({ liveEnabled: false, liveReason })
@@ -31,11 +32,31 @@ export function tradingSession(symbol, market, now = Date.now()) {
   return { liveEnabled: true }
 }
 
-// One shared refresh for the market list. An outage disables live entry
-// without hiding quotes, pausing exit alerts or blocking practice tickets.
-export function createSessionReader({ request = fetch, now = Date.now } = {}) {
+// A paper ticket can use the venue's size tiers even on an isolated-only market.
+// Live orders still need a separate active session and cross-margin check.
+export function marketSizing(symbol, market, asOf, now = Date.now()) {
+  const pin = pins[symbol]
+  if (
+    !pin ||
+    market?.symbol !== symbol ||
+    market.marketStatus !== 'active' ||
+    !Object.entries(pin).every(([key, value]) => value === market[key]) ||
+    !Array.isArray(market.leverageTiers)
+  )
+    return null
+  const tiers = market.leverageTiers.map((tier) => ({
+    maxLeverage: tier?.maxLeverage,
+    maxSizeBaseLots: tier?.maxSizeBaseLots,
+  }))
+  const config = { symbol, asOf, baseLotsDecimals: pin.baseLotsDecimals, tiers }
+  return validSizing(config, symbol, now) ? config : null
+}
+
+// Sessions and sizing share a single refresh. An outage never blocks 1x practice.
+export function createMarketReader({ request = fetch, now = Date.now } = {}) {
   let pending, snapshot
   async function refresh() {
+    const asOf = now()
     try {
       const response = await request(endpoint, {
         signal: AbortSignal.timeout(2500),
@@ -46,21 +67,35 @@ export function createSessionReader({ request = fetch, now = Date.now } = {}) {
       const data = await response.json()
       const markets = data.markets ?? data
       if (!Array.isArray(markets)) throw Error()
-      snapshot = { rows: new Map(markets.map((m) => [m.symbol, m])), expires: now() + 30000 }
+      const rows = new Map()
+      for (const market of markets) {
+        const key = market?.symbol
+        if (typeof key === 'string') rows.set(key, rows.has(key) ? null : market)
+      }
+      snapshot = { rows, asOf, expires: asOf + 30000 }
     } catch {
       snapshot = { rows: new Map(), expires: now() + 10000 }
     }
   }
-  return async () => {
+  async function current() {
     if (!snapshot || now() >= snapshot.expires) {
       pending ??= refresh().finally(() => {
         pending = undefined
       })
       await pending
     }
+    return snapshot
+  }
+  async function sessions() {
+    const { rows } = await current()
     const at = now()
     return Object.fromEntries(
-      Object.keys(assets).map((symbol) => [symbol, tradingSession(symbol, snapshot.rows.get(symbol), at)]),
+      Object.keys(assets).map((symbol) => [symbol, tradingSession(symbol, rows.get(symbol), at)]),
     )
   }
+  async function sizing(symbol) {
+    const { rows, asOf } = await current()
+    return marketSizing(symbol, rows.get(symbol), asOf, now())
+  }
+  return { sessions, sizing }
 }

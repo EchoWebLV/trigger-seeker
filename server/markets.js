@@ -1,6 +1,6 @@
 import { strategies, backtest } from './analysis.js'
 import { freshQuote, freshSnapshot } from './freshness.js'
-import { createSessionReader } from './sessions.js'
+import { createMarketReader } from './sessions.js'
 import { createPhoenixClient } from '@ellipsis-labs/rise'
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import assets from '../desktop/rwa-markets.json' with { type: 'json' }
@@ -116,7 +116,7 @@ export function createFeed({
   }),
 } = {}) {
   mkdirSync(dir, { recursive: true })
-  const session = createSessionReader({ request })
+  const { sessions: session, sizing } = createMarketReader({ request })
   const stats = new Map(),
     memory = new Map(),
     pending = new Map(),
@@ -302,6 +302,7 @@ export function createFeed({
   }
   return {
     list,
+    sizing,
     room,
     series,
     client,

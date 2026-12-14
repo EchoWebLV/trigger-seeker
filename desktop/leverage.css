@@ -1,0 +1,176 @@
+.tradeForm .budgetRow .right {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.leverageControl {
+  margin: 0 0 10px;
+}
+.leverageControl > .flex {
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 550;
+}
+.leverageControl .flex small {
+  display: inline;
+  margin-left: 6px;
+}
+.leverageSteps,
+.leverageTrack {
+  display: flex;
+  align-items: center;
+  font-variant-numeric: tabular-nums;
+}
+.leverageSteps button {
+  min-width: 32px;
+  height: 32px;
+  background: #202020;
+  border: 1px solid #333;
+}
+.leverageSteps button:last-child {
+  min-width: 46px;
+  padding-inline: 8px;
+  margin-left: 8px;
+  font-size: 12px;
+}
+.leverageSteps button:enabled:hover {
+  background: #343434;
+}
+.leverageSteps svg.lucide {
+  width: 14px;
+}
+.leverageSteps output {
+  min-width: 50px;
+  text-align: center;
+  font-size: 17px;
+  letter-spacing: -0.035em;
+}
+.leverageTrack {
+  gap: 10px;
+  margin-top: 2px;
+  color: #bcbcbc;
+  font-size: 12px;
+}
+.leverageTrack button {
+  min-height: 32px;
+}
+.leverageTrack button:disabled {
+  opacity: 1;
+}
+.tradeForm .leverageTrack input[type='range'] {
+  appearance: none;
+  height: 32px;
+  padding: 0;
+  border: none;
+  margin: 0;
+  cursor: pointer;
+  touch-action: pan-y;
+  background: linear-gradient(to right, #eee var(--leverage-fill), #393939 var(--leverage-fill)) center / 100%
+    4px no-repeat;
+}
+.tradeForm .leverageTrack input[type='range']:focus-visible {
+  outline-offset: 0;
+}
+.tradeForm .leverageTrack input:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.leverageTrack input::-webkit-slider-thumb {
+  appearance: none;
+  width: 17px;
+  height: 17px;
+  background: white;
+  border-radius: 50%;
+  box-shadow: 0 0 0 3px #101010;
+}
+.leverageTrack input::-moz-range-thumb {
+  width: 17px;
+  height: 17px;
+  background: white;
+  border: 0;
+  border-radius: 50%;
+  box-shadow: 0 0 0 3px #101010;
+}
+.tradeForm .ticketEstimates {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, auto));
+  justify-content: space-between;
+  gap: 8px;
+  border-block: 1px solid #292929;
+  padding: 11px 0;
+  margin-bottom: 10px;
+}
+.ticketEstimates:has(> div + .projection) {
+  grid-template-columns: repeat(4, minmax(0, auto));
+}
+.ticketEstimates > .projection {
+  display: contents;
+}
+.ticketEstimates > div:last-child:not(.projection) {
+  text-align: right;
+}
+.ticketEstimates small {
+  font-size: 11px;
+  color: #aaa;
+}
+.tradeForm .ticketEstimates b,
+.tradeForm > .projection b {
+  font-size: 15px;
+  font-weight: 580;
+  overflow-wrap: anywhere;
+}
+.tradeForm .sizingWarning {
+  margin: 8px 0;
+  font-weight: 550;
+}
+.crossEstimate {
+  padding: 10px 12px;
+  background: #191919;
+  border-radius: 11px;
+  margin: 0 0 10px;
+  font-size: 12px;
+}
+.crossEstimate .projection {
+  padding: 0;
+  border: 0;
+  margin: 7px 0;
+}
+.tradeForm .levels,
+.tradeForm .event {
+  overflow-wrap: anywhere;
+  gap: 8px;
+}
+.tradeForm .event b {
+  text-align: right;
+}
+@media (max-width: 480px) {
+  .leverageControl .flex small {
+    display: block;
+    margin-left: 0;
+    font-size: 11px;
+  }
+  .leverageSteps button {
+    min-width: 36px;
+    height: 36px;
+  }
+  .leverageSteps button:last-child {
+    margin-left: 6px;
+  }
+  .tradeForm .budgetRow {
+    gap: 10px;
+  }
+  .tradeForm .budgetRow input {
+    font-size: 16px;
+  }
+  .tradeForm .ticketEstimates {
+    gap: 8px 5px;
+  }
+  .tradeForm .ticketEstimates b {
+    font-size: 13px;
+  }
+  .ticketEstimates:has(> div + .projection) {
+    grid-template-columns: 1fr 1fr;
+  }
+  .ticketEstimates > div + .projection > div:nth-child(odd) {
+    text-align: right;
+  }
+}

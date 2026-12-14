@@ -138,6 +138,32 @@ test('copy is a reviewed snapshot, never maps whale size to user amount, and bin
   assert.throws(() => service.paper(viewer, b, ref), { status: 409 })
   assert.equal(store.all('SELECT * FROM position').length, 1)
 })
+test('a leveraged paper copy uses the viewer’s total and still requires a current matching source', async (t) => {
+  const { store, service, viewer, list, submit, state } = setup(t)
+  const order = { ...submit((await list())[0]), leverage: 10, sizingUsd: 5 }
+  const sizing = {
+    symbol: 'SOL',
+    asOf: Date.now(),
+    baseLotsDecimals: 2,
+    tiers: [{ maxSizeBaseLots: 48, maxLeverage: 10 }],
+  }
+  const ref = await service.verify(order)
+  assert.throws(() => service.paper(viewer, order, ref), { status: 503 })
+  assert.throws(() => service.paper(viewer, { ...order, sizingUsd: 4 }, ref, sizing))
+  assert.throws(() => service.paper(viewer, { ...order, riskUsd: 2 }, ref, sizing))
+  assert.throws(() => service.paper(viewer, { ...order, sizingUsd: 6, usd: 60 }, ref, sizing), /limit/)
+  const opened = service.paper(viewer, order, ref, sizing)
+  assert.deepEqual(opened, { id: opened.id, leverage: 10, sizingUsd: 5 })
+  const [p] = store.profile(viewer.id, null, [ref.market]).positions
+  assert.equal(p.size, 50 / 105)
+  assert.equal(p.leverage, 10)
+  assert.equal(p.copiedFrom.venue, 'Phoenix')
+  assert.match(p.events.at(-1).text, /Close manually/)
+  state.item.size = 5
+  await assert.rejects(service.verify(order), { status: 409 })
+  assert.throws(() => service.paper(viewer, order, ref, sizing), { status: 409 })
+  assert.equal(store.all('SELECT id FROM position').length, 1)
+})
 test('a provider outage or disappearance from discovery never fakes an exit. Actual flat produces one alert for that follower only', async (t) => {
   const { store, service, viewer, other, list, submit, state } = setup(t)
   const [item] = await list()

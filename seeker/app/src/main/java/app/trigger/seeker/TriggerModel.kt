@@ -24,7 +24,9 @@ import com.solanamobile.seekerconnect.compose.SeekerConnectDialogState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -52,8 +54,15 @@ sealed interface Page {
     data class History(val setup: Setup) : Page
     data class Thesis(val post: Post) : Page
     data class Details(val position: Position) : Page
-    data class Trade(val setup: Setup?, val source: CopySource? = null) : Page {
-        init { require(setup == null || source == null) }
+    data class Trade(
+        val setup: Setup?, val source: CopySource? = null,
+        val startPhoenix: Boolean = false, val newsAmount: Int? = null,
+    ) : Page {
+        init {
+            require(setup == null || source == null)
+            require(!startPhoenix || setup != null)
+            require(newsAmount == null || (setup != null && !startPhoenix && newsAmount in newsSizes))
+        }
     }
 }
 
@@ -288,9 +297,10 @@ class TriggerModel(application: Application) : AndroidViewModel(application) {
         return false
     }
 
-    internal fun reviewNews(card: NewsCard, generation: Int) {
+    internal fun reviewNews(card: NewsCard, generation: Int, details: Boolean = true) {
         val item = card.opportunity ?: return
-        if (currentCard(card, generation)) resolve(item.destination(), details = true)
+        if (currentCard(card, generation)) resolve(item.destination(), details = details,
+            newsAmount = card.usd.takeUnless { details })
     }
 
     internal fun paperNews(card: NewsCard, generation: Int) {
@@ -304,17 +314,11 @@ class TriggerModel(application: Application) : AndroidViewModel(application) {
         // card from the new session, even when continuing as a guest.
         signedIn {
             runAction { api ->
-                val response = try {
-                    api.post("paper", *card.paperFields())
-                } catch (e: ServerError) {
-                    throw e
-                } catch (e: IOException) {
-                    if (api == service && onNewsScreen(card, generation))
-                        notice("Couldn’t confirm the trade. Check ${item.symbol} Positions before retrying.")
-                    return@runAction
-                }
+                val response = paperReceipt { api.post("paper", *card.paperFields()) }
                 if (api != service || !onNewsScreen(card, generation)) return@runAction
-                require(response.optString("id").isNotBlank()) { "Check Positions before retrying." }
+                require(!(response?.opt("id") as? String).isNullOrBlank()) {
+                    "Couldn’t confirm the trade. Check ${item.symbol} Positions before retrying."
+                }
                 busy = false
                 chooseMarket(item.symbol, Tab.Positions)
                 notice("Public ${item.symbol} paper ${item.setup.side.lowercase()} opened in Positions")
@@ -536,7 +540,8 @@ class TriggerModel(application: Application) : AndroidViewModel(application) {
     }
 
     // Never use the first active setup as a fallback. Only fresh room data supplies ticket prices.
-    internal fun resolve(target: SignalTarget, details: Boolean = false) {
+    internal fun resolve(target: SignalTarget, details: Boolean = false, phoenix: Boolean = false,
+                         newsAmount: Int? = null) {
         if (busy) return
         if (!target.valid) return notice("This setup link is incomplete.")
         if (attempt != null && !details) {
@@ -554,6 +559,11 @@ class TriggerModel(application: Application) : AndroidViewModel(application) {
                 if (source == Page.Home(Tab.Explore)) fetchOpportunities()
                 return@runAction
             }
+            if (phoenix && !next.market.canReviewPhoenix(setup, System.currentTimeMillis())) {
+                notice(if (!next.market.liveEnabled) next.market.paperOnlyReason
+                    else "Live entry unavailable. Check the latest setup.")
+                return@runAction
+            }
             polling?.cancel()
             if (symbol != target.symbol) clearCopies()
             symbol = target.symbol
@@ -562,7 +572,8 @@ class TriggerModel(application: Application) : AndroidViewModel(application) {
             store.saveChart(doc, range)
             failure = null
             history = listOf(if (source == Page.Home(Tab.Explore)) source else Page.Home(Tab.Market),
-                if (details) Page.Strategy(setup, pinSignal = true) else Page.Trade(setup))
+                if (details) Page.Strategy(setup, pinSignal = true)
+                else Page.Trade(setup, startPhoenix = phoenix, newsAmount = newsAmount))
         }
     }
 
@@ -837,6 +848,25 @@ class TriggerModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    internal fun openPaper(ticket: Ticket, config: SizingConfig?, openedAt: Long) = runAction { api ->
+        val active = page as? Page.Trade
+        val quote = room?.market
+        require(ticket.paper && user != null && attempt == null && active != null &&
+            active.setup == ticket.original && active.source == ticket.source && ticket.symbol == symbol &&
+            quote != null && quote.symbol == symbol && fresh && SystemClock.elapsedRealtime() - openedAt in 0..60_000L &&
+            (ticket.original == null || current(ticket.original))) { "Review expired. Check the latest setup and try again." }
+        val now = System.currentTimeMillis()
+        ticket.source?.let { require(it.canCopy(room, now)) { COPY_CHANGED } }
+        ticket.checkSizing(config, null, quote.price, now)
+        val response = paperReceipt { api.post("paper", *ticket.fields()) }
+        if (api == service && page == active) {
+            home(Tab.Positions)
+            refresh()
+            notice(if (response != null && ticket.confirmedBy(response)) "Paper position opened"
+                else "Couldn’t confirm the paper order. Check Positions before retrying.")
+        }
+    }
+
     internal fun closePaper(position: Position) {
         val latest = position.latestDetails(room?.positions.orEmpty(), profiles[position.author.id]?.positions.orEmpty())
         if (!latest.canClosePaper(user?.id, symbol, fresh)) {
@@ -862,20 +892,31 @@ class TriggerModel(application: Application) : AndroidViewModel(application) {
             "positionId" to position.id) { notice("Phoenix position linked to ${setup.name}.") }
     }
 
+    internal suspend fun crossExposure(market: String): CrossExposure? {
+        val api = service
+        if (market != symbol || user?.wallet != true || api.token == null || page !is Page.Trade) return null
+        val result = api.get("exposure/${segment(market)}")
+        if (api != service || market != symbol || page !is Page.Trade) return null
+        return result.crossExposure(market, System.currentTimeMillis())
+    }
+
     private fun requireCurrent(ticket: Ticket) {
         require(ticket.symbol == symbol && fresh) { "A fresh price is required." }
         ticket.requireLiveMarket(requireNotNull(room).market)
+        val active = page as? Page.Trade
+        require(active != null && active.setup == ticket.original && active.source == ticket.source) {
+            "The order changed. Review the current ticket."
+        }
         val source = ticket.source
         if (source != null) {
-            require((page as? Page.Trade)?.source == source && source.canCopy(room, System.currentTimeMillis())) {
-                COPY_CHANGED
-            }
-        } else {
+            require(source.canCopy(room, System.currentTimeMillis())) { COPY_CHANGED }
+        } else if (!ticket.manualLive) {
             require(current(requireNotNull(ticket.original))) { "The setup changed. Check the latest levels." }
         }
     }
 
-    internal fun preview(ticket: Ticket, ready: (Order) -> Unit) = runAction { api ->
+    internal fun preview(ticket: Ticket, monitor: TicketMonitor,
+                         ready: (LivePreview) -> Unit) = runAction { api ->
         val setup = ticket.original
         val levels = requireNotNull(ticket.levels)
         require(!ticket.paper && ticket.symbol == symbol)
@@ -887,12 +928,15 @@ class TriggerModel(application: Application) : AndroidViewModel(application) {
             "Phoenix limit unavailable. Refresh the market or open Phoenix."
         }
         levels.phoenixIssue(symbol, ticket.side, room?.market?.mark, setup)?.let { throw IllegalArgumentException(it) }
+        monitor.begin(ticket, System.currentTimeMillis())
         val response = api.post("preview", *ticket.fields())
         if (service == api) {
-            val order = response.checkedOrder(address, ticket.symbol, ticket.side, levels, ticket.usd)
-            order.exposure().checkBudget(ticket.riskUsd)
+            val now = System.currentTimeMillis()
+            val latest = monitor.limits.current(ticket.symbol, now)
+            val preview = response.checkedPreview(address, ticket, latest.config, latest.account, now)
             requireCurrent(ticket)
-            ready(order)
+            monitor.bind(preview, now)
+            ready(preview)
         }
     }
 
@@ -904,7 +948,9 @@ class TriggerModel(application: Application) : AndroidViewModel(application) {
         if (api == service) attempt = null
     }
 
-    internal fun submit(host: ComponentActivity, order: Order, ticket: Ticket) = runAction(host.lifecycleScope) { api ->
+    internal fun submit(host: ComponentActivity, preview: LivePreview, monitor: TicketMonitor) = runAction(host.lifecycleScope) { api ->
+        val ticket = preview.ticket
+        val order = preview.order
         require(!ticket.paper && ticket.symbol == order.symbol && ticket.side == order.side)
         order.exposure().checkBudget(ticket.riskUsd)
         val account = requireNotNull(user)
@@ -912,9 +958,22 @@ class TriggerModel(application: Application) : AndroidViewModel(application) {
             "The wallet or quote changed. Request a fresh preview."
         }
         requireCurrent(ticket)
-        order.checkTime()
-        val next = api.get("room/${segment(symbol)}?range=1D").room()
+        monitor.check(preview)
+        // Read both endpoints again while foregrounded. A wallet can take the app offline.
+        // Neither the final check nor a late poll may extend the reviewed quote's deadlines.
+        val next = coroutineScope {
+            val room = async { api.get("room/${segment(ticket.symbol)}?range=1D").room() }
+            if (ticket.sizing != null) {
+                val tiers = async { publicSizing(api.origin, ticket.symbol) }
+                val exposure = async { crossExposure(ticket.symbol) }
+                monitor.market(tiers.await(), System.currentTimeMillis())
+                monitor.exposure(exposure.await(), System.currentTimeMillis())
+            }
+            room.await()
+        }
         require(api == service) { "Wallet session changed." }
+        requireCurrent(ticket)
+        monitor.check(preview)
         val proof = ticket.source?.let { source ->
             requireCurrent(ticket)
             val result = api.get(source.checkPath())
@@ -922,7 +981,7 @@ class TriggerModel(application: Application) : AndroidViewModel(application) {
             requireCurrent(ticket)
             result.copyProof(source, System.currentTimeMillis())
         }
-        order.checkTime()
+        monitor.check(preview)
         val key = attemptKey(api.origin, account)
         ticket.requireWalletHandoff(next, System.currentTimeMillis(), proof)
         awaitingWallet = true
@@ -932,7 +991,7 @@ class TriggerModel(application: Application) : AndroidViewModel(application) {
                     "Wrong wallet or network. Sign back in with the previewed account."
                 }
                 requireCurrent(ticket)
-                order.checkTime()
+                monitor.check(preview)
                 val bytes = order.checkedBytes()
                 ticket.requireWalletHandoff(next, System.currentTimeMillis(), proof)
                 dispatchOrder(
@@ -941,7 +1000,7 @@ class TriggerModel(application: Application) : AndroidViewModel(application) {
                     update = { if (api == service) attempt = it },
                 ) {
                     require(api == service) { "Wallet session changed." }
-                    order.checkTime()
+                    monitor.check(preview)
                     requireCurrent(ticket)
                     ticket.requireWalletHandoff(next, System.currentTimeMillis(), proof)
                     signAndSendTransactions(listOf(bytes)).single()

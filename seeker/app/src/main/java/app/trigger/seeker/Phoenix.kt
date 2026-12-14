@@ -13,7 +13,7 @@ private const val PROGRAM = "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih"
 private const val REJECT = "The Phoenix transaction did not match the preview. No wallet request sent."
 
 internal class PhoenixMarket(
-    val publicKey: String, tickSize: Long, private val lotDecimals: Int,
+    val publicKey: String, tickSize: Long, val lotDecimals: Int,
     val category: String = "Crypto", val liveEnabled: Boolean = true, val hasHyperliquid: Boolean = true,
 ) {
     val tick: BigDecimal = BigDecimal.valueOf(tickSize).scaleByPowerOfTen(lotDecimals - 6).stripTrailingZeros()

@@ -13,6 +13,11 @@ internal data class SignalTarget(val symbol: String, val setupId: String, val si
 
 internal fun Opportunity.destination() = SignalTarget(symbol, setup.discussion.id, setup.signalId)
 
+internal fun Market.canReviewPhoenix(setup: Setup, now: Long) =
+    liveEnabled && phoenixMarkets[symbol]?.liveEnabled == true && quoteLifetime(now) > 0 &&
+        setup.active(now) && setup.discussion.id.startsWith("$symbol-") &&
+        setup.limit.isFinite() && setup.limit > 0
+
 internal const val UNAVAILABLE_SIGNAL = "Unavailable"
 
 // Discussion and watches belong to the strategy. A feed selection also identifies

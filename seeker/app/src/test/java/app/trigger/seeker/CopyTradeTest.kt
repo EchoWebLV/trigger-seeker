@@ -101,6 +101,23 @@ class CopyTradeTest {
         assertThrows(IllegalArgumentException::class.java) { verify(levels.copy(target = 58.0)) }
     }
 
+    @Test fun leveragedCopiesPreserveTheExactSourceAndUseOnlyTheViewersOrderValue() {
+        val size = LeveragedSize(25.0, 8)
+        for (paper in listOf(true, false)) {
+            val order = ticket.copy(paper = paper, levels = ticket.levels.takeUnless { paper }, sizing = size)
+            val request = objectOf(*order.fields())
+            assertEquals(source.id, request.getString("copyId"))
+            assertEquals(25.0, request.getDouble("sizingUsd"), 0.0)
+            assertEquals(8, request.getInt("leverage"))
+            assertEquals(200.0, request.getDouble("usd"), 0.0)
+            assertEquals(!paper, request.has("entry"))
+            assertEquals(!paper, request.has("stop"))
+            assertEquals(!paper, request.has("target"))
+            assertFalse(request.has("riskUsd"))
+            assertFalse(request.has("setupId"))
+        }
+    }
+
     @Test fun freshCopyConfirmationAndMarkAreRequiredAtBothWalletCheckpoints() {
         val ok = objectOf("ok" to true)
         val proof = ok.copyProof(source, now)

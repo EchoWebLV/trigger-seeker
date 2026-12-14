@@ -251,6 +251,15 @@ internal fun SetupCard(model: TriggerModel, setup: Setup, opportunity: Opportuni
                 Text(if (replies == 0) "Details" else "Details · $replies", fontWeight = Strong, fontSize = 14.sp)
             }
         }
+        val quote = room?.market ?: model.markets.singleOrNull { it.symbol == symbol }
+        if (available && quote?.canReviewPhoenix(setup, now) == true) {
+            Gap(8.dp)
+            Action("Review on Phoenix", Modifier.fillMaxWidth(), bright = false,
+                enabled = !model.busy, icon = IconArt.UpRight) {
+                if (opportunity != null) model.resolve(opportunity.destination(), phoenix = true)
+                else model.open(Page.Trade(setup, startPhoenix = true))
+            }
+        }
     }
 }
 

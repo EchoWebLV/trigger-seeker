@@ -23,6 +23,7 @@ import {
 import { tone } from './Art'
 import { categoryOf, liveRestriction, ownershipLabel, referenceAsset } from './markets'
 import { currentSource, currentSpot, type CopyFeed, type CopyItem } from './copy'
+import { PerpReview } from './PerpReview'
 
 function elapsed(when: number) {
   const label = age(when)
@@ -36,7 +37,7 @@ type Props = {
   paused: boolean
   send: <T>(action: string, body: object, guard?: () => void) => Promise<T>
   notify: (message: string) => void
-  review: (item: CopyItem) => void
+  review: (item: CopyItem, mode?: 'paper' | 'phoenix') => void
   profile: (id: string) => void
 }
 
@@ -268,6 +269,18 @@ export function CopyTrade({ market, session, stale, paused, send, notify, review
                   )}{' '}
                   {item.thesis}
                 </p>
+              )}
+              {!restriction && (
+                <PerpReview
+                  market={market}
+                  side={item.side}
+                  disabled={!fresh || !spotReady || !!watching}
+                  review={() => {
+                    if (currentSource(item, symbol) && currentSpot(market) && navigator.onLine)
+                      review(item, 'phoenix')
+                    else refresh()
+                  }}
+                />
               )}
               <div className="copyActions">
                 <button
