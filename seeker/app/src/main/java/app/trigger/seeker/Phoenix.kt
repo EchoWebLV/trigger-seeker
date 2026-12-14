@@ -12,7 +12,10 @@ import kotlin.math.abs
 private const val PROGRAM = "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih"
 private const val REJECT = "The Phoenix transaction did not match the preview. No wallet request sent."
 
-internal class PhoenixMarket(val publicKey: String, tickSize: Long, private val lotDecimals: Int) {
+internal class PhoenixMarket(
+    val publicKey: String, tickSize: Long, private val lotDecimals: Int,
+    val category: String = "Crypto", val liveEnabled: Boolean = true, val hasHyperliquid: Boolean = true,
+) {
     val tick: BigDecimal = BigDecimal.valueOf(tickSize).scaleByPowerOfTen(lotDecimals - 6).stripTrailingZeros()
     fun price(ticks: Long): BigDecimal = tick * BigDecimal.valueOf(ticks)
     fun units(lots: Long): BigDecimal = BigDecimal.valueOf(lots).scaleByPowerOfTen(-lotDecimals)
@@ -33,7 +36,7 @@ data class Order(
     val expires: Long, val createsAccount: Boolean, val entryTicks: Long, val stopTicks: Long,
     val targetTicks: Long, val baseLots: Long,
 ) {
-    internal val market get() = requireNotNull(phoenixMarkets[symbol]) { REJECT }
+    internal val market get() = requireNotNull(phoenixMarkets[symbol]?.takeIf { it.liveEnabled }) { REJECT }
 
     fun checkTime(now: Long = System.currentTimeMillis()) {
         require(expires - now in 1..45_000L) { "Order preview expired. Request a fresh quote." }

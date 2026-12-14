@@ -39,6 +39,7 @@ internal fun OpportunitiesScreen(model: TriggerModel) {
 private fun SetupFeed(model: TriggerModel) {
     val feed = model.opportunities
     val error = model.feedError
+    var filter by rememberSaveable { mutableStateOf("All") }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(feed) {
         while (true) {
@@ -46,7 +47,7 @@ private fun SetupFeed(model: TriggerModel) {
             delay(10_000)
         }
     }
-    val active = feed?.current(now).orEmpty()
+    val active = feed?.current(now).orEmpty().filter { filter == "All" || categoryOf(it.symbol) == filter }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = Pad, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item {
@@ -57,8 +58,10 @@ private fun SetupFeed(model: TriggerModel) {
                 }
                 Body("Watched setups come first, followed by the newest signals. Rank does not predict wins.")
                 Gap(12.dp)
+                MarketFilters(filter) { filter = it }
+                Gap(12.dp)
                 if (feed != null) {
-                    Label("${feed.scanned}/${feed.total} markets · ${if (feed.scanned < feed.total) "Partial · " else ""}" +
+                    Label("${feed.scanned}/${feed.total} scanned · ${if (feed.scanned < feed.total) "Partial · " else ""}" +
                         "Updated ${timeLabel(feed.updated, "HH:mm:ss")}")
                     Gap(8.dp)
                 }
@@ -74,7 +77,11 @@ private fun SetupFeed(model: TriggerModel) {
             Label("Checking markets")
         }
         if (feed != null && active.isEmpty() && error == null) item {
-            Empty(if (feed.scanned == 0) "Waiting for quotes" else "No active setups",
+            Empty(when {
+                feed.scanned == 0 -> "Waiting for quotes"
+                filter == "All" -> "No active setups"
+                else -> "No active setups in $filter"
+            },
                 "Only fresh triggers appear here. Watch a strategy in Market to hear when it triggers.", IconArt.Explore) {
                 Action("Browse markets", icon = IconArt.Market) { model.open(Page.Markets) }
             }

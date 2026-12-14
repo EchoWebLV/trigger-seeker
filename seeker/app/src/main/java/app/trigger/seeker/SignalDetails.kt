@@ -99,7 +99,7 @@ internal fun ColumnScope.SignalHistory(signals: List<Signal>) {
         Body("No recorded signals for this strategy yet.")
         return
     }
-    Body("Original plans observed by Trigger. These outcomes use spot samples and do not represent executed trades.")
+    Body("These hypothetical outcomes use ${quoteName(signals.first().symbol).lowercase()} samples.")
     Gap(10.dp)
     signals.take(if (showAll) signals.size else 3).forEach { signal ->
         var expanded by rememberSaveable(signal.id) { mutableStateOf(false) }

@@ -28,9 +28,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 
-fun Position.pnlText() = if (mark <= 0.0) "N/A" else signed(pnl, percent = false)
-fun Position.pnlColor() = if (mark > 0) changeColor(pnl) else Muted
-fun Position.modeName() = if (paper) "Paper" else "Phoenix"
+fun Position.pnlText() = if (priced) signed(pnl, percent = false) else "N/A"
+fun Position.pnlColor() = if (priced) changeColor(pnl) else Muted
+internal fun Position.canClosePaper(viewerId: String?, selected: String, fresh: Boolean) =
+    paper && open && author.id == viewerId && priced && (symbol != selected || fresh)
+fun Position.modeName() = when {
+    paper -> "Paper"
+    isTokenized(symbol) -> "Phoenix perp"
+    else -> "Phoenix"
+}
 
 internal const val PHOENIX_SYNC_MS = 180_000L
 internal fun Position.recentSync(now: Long) = mode == "phoenix" && verifiedAt > 0L &&
@@ -90,7 +96,9 @@ fun PositionsScreen(model: TriggerModel, room: Room) {
         item {
             MarketTitle(model, "Positions")
             Spacer(Modifier.height(14.dp))
-            Body("Shared by Trigger participants. Paper trades are simulations. Phoenix positions reflect the latest sync.")
+            Body(if (room.market.tokenized) "Paper trades simulate tokenized reference prices. Phoenix positions are perpetual contracts. Neither gives ownership of the underlying asset."
+                else "Shared by Trigger participants. Paper trades are simulations. Phoenix positions reflect the latest sync.")
+            if (!room.market.liveEnabled) Body(room.market.paperOnlyReason)
             Spacer(Modifier.height(18.dp))
             Choices(listOf("Open", "Closed", "Mine"), filter, Modifier.fillMaxWidth()) { filter = it }
             Spacer(Modifier.height(6.dp))
@@ -100,14 +108,15 @@ fun PositionsScreen(model: TriggerModel, room: Room) {
                 "Open" -> "No open positions"
                 "Closed" -> "No closed positions"
                 else -> "No positions shared"
-            }, "Paper trade at the current spot price or share a verified Phoenix position.", IconArt.Positions)
+            }, "Paper trade at the current ${quoteName(model.symbol).lowercase()} price or share a verified Phoenix position.", IconArt.Positions)
         }
         items(positions, key = { it.id }) { PositionRow(model, it) }
         item {
             Spacer(Modifier.height(20.dp))
-            Action("Trade ${model.symbol}", Modifier.fillMaxWidth(), icon = IconArt.Trade) {
+            Action("Trade ${model.symbol}", Modifier.fillMaxWidth(), enabled = model.fresh, icon = IconArt.Trade) {
                 model.open(Page.Trade(null))
             }
+            if (!model.fresh) LinkRow("Refresh market", "A fresh price is required to trade.", IconArt.Refresh) { model.refresh() }
             Spacer(Modifier.height(12.dp))
             if (model.user?.wallet == true) SyncAction(model, model.symbol)
             else if (model.user != null) LinkRow("Connect a wallet", "Required to share Phoenix trades.") { model.home(Tab.Profile) }
@@ -156,7 +165,8 @@ fun PositionScreen(model: TriggerModel, position: Position) {
     val now = positionTime(listOf(p))
     val owner = p.author.id == model.user?.id
     val context = LocalContext.current
-    var close by rememberSaveable { mutableStateOf(false) }
+    val canClose = p.canClosePaper(model.user?.id, model.symbol, model.fresh)
+    var close by rememberSaveable(p.id, canClose) { mutableStateOf(false) }
     ScrollPage {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Author(model, p.author, timeLabel(p.opened), Modifier.weight(1f))
@@ -168,12 +178,16 @@ fun PositionScreen(model: TriggerModel, position: Position) {
         Gap(12.dp)
         if (p.mode == "phoenix" && p.open) PhoenixSyncStatus(p, now)
         else Body(if (p.paper) "Simulated position. No funds moved." else "This closed position was imported from Phoenix.")
+        if (isTokenized(p.symbol)) {
+            Body(if (p.paper) "Pricing uses CoinGecko’s tokenized reference."
+                else "This perpetual contract gives no ownership of the underlying asset.")
+        }
         Gap(18.dp)
         Rule()
         Gap(6.dp)
         PairRow("Size", "${quantity(p.size)} ${p.symbol}")
         PairRow("Entry", money(p.entry))
-        PairRow(if (p.open) "Mark" else "Exit", if (p.mark > 0) money(p.mark) else "Unavailable")
+        PairRow(if (p.open) "Mark" else "Exit", if (p.priced) money(p.mark) else "Unavailable")
         if (p.signalId.isNotBlank()) {
             val name = p.setupId.substringAfter('-').replaceFirstChar { it.uppercase() }
             PairRow("Signal", name + if (p.custom) " · Custom exits" else "")
@@ -209,7 +223,8 @@ fun PositionScreen(model: TriggerModel, position: Position) {
             context.browse("https://explorer.solana.com/tx/" + segment(p.signature))
         }
         if (owner && p.paper && p.open) {
-            Action("Close paper position", Modifier.fillMaxWidth(), enabled = !model.busy) { close = true }
+            Action(if (canClose) "Close paper position" else "Waiting for fresh prices",
+                Modifier.fillMaxWidth(), enabled = canClose && !model.busy) { close = true }
         }
         if (owner && !p.paper) {
             Action("Manage on Phoenix", Modifier.fillMaxWidth(), icon = IconArt.UpRight) { context.browse(phoenixUrl(p.symbol)) }
@@ -220,11 +235,11 @@ fun PositionScreen(model: TriggerModel, position: Position) {
             LinkRow("Write a thesis", "Select ${p.side} to attach this position.", IconArt.Write) { model.open(Page.Write) }
         }
     }
-    if (close) Confirm("Close paper trade?",
-        "The server will close this simulated ${p.symbol} position at the next available spot price. The result remains public.",
+    if (close && canClose) Confirm("Close paper trade?",
+        "The server will close this simulated ${p.symbol} position at the next available ${quoteName(p.symbol).lowercase()} price. The result remains public.",
         "Close trade", { close = false }) {
         close = false
-        model.write("close", "id" to p.id) { model.notice("Paper position closed") }
+        model.closePaper(p)
     }
 }
 

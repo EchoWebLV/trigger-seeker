@@ -25,6 +25,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
@@ -169,8 +170,22 @@ class TriggerModel(application: Application) : AndroidViewModel(application) {
     val canBack get() = history.size > 1 || page != Page.Home(Tab.Market)
     val user get() = session?.user
     val hasUnread get() = alerts.any { it.time > lastSeen }
-    private var receivedAt = 0L
-    val fresh get() = room?.stale == false && failure == null && SystemClock.elapsedRealtime() - receivedAt < 60_000
+    private var quoteTimeout: Job? = null
+    private var freshUntil by mutableLongStateOf(0L)
+    val fresh get() = failure == null && SystemClock.elapsedRealtime() < freshUntil &&
+        room?.hasFreshQuote(System.currentTimeMillis()) == true
+
+    private fun receiveRoom(next: Room) {
+        quoteTimeout?.cancel()
+        room = next
+        val remaining = minOf(60_000L, next.quoteLifetime(System.currentTimeMillis()))
+        freshUntil = SystemClock.elapsedRealtime() + remaining
+        // Recompose actions at expiry even if no subsequent network response arrives.
+        quoteTimeout = viewModelScope.launch {
+            delay(remaining)
+            freshUntil = 0L
+        }
+    }
     private var feedJob: Job? = null
     private var polling: Job? = null
     private val notificationNavigation = NotificationNavigation(viewModelScope)
@@ -434,8 +449,7 @@ class TriggerModel(application: Application) : AndroidViewModel(application) {
             polling?.cancel()
             if (symbol != target.symbol) clearCopies()
             symbol = target.symbol
-            room = next
-            receivedAt = SystemClock.elapsedRealtime()
+            receiveRoom(next)
             chartRange = ChartRange("1D")
             store.saveChart(doc, range)
             failure = null
@@ -475,8 +489,7 @@ class TriggerModel(application: Application) : AndroidViewModel(application) {
                 val next = doc.room()
                 require(next.market.symbol == selected)
                 if (api != service || symbol != selected || chartRange.requested != interval) return@launch
-                room = next
-                receivedAt = SystemClock.elapsedRealtime()
+                receiveRoom(next)
                 chartRange = chartRange.completed(interval, true)
                 failure = null
                 store.saveChart(doc, interval)
@@ -710,6 +723,15 @@ class TriggerModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    internal fun closePaper(position: Position) {
+        val latest = position.latestDetails(room?.positions.orEmpty(), profiles[position.author.id]?.positions.orEmpty())
+        if (!latest.canClosePaper(user?.id, symbol, fresh)) {
+            notice("Position or price changed. Refresh before closing.")
+            return
+        }
+        write("close", "id" to latest.id) { notice("Paper position closed") }
+    }
+
     fun sync(symbol: String, stay: Boolean = false) = write("sync", "symbol" to symbol) {
         notice("Phoenix sync complete. ${it.getInt("count")} positions returned.")
         if (!stay) chooseMarket(symbol, Tab.Positions)
@@ -728,6 +750,7 @@ class TriggerModel(application: Application) : AndroidViewModel(application) {
 
     private fun requireCurrent(ticket: Ticket) {
         require(ticket.symbol == symbol && fresh) { "A fresh price is required." }
+        ticket.requireLiveMarket(requireNotNull(room).market)
         val source = ticket.source
         if (source != null) {
             require((page as? Page.Trade)?.source == source && source.canCopy(room, System.currentTimeMillis())) {
@@ -805,10 +828,8 @@ class TriggerModel(application: Application) : AndroidViewModel(application) {
                 ) {
                     require(api == service) { "Wallet session changed." }
                     order.checkTime()
-                    if (ticket.source != null) {
-                        requireCurrent(ticket)
-                        ticket.requireWalletHandoff(next, System.currentTimeMillis(), proof)
-                    }
+                    requireCurrent(ticket)
+                    ticket.requireWalletHandoff(next, System.currentTimeMillis(), proof)
                     signAndSendTransactions(listOf(bytes)).single()
                 }
             }

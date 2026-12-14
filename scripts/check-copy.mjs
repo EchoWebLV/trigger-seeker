@@ -38,7 +38,7 @@ try {
   assert.ok((await card.innerText()).includes('Hyperliquid'))
   await button('Phoenix').click()
   if (await card.count()) assert.ok((await card.innerText()).includes('Phoenix'))
-  await button('All').click()
+  await page.locator('.copyControls').getByRole('button', { name: 'All', exact: true }).click()
   const watch = page.waitForResponse((r) => r.url().endsWith('/api/copy-watch'))
   await card.locator('button.secondary').click()
   const response = await watch

@@ -8,22 +8,28 @@ import {
 import type { Wallet, WalletAccount } from '@wallet-standard/base'
 import type { StandardConnectFeature } from '@wallet-standard/features'
 import bs58 from 'bs58'
+import type { MarketFilter } from './markets'
 
 export type User = { id: string; name: string; address: string }
 export type Session = { token: string; user: User }
 export type Market = {
   name: string
   symbol: string
+  category?: Exclude<MarketFilter, 'All'>
+  liveEnabled?: boolean
+  liveReason?: string
+  stale?: boolean
   price: number
-  change: number
-  high: number
-  low: number
+  change: number | null
+  high: number | null
+  low: number | null
   updated: number
+  fetchedAt?: number
   mark: number
   markTime: number
   funding: number
   openInterest: number
-  volume: number
+  volume: number | null
   spark: number[]
 }
 export type Side = 'Long' | 'Short'

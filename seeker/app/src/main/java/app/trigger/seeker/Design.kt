@@ -149,31 +149,6 @@ fun TappableIcon(art: IconArt, label: String, color: Color = PaperWhite, onClick
     }
 }
 
-// These exact CoinGecko files are listed in public/icons/sources.json. Only
-// pinned markets use this map. A pool's ticker alone cannot identify its mint.
-internal val marketLogos = mapOf(
-    "AAVE" to R.drawable.market_aave,
-    "AVAX" to R.drawable.market_avax,
-    "BTC" to R.drawable.market_btc,
-    "DOGE" to R.drawable.market_doge,
-    "ETH" to R.drawable.market_eth,
-    "FARTCOIN" to R.drawable.market_fartcoin,
-    "HYPE" to R.drawable.market_hype,
-    "JTO" to R.drawable.market_jto,
-    "JUP" to R.drawable.market_jup,
-    "LINK" to R.drawable.market_link,
-    "NEAR" to R.drawable.market_near,
-    "ORCA" to R.drawable.market_orca,
-    "PUMP" to R.drawable.market_pump,
-    "RAY" to R.drawable.market_ray,
-    "SKR" to R.drawable.market_skr,
-    "SOL" to R.drawable.market_sol,
-    "SUI" to R.drawable.market_sui,
-    "TAO" to R.drawable.market_tao,
-    "XRP" to R.drawable.market_xrp,
-    "ZEC" to R.drawable.market_zec,
-)
-
 @Composable
 fun AssetMark(symbol: String, size: Dp = 32.dp) {
     val logo = marketLogos[symbol]

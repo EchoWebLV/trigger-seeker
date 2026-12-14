@@ -4,7 +4,7 @@ internal data class SignalTarget(val symbol: String, val setupId: String, val si
     val valid get() = symbol.matches(Regex("[A-Z0-9]{1,16}")) && setupId.startsWith("$symbol-") && signalId.isNotBlank()
 
     fun match(room: Room, now: Long): Setup? {
-        if (!valid || room.market.symbol != symbol || room.stale) return null
+        if (!valid || room.market.symbol != symbol || !room.hasFreshQuote(now)) return null
         return room.strategies.singleOrNull {
             it.discussion.id == setupId && it.signalId == signalId && it.active(now)
         }
@@ -20,7 +20,7 @@ internal const val UNAVAILABLE_SIGNAL = "Unavailable"
 internal fun Page.Strategy.displaySetup(room: Room?, now: Long): Setup {
     val latest = room?.strategies?.singleOrNull { it.discussion.id == setup.discussion.id }
     if (!pinSignal) return latest ?: setup
-    if (room != null && !room.stale && latest != null && latest.active(now) &&
+    if (room != null && room.hasFreshQuote(now) && latest != null && latest.active(now) &&
         latest.discussion.id.startsWith("${room.market.symbol}-") && latest.signalId == setup.signalId &&
         latest.started == setup.started && latest.side == setup.side) return latest
     return setup.copy(status = UNAVAILABLE_SIGNAL, conviction = null, discussion = latest?.discussion ?: setup.discussion)
@@ -70,7 +70,7 @@ internal fun Setup.currentCounts(room: Room?, symbol: String, now: Long, feedUpd
 }
 
 internal fun Room.linkable(setup: Setup, user: User?, now: Long): List<Position> {
-    if (user?.wallet != true || stale || !setup.active(now) ||
+    if (user?.wallet != true || !hasFreshQuote(now) || !setup.active(now) ||
         !setup.stillTriggered(strategies.singleOrNull { it.discussion.id == setup.discussion.id })) return emptyList()
     return positions.filter {
         it.mode == "phoenix" && it.confirmedOpen(now) && it.symbol == market.symbol && it.side == setup.side &&

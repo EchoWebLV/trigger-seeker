@@ -19,7 +19,7 @@ class CopyTradeTest {
     ).copyFeed("SOL")
     private val source = feed(row()).items.single()
     private val room = Room(
-        Market("SOL", "Solana", 53.0, 3.0, 150.0, 53.219, 0.0, 0.0, emptyList(), now),
+        Market("SOL", "Solana", 53.0, 3.0, 150.0, 53.219, 0.0, 0.0, emptyList(), now, updated = now),
         emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), now, false, emptySet(), emptySet(),
     )
     private val ticket = Ticket("SOL", "Long", 200.0, false, null, Levels(53.21, 51.00, 57.00), null, source)

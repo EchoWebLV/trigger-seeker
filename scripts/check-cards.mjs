@@ -15,7 +15,9 @@ const errors = []
 p.on('pageerror', (e) => errors.push(e.message))
 try {
   const snapshot = await (await p.request.get(origin + '/api/opportunities')).json()
-  const item = snapshot.items[0]
+  const { markets } = await (await p.request.get(origin + '/api/markets')).json()
+  const eligible = new Set(markets.filter((m) => !m.stale && m.liveEnabled).map((m) => m.symbol))
+  const item = snapshot.items.find((row) => eligible.has(row.symbol))
   assert.ok(item, 'No live signals in this scan. Try again when a setup qualifies.')
   const symbol = item.symbol
   await p.addInitScript((s) => localStorage.setItem('trigger:symbol', JSON.stringify(s)), symbol)

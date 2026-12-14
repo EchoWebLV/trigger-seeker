@@ -60,6 +60,7 @@ internal fun ExitScreen(model: TriggerModel, alert: Alert) {
             Label("${position.symbol} ${position.side} · Closed ${timeLabel(position.closed)}")
             Heading(position.pnlText(), 40, color = position.pnlColor())
             Body(if (position.paper) "Simulated P&L" else "Realized P&L from Phoenix")
+            if (isTokenized(position.symbol)) Label(if (position.paper) "Tokenized reference" else "Perpetual contract")
             Gap(14.dp)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Stat("Entry", indicativeUsd(position.entry))

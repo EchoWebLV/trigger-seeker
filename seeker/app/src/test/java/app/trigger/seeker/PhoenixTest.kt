@@ -92,8 +92,12 @@ class PhoenixTest {
     }
 
     @Test fun lotsAndPriceScalesComeFromThePinnedMarket() {
-        assertEquals(20, phoenixMarkets.size)
-        assertEquals(20, phoenixMarkets.values.map { it.publicKey }.toSet().size)
+        assertEquals(42, phoenixMarkets.size)
+        assertEquals(42, phoenixMarkets.values.map { it.publicKey }.toSet().size)
+        assertEquals(phoenixMarkets.keys, marketLogos.keys)
+        assertEquals("0.001", phoenixMarkets.getValue("NVDA").units(1).toPlainString())
+        assertEquals("$1.23", exactUsd(phoenixMarkets.getValue("SPY").price(123)))
+        assertEquals("$1.234", exactUsd(phoenixMarkets.getValue("SOXL").price(1234)))
         val sol = phoenixMarkets.getValue("SOL")
         assertEquals("3.75", sol.units(375).toPlainString())
         assertEquals("$53.21", exactUsd(sol.price(5321)))

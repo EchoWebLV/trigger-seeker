@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { price, stamp, percent, type Market, type Replay } from './model'
+import { categoryOf, liveRestriction, ownershipLabel } from './markets'
 import { ArrowDownRight, ArrowUpRight, Expand, Shrink } from 'lucide-react'
 import phoenixMarkets from './phoenix-markets.json'
 
@@ -27,7 +28,7 @@ export function Intro() {
     </div>
   )
 }
-// Original CoinGecko raster files. The matching IDs and checksums are in public/icons/sources.json.
+// The matching CoinGecko IDs and checksums are in public/icons/sources.json.
 const jpegMarks = new Set(['FARTCOIN', 'HYPE', 'NEAR', 'PUMP', 'RAY', 'SKR', 'TAO'])
 export function Token({ symbol }: { symbol: string }) {
   const [unavailable, setUnavailable] = useState<string>()
@@ -93,6 +94,7 @@ export function Chart({
   expand,
   onExpand,
   trade,
+  stale,
 }: {
   series: [number, number][]
   market: Market
@@ -101,6 +103,7 @@ export function Chart({
   expand: boolean
   onExpand: () => void
   trade: () => void
+  stale: boolean
 }) {
   const [index, focus] = useState<number | null>(null)
   const [bounds, resize] = useState([700, 285])
@@ -112,6 +115,9 @@ export function Chart({
     return () => observer.disconnect()
   }, [])
   const [w, h] = bounds
+  const category = categoryOf(market)
+  const tokenized = category !== 'Crypto'
+  const restriction = liveRestriction(market)
   const width = Math.max(150, w - 77),
     height = Math.max(80, h - 54)
   const prices = series.map((x) => x[1]),
@@ -126,7 +132,11 @@ export function Chart({
   const active = series[at]
   const current = active?.[1] || market.price
   const movement =
-    range === '1D' || !prices.length ? market.change : (prices[prices.length - 1] / prices[0] - 1) * 100
+    range === '1D'
+      ? market.change
+      : prices.length < 2
+        ? null
+        : (prices[prices.length - 1] / prices[0] - 1) * 100
   const change = index === null || !prices.length ? movement : (current / prices[0] - 1) * 100
   const period = range === '1D' ? 'Past 24h' : range === '1W' ? 'Past 7d' : 'Past 30d'
   const right = width + 8,
@@ -140,15 +150,26 @@ export function Chart({
     )
   return (
     <>
+      {tokenized && (
+        <small className="quoteBasis">
+          <strong>{category}</strong> · Tokenized reference · Phoenix perpetuals · {ownershipLabel(market)}
+        </small>
+      )}
+      {restriction && (
+        <small className="liveNotice" role="status">
+          <strong>Paper only</strong> · {restriction}
+        </small>
+      )}
       <div className="priceRow">
         <div>
           <div className="bigPrice">{price(current)}</div>
-          <div className="delta" data-tone={tone(change)}>
-            {change > 0 ? <ArrowUpRight /> : change < 0 ? <ArrowDownRight /> : null} {percent(change)}{' '}
+          <div className="delta" data-tone={tone(change ?? 0)}>
+            {change != null && (change > 0 ? <ArrowUpRight /> : change < 0 ? <ArrowDownRight /> : null)}
+            {change == null ? 'N/A' : percent(change)}{' '}
             <span className="muted">{index === null ? period : active ? stamp(active[0]) : ''}</span>
           </div>
         </div>
-        <button className="primary tradeBtn" onClick={trade}>
+        <button className="primary tradeBtn" disabled={stale} onClick={trade}>
           Trade {market.symbol} <ArrowUpRight size={17} />
         </button>
       </div>
@@ -174,7 +195,7 @@ export function Chart({
       <div
         ref={ref}
         className="chartArea"
-        data-tone={tone(movement)}
+        data-tone={tone(movement ?? 0)}
         onPointerLeave={() => focus(null)}
         onPointerMove={(e) =>
           focus(
@@ -196,7 +217,14 @@ export function Chart({
             height="100%"
             viewBox={'0 0 ' + w + ' ' + h}
             role="img"
-            aria-label={market.name + ' spot chart, high ' + price(hi) + ', low ' + price(lo)}
+            aria-label={
+              market.name +
+              (tokenized ? ' tokenized reference' : ' spot') +
+              ' chart, high ' +
+              price(hi) +
+              ', low ' +
+              price(lo)
+            }
           >
             <defs>
               <linearGradient id="tint" x1="0%" y1="0%" x2="0%" y2="100%">
@@ -276,7 +304,7 @@ export function Chart({
           ['Phoenix mark', market.mark ? price(market.mark) : '···'],
           ['Funding / 1h', market.mark ? market.funding.toFixed(4) + '%' : '···'],
           ['Open interest', fmt(market.openInterest)],
-          ['Spot vol / 24h', fmt(market.volume)],
+          [tokenized ? 'Token vol / 24h' : 'Spot vol / 24h', fmt(market.volume)],
         ].map(([key, v]) => (
           <div key={key}>
             <small>{key}</small>
@@ -349,7 +377,7 @@ export function Returns({ trades }: { trades: Replay[] }) {
     </figure>
   )
 }
-function fmt(n: number) {
+function fmt(n: number | null) {
   return n
     ? '$' + Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 2 }).format(n)
     : '···'

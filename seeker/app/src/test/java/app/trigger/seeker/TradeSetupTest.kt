@@ -7,7 +7,7 @@ import org.junit.Test
 class TradeSetupTest {
     private val author = """{"id":"u","name":"me","address":""}"""
     private val room = JSONObject("""{
-        "market":{"symbol":"SOL","name":"Solana","price":150.1,"change":-1.26,"volume":200000},
+        "market":{"symbol":"SOL","name":"Solana","price":150.1,"change":-1.26,"volume":200000,"updated":2000},
         "chart":[[1000,150.1],[2000,151.2]],"updated":2000,
         "strategies":[{"id":"SOL-momentum","name":"Momentum","side":"Long","entry":150.1,
           "limit":149.98,"stop":149,"target":152.3,"ta":"RSI 14 · 60.1","reason":"test","status":"Triggered",
@@ -17,6 +17,24 @@ class TradeSetupTest {
           "setupId":"SOL-momentum","stop":149,"target":152.3}]
     }""").room()
     private val pick = room.strategies.single()
+
+    @Test fun paperCloseRequiresTheOwnerAPricedPositionAndFreshSelectedRoomAtConfirmation() {
+        val position = room.positions.single()
+        assertTrue(position.canClosePaper("u", "SOL", room.hasFreshQuote(2_000L)))
+        assertFalse(position.canClosePaper("u", "SOL", room.hasFreshQuote(152_001L)))
+        assertFalse(position.canClosePaper("u", "SOL", room.copy(stale = true).hasFreshQuote(2_000L)))
+        assertFalse(position.canClosePaper("other", "SOL", true))
+        // A profile may show another market. Its mark still has to be available.
+        assertTrue(position.canClosePaper("u", "BTC", false))
+        for (mark in listOf(0.0, -1.0, Double.NaN, Double.POSITIVE_INFINITY)) {
+            val latest = position.latestDetails(listOf(position.copy(mark = mark)), emptyList())
+            assertFalse(latest.canClosePaper("u", "SOL", true))
+            assertFalse(latest.canClosePaper("u", "BTC", true))
+            assertEquals("N/A", latest.pnlText())
+        }
+        assertFalse(position.copy(closed = 10L).canClosePaper("u", "SOL", true))
+        assertFalse(position.copy(mode = "phoenix").canClosePaper("u", "SOL", true))
+    }
 
     @Test fun roomIncludesTechnicalAnalysisSeparateLimitAndActivePaperExits() {
         assertTrue(pick.triggered)

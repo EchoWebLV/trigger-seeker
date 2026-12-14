@@ -62,6 +62,7 @@ internal fun Levels.phoenixIssue(symbol: String, plan: Setup, mark: Double?) =
 internal fun Levels.phoenixIssue(symbol: String, side: String, mark: Double?, plan: Setup? = null): String? {
     if (!valid(side) || (plan != null && plan.side != side)) return "Check the limit and exits."
     val market = phoenixMarkets[symbol] ?: return "No pinned Phoenix market for $symbol."
+    if (!market.liveEnabled) return "Only paper trading is available for $symbol."
     val long = side == "Long"
     if (mark == null || !mark.isFinite() || mark <= 0.0 || abs(1 - entry / mark) >= .15)
         return "Refresh the Phoenix mark and request a new preview."
@@ -88,6 +89,7 @@ internal data class Ticket(
 ) {
     init {
         require(validAmount(usd, paper) && side in listOf("Long", "Short"))
+        require(paper || phoenixMarkets[symbol]?.liveEnabled == true) { "Live orders are unavailable for $symbol." }
         if (source != null) {
             require(source.id.isNotBlank() && source.symbol == symbol && source.side == side && symbol in phoenixMarkets)
             require(original == null && riskUsd == null)
@@ -108,6 +110,8 @@ internal data class Ticket(
 
     fun requireWalletHandoff(next: Room, now: Long, proof: CopyProof? = null) {
         require(!paper && levels != null)
+        require(next.hasFreshQuote(now)) { "The quote expired. Request a fresh preview." }
+        requireLiveMarket(next.market)
         if (source != null) {
             require(proof?.current(source, now) == true && source.canCopy(next, now)) { COPY_CHANGED }
         } else {
@@ -121,6 +125,11 @@ internal data class Ticket(
         // A server refresh can suggest a different passive limit. Check the one
         // the user reviewed, without modifying its entry or either exit.
         levels.phoenixIssue(symbol, side, next.market.mark, original)?.let { throw IllegalArgumentException(it) }
+    }
+
+    fun requireLiveMarket(market: Market) {
+        require(!paper && market.symbol == symbol && !market.stale) { "A fresh price is required." }
+        require(market.liveEnabled) { market.paperOnlyReason }
     }
 
     fun fields(): Array<Pair<String, Any?>> = arrayOf(

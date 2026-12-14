@@ -3,6 +3,8 @@ package app.trigger.seeker
 import org.json.JSONObject
 
 internal val copyVenues = listOf("Phoenix", "Hyperliquid")
+internal fun copyVenuesFor(symbol: String) =
+    if (phoenixMarkets[symbol]?.hasHyperliquid == false) listOf("Phoenix") else copyVenues
 private val evmWallet = Regex("0x[0-9a-fA-F]{40}")
 private val unsafeLabel = Regex("[\\p{Cc}\\p{Cf}]")
 private const val COPY_TTL = 120_000L
@@ -17,9 +19,8 @@ data class CopySource(
 ) {
     fun recent(now: Long) = observed > 0L && observed in (now - COPY_TTL + 1)..now
 
-    fun canCopy(room: Room?, now: Long) = recent(now) && room != null && !room.stale &&
-        room.updated > 0 && room.updated in (now - 150_000L)..now &&
-        room.market.symbol == symbol && room.market.price.isFinite() && room.market.price > 0
+    fun canCopy(room: Room?, now: Long) = recent(now) && room != null &&
+        room.market.symbol == symbol && room.hasFreshQuote(now)
 
     fun checkPath() = "copy-check/${segment(symbol)}?id=${segment(id)}"
 }
@@ -87,7 +88,8 @@ internal fun JSONObject.copyProof(source: CopySource, now: Long): CopyProof {
 // A copy starts at the user's own Phoenix limit, never at the source entry.
 // Snap to a non-crossing tick while preserving the explicit editable input.
 internal fun CopySource.passiveInput(quote: Market?): String {
-    if (quote == null || quote.symbol != symbol || quote.mark <= 0 || !quote.mark.isFinite()) return ""
+    if (quote == null || quote.symbol != symbol || !quote.liveEnabled || quote.stale ||
+        quote.mark <= 0 || !quote.mark.isFinite()) return ""
     val market = phoenixMarkets[symbol] ?: return ""
     val mode = if (side == "Long") java.math.RoundingMode.FLOOR else java.math.RoundingMode.CEILING
     val ticks = runCatching { market.ticks(quote.mark, mode) }.getOrNull()?.takeIf { it > 0 } ?: return ""

@@ -98,7 +98,7 @@ fun SettingsScreen(model: TriggerModel, onboarding: Boolean = false) {
         Gap(20.dp)
         Label("Trigger / Android · ${BuildConfig.VERSION_NAME}")
         Gap(8.dp)
-        Body("Spot prices and historical data come from CoinGecko. Perpetual market data and verified positions come from Phoenix.")
+        Body("CoinGecko supplies crypto spot prices, tokenized reference prices and charts. Phoenix supplies perpetual market data and verified positions.")
         Source()
     }
     if (warning) Confirm("Switch server?", "This signs you out on this device. A guest profile can’t be recovered after you switch.",

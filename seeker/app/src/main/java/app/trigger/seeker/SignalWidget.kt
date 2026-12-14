@@ -78,6 +78,7 @@ internal fun Context.displayWidget(data: Opportunities?, loading: Boolean = fals
         else -> "${current.symbol}   ${setup.name} · ${setup.side}"
     }
     val levels = when {
+        setup != null && isTokenized(current.symbol) -> "Tokenized ref. ${exactUsd(setup.entry)}"
         setup != null -> "Entry ${exactUsd(setup.entry)}"
         loading -> "Looking for fresh signals"
         store.origin.isBlank() -> "Set your server in the app"

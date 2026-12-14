@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { currentSource, currentSpot, type CopyItem } from './copy'
 import { ExitChart, Projection } from './ExitChart'
 import { riskSize, validLevels, requireFreshMark } from './risk'
+import { categoryOf, liveRestriction, ownershipLabel } from './markets'
 import { ArrowUpRight, ShieldCheck } from 'lucide-react'
 import {
   api,
@@ -60,6 +61,8 @@ export function Trade({
     }
   }, [])
   const user = session?.user
+  const tokenized = categoryOf(m) !== 'Crypto'
+  const restriction = liveRestriction(m)
   const changed =
     !!strategy &&
     (!latest ||
@@ -92,6 +95,14 @@ export function Trade({
   const [preview, set] = useState<Preview>()
   const [time, tick] = useState(Date.now())
   const live = mode === 'phoenix'
+  // A session closing mid-review invalidates the preview. Keep the chosen mode
+  // until the trader explicitly selects paper, even if an order was in flight.
+  useLayoutEffect(() => {
+    if (restriction) {
+      set(undefined)
+      accept(false)
+    }
+  }, [restriction])
   const exits = live || !!strategy
   const risk = exits && riskMode
   const reference = live ? +entry : m.price
@@ -130,17 +141,18 @@ export function Trade({
   const copyExpired = !!copy && (sourceRejected || !currentSource(copy, m.symbol))
   const priceStale =
     stale ||
-    (!!copy &&
-      (!navigator.onLine ||
-        !currentSpot(m) ||
-        (live && !(m.mark > 0 && Math.abs(Date.now() - m.markTime) < 20000))))
+    !navigator.onLine ||
+    !currentSpot(m) ||
+    (!!copy && live && !(m.mark > 0 && Math.abs(Date.now() - m.markTime) < 20000))
   function requireActiveReview() {
     if (!mounted.current) throw Error('The review was closed.')
-    if (!copy) return
     const { m: market, stale: delayed } = marketState.current
+    if (delayed || !navigator.onLine || !currentSpot(market)) throw Error('Waiting for fresh prices.')
+    const reason = live && liveRestriction(market)
+    if (reason) throw Error(reason)
+    if (!copy) return
     if (sourceRejected || copy.side !== side || !currentSource(copy, market.symbol))
       throw Error('Choose a fresh position from Copy Trade.')
-    if (delayed || !navigator.onLine || !currentSpot(market)) throw Error('Waiting for fresh prices.')
   }
   function switchSide(d: Side) {
     if (d !== side) {
@@ -150,7 +162,7 @@ export function Trade({
     }
   }
   async function submit() {
-    if (busy || changed || priceStale || copyExpired || invalid || oversized) return
+    if (busy || changed || priceStale || copyExpired || invalid || oversized || (live && restriction)) return
     setBusy(true)
     warn('')
     try {
@@ -173,11 +185,12 @@ export function Trade({
         if (!approved) throw Error('Please confirm the risk first.')
         const fresh = await api<import('./model').Room>('room/' + m.symbol + '?range=1M', session)
         if (!mounted.current) return
+        const reason = liveRestriction(fresh.market)
+        if (reason) throw Error(reason)
+        if (fresh.stale || !currentSpot(fresh.market)) throw Error('Waiting for fresh prices.')
         requireFreshMark(preview, fresh.market)
         if (copy) {
           requireActiveReview()
-          if (fresh.stale || !currentSpot(fresh.market))
-            throw Error('Spot data is delayed. Review the order again.')
           const checked = await api<{ ok: boolean }>(
             'copy-check/' + m.symbol + '?id=' + encodeURIComponent(copy.id),
             session,
@@ -206,6 +219,7 @@ export function Trade({
         const signature = await sendOrder(preview, request, () => {
           assertSession(session)
           requireActiveReview()
+          if (!currentSpot(fresh.market)) throw Error('Waiting for fresh prices.')
           requireFreshMark(preview, fresh.market)
           if (storage(receiptKey, ''))
             throw Error('A previous order may still be pending. Check Phoenix first.')
@@ -329,7 +343,7 @@ export function Trade({
               {levelPrice(copy.entry)}
             </span>
             <span>
-              <small>Spot now</small>
+              <small>{tokenized ? 'Reference' : 'Spot now'}</small>
               {!stale && currentSpot(m) ? levelPrice(m.price) : 'Unavailable'}
             </span>
             <span>
@@ -348,6 +362,17 @@ export function Trade({
           </small>
         </div>
       )}
+      {tokenized && (
+        <small className="tradeBasis">
+          Charts and paper trades use CoinGecko’s tokenized reference price. Live orders use Phoenix perpetual
+          contracts. Prices can differ. {ownershipLabel(m)}.
+        </small>
+      )}
+      {restriction && (
+        <div className="note" role="status" id="liveRestriction">
+          <strong>Paper only</strong> · {restriction}
+        </div>
+      )}
       {!preview ? (
         <fieldset disabled={busy}>
           <div className="pills large">
@@ -364,6 +389,8 @@ export function Trade({
             <button
               type="button"
               aria-pressed={live}
+              disabled={!!restriction}
+              aria-describedby={restriction ? 'liveRestriction' : undefined}
               onClick={() => {
                 choose('phoenix')
                 warn('')
@@ -409,7 +436,7 @@ export function Trade({
               />
               <div className="tradeInputs">
                 <label>
-                  {live ? 'Limit' : 'Spot'} ($)
+                  {live ? 'Limit' : tokenized ? 'Reference' : 'Spot'} ($)
                   <input
                     type="number"
                     step="any"
@@ -495,7 +522,8 @@ export function Trade({
             </small>
           ) : (
             <small>
-              Public simulation at CoinGecko spot. No funds, leverage, fees or funding.{' '}
+              Public simulation at {tokenized ? 'the tokenized reference price' : 'CoinGecko spot'}. No funds,
+              leverage, fees or funding.{' '}
               {strategy
                 ? 'Closes at the first observed price past an exit. Gaps or delays can exceed the risk estimate.'
                 : 'Close manually in Positions.'}
@@ -584,6 +612,7 @@ export function Trade({
         disabled={
           changed ||
           priceStale ||
+          (live && !!restriction) ||
           copyExpired ||
           busy ||
           invalid ||
@@ -591,21 +620,23 @@ export function Trade({
           !!(preview && remaining && !approved)
         }
       >
-        {copyExpired
-          ? 'Review expired'
-          : priceStale
-            ? 'Waiting for fresh prices'
-            : busy
-              ? 'Please wait…'
-              : !live
-                ? 'Open paper ' + side.toLowerCase()
-                : !user?.address
-                  ? 'Connect wallet'
-                  : !preview
-                    ? 'Simulate & review order'
-                    : remaining
-                      ? 'Review in wallet · ' + remaining + 's'
-                      : 'Refresh preview'}
+        {live && restriction
+          ? 'Live orders unavailable'
+          : copyExpired
+            ? 'Review expired'
+            : priceStale
+              ? 'Waiting for fresh prices'
+              : busy
+                ? 'Please wait…'
+                : !live
+                  ? 'Open paper ' + side.toLowerCase()
+                  : !user?.address
+                    ? 'Connect wallet'
+                    : !preview
+                      ? 'Simulate & review order'
+                      : remaining
+                        ? 'Review in wallet · ' + remaining + 's'
+                        : 'Refresh preview'}
         <ShieldCheck />
       </button>
       {live && link}

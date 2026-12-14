@@ -1,0 +1,178 @@
+{
+  "NVDA": {
+    "id": "nvidia",
+    "ticker": "nvda",
+    "name": "NVIDIA",
+    "category": "Stocks",
+    "hyper": "xyz:NVDA",
+    "liveEnabled": true
+  },
+  "TSLA": {
+    "id": "tesla",
+    "ticker": "tsla",
+    "name": "Tesla",
+    "category": "Stocks",
+    "hyper": "xyz:TSLA",
+    "liveEnabled": true
+  },
+  "AAPL": {
+    "id": "apple",
+    "ticker": "aapl",
+    "name": "Apple",
+    "category": "Stocks",
+    "hyper": "xyz:AAPL",
+    "liveEnabled": true
+  },
+  "MSFT": {
+    "id": "microsoft",
+    "ticker": "msft",
+    "name": "Microsoft",
+    "category": "Stocks",
+    "hyper": "xyz:MSFT",
+    "liveEnabled": true
+  },
+  "AMZN": {
+    "id": "amazon",
+    "ticker": "amzn",
+    "name": "Amazon",
+    "category": "Stocks",
+    "hyper": "xyz:AMZN",
+    "liveEnabled": true
+  },
+  "GOOGL": {
+    "id": "alphabet-class-a",
+    "ticker": "googl",
+    "name": "Alphabet (Google)",
+    "category": "Stocks",
+    "hyper": "xyz:GOOGL",
+    "liveEnabled": true
+  },
+  "META": {
+    "id": "meta-platforms",
+    "ticker": "meta",
+    "name": "Meta",
+    "category": "Stocks",
+    "hyper": "xyz:META",
+    "liveEnabled": true
+  },
+  "AMD": {
+    "id": "amd",
+    "ticker": "amd",
+    "name": "AMD",
+    "category": "Stocks",
+    "hyper": "xyz:AMD",
+    "liveEnabled": true
+  },
+  "MSTR": {
+    "id": "microstrategy",
+    "ticker": "mstr",
+    "name": "Strategy",
+    "category": "Stocks",
+    "hyper": "xyz:MSTR",
+    "liveEnabled": true
+  },
+  "INTC": {
+    "id": "intel",
+    "ticker": "intc",
+    "name": "Intel",
+    "category": "Stocks",
+    "hyper": "xyz:INTC",
+    "liveEnabled": true
+  },
+  "COIN": {
+    "id": "coinbase",
+    "ticker": "coin",
+    "name": "Coinbase",
+    "category": "Stocks",
+    "hyper": "xyz:COIN",
+    "liveEnabled": true
+  },
+  "TSM": {
+    "id": "taiwan-semiconductor-manufacturing",
+    "ticker": "tsm",
+    "name": "TSMC",
+    "category": "Stocks",
+    "hyper": "xyz:TSM",
+    "liveEnabled": true
+  },
+  "AVGO": {
+    "id": "broadcom",
+    "ticker": "avgo",
+    "name": "Broadcom",
+    "category": "Stocks",
+    "hyper": "xyz:AVGO",
+    "liveEnabled": true
+  },
+  "HOOD": {
+    "id": "robinhood-markets",
+    "ticker": "hood",
+    "name": "Robinhood",
+    "category": "Stocks",
+    "hyper": "xyz:HOOD",
+    "liveEnabled": true
+  },
+  "PLTR": {
+    "id": "palantir-technologies",
+    "ticker": "pltr",
+    "name": "Palantir",
+    "category": "Stocks",
+    "hyper": "xyz:PLTR",
+    "liveEnabled": true
+  },
+  "NFLX": {
+    "id": "netflix",
+    "ticker": "nflx",
+    "name": "Netflix",
+    "category": "Stocks",
+    "hyper": "xyz:NFLX",
+    "liveEnabled": true
+  },
+  "SPY": {
+    "id": "spdr-s-p-500-etf-trust",
+    "ticker": "spy",
+    "name": "SPDR S&P 500",
+    "category": "ETFs",
+    "hyper": null,
+    "liveEnabled": true
+  },
+  "QQQ": {
+    "id": "invesco-qqq-etf",
+    "ticker": "qqq",
+    "name": "Invesco QQQ",
+    "category": "ETFs",
+    "hyper": null,
+    "liveEnabled": true
+  },
+  "TLT": {
+    "id": "ishares-20-year-treasury-bond-etf",
+    "ticker": "tlt",
+    "name": "iShares 20+ Year Treasury",
+    "category": "ETFs",
+    "hyper": "xyz:TLT",
+    "liveEnabled": true
+  },
+  "SOXL": {
+    "id": "direxion-daily-semi-bull-3x-etf",
+    "ticker": "soxl",
+    "name": "Daily Semiconductor 3x",
+    "category": "ETFs",
+    "hyper": "xyz:SOXL",
+    "liveEnabled": true
+  },
+  "GOLD": {
+    "id": "gold",
+    "ticker": "xau",
+    "name": "Gold",
+    "category": "Commodities",
+    "hyper": "xyz:GOLD",
+    "liveEnabled": false
+  },
+  "SILVER": {
+    "id": "silver",
+    "ticker": "xag",
+    "name": "Silver",
+    "category": "Commodities",
+    "hyper": "xyz:SILVER",
+    "liveEnabled": false
+  }
+}

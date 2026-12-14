@@ -51,7 +51,7 @@ fun ReplayScreen(model: TriggerModel, setup: Setup) {
                     Label("Net by trade · oldest to newest")
                 }
                 Gap(20.dp)
-                Body("Uses CoinGecko hourly spot samples. Each trade enters at the trigger sample and exits at a stop, target or after 12 hours. The replay deducts 0.055% per side and excludes funding, leverage and moves between samples.")
+                Body("Uses hourly CoinGecko ${quoteName(model.symbol).lowercase()} samples. Each trade enters at the trigger sample and exits at a stop, target or after 12 hours. The replay deducts 0.055% per side and excludes funding, leverage and moves between samples.")
                 Source()
                 Heading("Occurrences", 21)
                 Gap(10.dp)

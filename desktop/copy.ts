@@ -44,5 +44,14 @@ export function currentSource(item: CopyItem, symbol: string, now = Date.now()) 
 
 // Mirror the spot freshness guard for paper fills, including while a tab was suspended.
 export function currentSpot(m: Market, now = Date.now()) {
-  return Number.isFinite(m.price) && m.price > 0 && Math.abs(now - m.updated) < 360000
+  return (
+    !m.stale &&
+    Number.isFinite(m.price) &&
+    m.price > 0 &&
+    Number.isSafeInteger(m.updated) &&
+    m.updated <= now + 5000 &&
+    now - m.updated < 360000 &&
+    (m.fetchedAt === undefined ||
+      (Number.isSafeInteger(m.fetchedAt) && m.fetchedAt <= now + 5000 && now - m.fetchedAt <= 150000))
+  )
 }

@@ -2,6 +2,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { createHash, createPublicKey, randomBytes, verify } from 'node:crypto'
 import bs58 from 'bs58'
 import { schema, evaluate, history, reputation, settleReferences, verifyWindow } from './signals.js'
+import { freshQuote } from './freshness.js'
 import { symbols } from './markets.js'
 
 export const check = (test, message = 'Check the input and try again', status = 400) => {
@@ -124,7 +125,7 @@ export class Social {
         this.alert(
           row.uid,
           symbol,
-          symbol + ' ' + s.name + ' reached its spot condition. Review the latest levels.',
+          symbol + ' ' + s.name + ' reached its price condition. Review the latest levels.',
           s,
         )
     }
@@ -280,7 +281,7 @@ export class Social {
       .map((row) => {
         const p = JSON.parse(row.body),
           m = markets.find((m) => m.symbol === p.symbol)
-        const mark = p.closed ? p.mark : p.mode === 'phoenix' ? m?.mark : m?.price
+        const mark = p.closed ? p.mark : p.mode === 'phoenix' ? m?.mark : freshQuote(m) ? m.price : 0
         const pnl = p.closed
           ? p.pnl
           : ((mark || p.entry) - p.entry) * p.size * (p.side === 'Long' ? 1 : -1) + (p.realized || 0)
@@ -309,7 +310,7 @@ export class Social {
   }
   settleSpot(markets, updated, now = Date.now()) {
     if (now - updated > 150000) return
-    const fresh = markets.filter((m) => now - m.updated < 360000)
+    const fresh = markets.filter((m) => freshQuote(m, now))
     this.transaction(() => {
       settleReferences(this, fresh, updated, now)
       this.settlePaper(fresh)
@@ -388,7 +389,7 @@ export class Social {
     for (const row of this.monitored()) {
       const p = JSON.parse(row.body)
       const q = markets.find((m) => m.symbol === p.symbol)
-      if (!q || !Number.isFinite(q.price) || q.price <= 0 || !(Date.now() - q.updated < 360000)) continue
+      if (!freshQuote(q)) continue
       const d = p.side === 'Long' ? 1 : -1
       const reason =
         (q.price - p.target) * d >= 0 ? 'Take profit' : (q.price - p.stop) * d <= 0 ? 'Stop loss' : ''
@@ -520,11 +521,7 @@ export class Social {
       validSymbol(asset)
       const quote = markets.find((m) => m.symbol === asset),
         now = Date.now()
-      check(
-        Number.isFinite(quote?.price) && quote.price > 0 && now - quote.updated < 360000,
-        'Fresh price unavailable, try again shortly',
-        503,
-      )
+      check(freshQuote(quote, now), 'Fresh price unavailable, try again shortly', 503)
       const price = quote.price
       if (p) {
         this.transaction(() => this.closePaper(user, p, price, ''))

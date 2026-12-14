@@ -1,8 +1,11 @@
 import { strategies, backtest } from './analysis.js'
+import { freshQuote, freshSnapshot } from './freshness.js'
+import { createSessionReader } from './sessions.js'
 import { createPhoenixClient } from '@ellipsis-labs/rise'
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
+import assets from '../desktop/rwa-markets.json' with { type: 'json' }
 
-export const universe = {
+const coins = {
   SOL: 'solana',
   BTC: 'bitcoin',
   ETH: 'ethereum',
@@ -24,27 +27,103 @@ export const universe = {
   NEAR: 'near',
   ORCA: 'orca',
 }
+const coinSymbols = Object.keys(coins)
+const assetSymbols = Object.keys(assets)
+const assetTypes = { Stocks: 'stock', ETFs: 'etf', Commodities: 'commodity' }
+export const universe = {
+  ...coins,
+  ...Object.fromEntries(assetSymbols.map((symbol) => [symbol, assets[symbol].id])),
+}
 export const symbols = Object.keys(universe)
 export { strategies, replay } from './analysis.js'
 const H = 3600000
+const positive = (n) => Number.isFinite(n) && n > 0
+const timestamp = (t, now) => Number.isSafeInteger(t) && t > 0 && t <= now
+const unavailable = () =>
+  Object.assign(Error('CoinGecko data is temporarily unavailable. Please retry.'), { status: 503 })
+function stale(item, at, now) {
+  return !freshSnapshot(at, now) || !freshQuote(item, now)
+}
+
+function parseQuotes(family, values) {
+  const rows = []
+  const now = Date.now()
+  for (const symbol of family) {
+    const asset = assets[symbol]
+    const matches = values.filter((o) => o?.id === universe[symbol])
+    const item = matches[0]
+    if (matches.length !== 1 || item.symbol !== (asset?.ticker ?? symbol.toLowerCase())) continue
+    if (asset && item.asset_type !== assetTypes[asset.category]) continue
+    const quote = asset ? item.tokenized_market_data : item
+    if (!positive(quote?.current_price)) continue
+    const updated = typeof quote.last_updated === 'string' ? Date.parse(quote.last_updated) : NaN
+    if (!timestamp(updated, now)) continue
+    const spark = quote.sparkline_in_7d?.price
+    rows.push({
+      symbol,
+      name: asset?.name ?? item.name,
+      price: quote.current_price,
+      change: Number.isFinite(quote.price_change_percentage_24h) ? quote.price_change_percentage_24h : null,
+      volume: Number.isFinite(quote.total_volume) && quote.total_volume >= 0 ? quote.total_volume : null,
+      high: positive(quote.high_24h) ? quote.high_24h : null,
+      low: positive(quote.low_24h) ? quote.low_24h : null,
+      updated,
+      spark: Array.isArray(spark) ? spark.slice(-48).filter(positive) : [],
+    })
+  }
+  return rows
+}
+
+function parseHistory(raw, asset, days) {
+  const prices = asset ? raw.tokenized_prices : raw.prices
+  const totals = asset ? raw.tokenized_total_volumes : raw.total_volumes
+  const volumes = new Map(Array.isArray(totals) ? totals.filter(Array.isArray) : [])
+  const now = Date.now()
+  const rows = []
+  for (const point of prices) {
+    if (!Array.isArray(point)) continue
+    const [ts, price] = point
+    if (!timestamp(ts, now) || ts < now - (days + 1) * 24 * H || !positive(price)) continue
+    if (ts <= rows.at(-1)?.[0]) throw Error('Out-of-order history')
+    const volume = volumes.get(ts)
+    rows.push(days === 30 ? [ts, price, positive(volume) ? volume : null] : [ts, price])
+  }
+  if (rows.length < 2) throw Error('No price history')
+  return rows
+}
+
+function staleHistory(record, now, intraday = false) {
+  const latest = record.data.at(-1)[0]
+  const cutoff = intraday ? now : Math.floor(now / H) * H
+  return !timestamp(record.at, now) || now - record.at > H || !timestamp(latest, now) || latest < cutoff - H
+}
+
 const reports = new WeakMap()
 export function report(symbol, record) {
   if (!reports.has(record)) reports.set(record, backtest(symbol, record.data))
   return reports.get(record)
 }
 
-export function createFeed({ key, dir = 'data/cache', rpc, onSpot } = {}) {
-  mkdirSync(dir, { recursive: true })
-  const client = createPhoenixClient({
+export function createFeed({
+  key,
+  dir = 'data/cache',
+  rpc,
+  onSpot,
+  request = fetch,
+  client = createPhoenixClient({
     rpcUrl: rpc || 'https://api.mainnet-beta.solana.com',
     exchangeMetadata: { stream: true },
-  })
+  }),
+} = {}) {
+  mkdirSync(dir, { recursive: true })
+  const session = createSessionReader({ request })
   const stats = new Map(),
     memory = new Map(),
     pending = new Map(),
     failed = new Map()
   let running = true
   async function stream() {
+    if (!running) return
     try {
       for await (const batch of client.streams.marketStatsV2(symbols)) {
         for (const { symbol, stats: datum } of batch.stats) stats.set(symbol, datum)
@@ -55,27 +134,34 @@ export function createFeed({ key, dir = 'data/cache', rpc, onSpot } = {}) {
     if (running) setTimeout(stream, 5000).unref()
   }
   stream()
-  async function cache(name, ttl, path, parse) {
+  async function cache(name, ttl, path, parse, validRow) {
     const file = dir + '/' + name + '.json'
+    const now = Date.now()
     if (!memory.has(name))
       try {
-        memory.set(name, JSON.parse(readFileSync(file, 'utf8')))
+        const record = JSON.parse(readFileSync(file, 'utf8'))
+        if (
+          timestamp(record.at, now) &&
+          Array.isArray(record.data) &&
+          record.data.length &&
+          record.data.every(validRow)
+        )
+          memory.set(name, record)
       } catch {}
     const prev = memory.get(name)
-    const now = Date.now()
     const hourly = name.includes('_hourly_v2_')
     if (prev && now - prev.at < ttl && (!hourly || Math.floor(prev.at / H) === Math.floor(now / H)))
       return prev
     if (pending.has(name)) return pending.get(name)
     if (Date.now() - (failed.get(name) || 0) < 20e3) {
       if (prev) return prev
-      throw Error('Market data unavailable')
+      throw unavailable()
     }
     const promise = (async () => {
       try {
         const demo = process.env.CG_DEMO === '1' || !key
         const url = 'https://' + (demo ? 'api' : 'pro-api') + '.coingecko.com/api/v3/' + path
-        const res = await fetch(url, {
+        const res = await request(url, {
           headers: key ? { [demo ? 'x-cg-demo-api-key' : 'x-cg-pro-api-key']: key } : {},
           redirect: 'error',
           signal: AbortSignal.timeout(8500),
@@ -85,77 +171,103 @@ export function createFeed({ key, dir = 'data/cache', rpc, onSpot } = {}) {
         if (!data.length) throw Error('No data')
         const record = { at: Date.now(), data }
         memory.set(name, record)
-        writeFileSync(file, JSON.stringify(record))
+        // A full or read-only cache must not invalidate an otherwise fresh response.
+        try {
+          writeFileSync(file, JSON.stringify(record))
+        } catch {}
         return record
       } catch {
         failed.set(name, Date.now())
         if (prev) return prev
-        throw Object.assign(Error('CoinGecko data is temporarily unavailable. Please retry.'), {
-          status: 503,
-        })
-      } finally {
-        pending.delete(name)
+        throw unavailable()
       }
     })()
     pending.set(name, promise)
-    return promise
+    try {
+      return await promise
+    } finally {
+      pending.delete(name)
+    }
   }
-  async function spotSnapshot() {
+  // Settle each family with its own observation time, even if the other feed is down.
+  async function quotes(name, family, path) {
     const snapshot = await cache(
-      'universe',
+      name,
       55000,
-      'coins/markets?vs_currency=usd&sparkline=true&precision=full&ids=' + Object.values(universe).join(','),
-      (values) =>
-        symbols
-          .map((symbol) => {
-            const item = values.find((o) => o.id === universe[symbol])
-            if (!item?.current_price) return null
-            return {
-              symbol,
-              name: item.name,
-              price: item.current_price,
-              change: item.price_change_percentage_24h || 0,
-              volume: item.total_volume || 0,
-              high: item.high_24h,
-              low: item.low_24h,
-              updated: Date.parse(item.last_updated) || 0,
-              spark: item.sparkline_in_7d?.price?.slice(-48) || [],
-            }
-          })
-          .filter(Boolean),
-    )
-    if (Date.now() - snapshot.at <= 150000) onSpot?.(snapshot.data, snapshot.at)
+      path,
+      (values) => parseQuotes(family, values),
+      (row) =>
+        family.includes(row?.symbol) &&
+        positive(row.price) &&
+        timestamp(row.updated, Date.now()) &&
+        Array.isArray(row.spark),
+    ).catch(() => null)
+    if (!snapshot) return null
+    const now = Date.now()
+    const fresh = snapshot.data.filter((item) => !stale(item, snapshot.at, now))
+    if (fresh.length) onSpot?.(fresh, snapshot.at)
     return snapshot
   }
-  function currentMarkets(snapshot) {
-    const markets = snapshot.data.map((item) => {
-      const s = stats.get(item.symbol),
-        fresh = s && Math.abs(Date.now() - Number(s.timestamp)) < 20000
-      return {
-        ...item,
-        mark: fresh ? s.markPrice : 0,
-        funding: fresh ? s.currentFundingRate : 0,
-        openInterest: fresh ? s.openInterest * s.markPrice : 0,
-        markTime: fresh ? Number(s.timestamp) : 0,
-      }
-    })
-    const stale = Date.now() - snapshot.at > 150000
-    return { markets, updated: snapshot.at, stale }
+  async function spotSnapshot() {
+    const [crypto, rwa, sessions] = await Promise.all([
+      quotes(
+        'universe',
+        coinSymbols,
+        'coins/markets?vs_currency=usd&sparkline=true&precision=full&ids=' + Object.values(coins).join(','),
+      ),
+      quotes(
+        'rwa_universe',
+        assetSymbols,
+        'rwas/markets?ids=' + assetSymbols.map((symbol) => universe[symbol]).join(',') + '&sparkline=true',
+      ),
+      session(),
+    ])
+    if (!crypto && !rwa) throw unavailable()
+    return { crypto, rwa, sessions }
+  }
+  function currentMarkets({ crypto, rwa, sessions }) {
+    const now = Date.now()
+    const markets = [crypto, rwa].filter(Boolean).flatMap(({ data, at }) =>
+      data.map((item) => {
+        const asset = assets[item.symbol]
+        const s = stats.get(item.symbol),
+          fresh = s && positive(s.markPrice) && Math.abs(now - Number(s.timestamp)) < 20000
+        return {
+          ...item,
+          fetchedAt: at,
+          category: asset?.category ?? 'Crypto',
+          ...(asset ? sessions[item.symbol] : { liveEnabled: true }),
+          stale: stale(item, at, now),
+          mark: fresh ? s.markPrice : 0,
+          funding: fresh ? s.currentFundingRate : 0,
+          openInterest: fresh ? s.openInterest * s.markPrice : 0,
+          markTime: fresh ? Number(s.timestamp) : 0,
+        }
+      }),
+    )
+    const updated = Math.max(crypto?.at ?? 0, rwa?.at ?? 0)
+    return { markets, updated, stale: markets.every((market) => market.stale) }
   }
   async function list() {
     return currentMarkets(await spotSnapshot())
   }
   async function series(symbol, days) {
     if (!symbols.includes(symbol)) throw Object.assign(Error('Unknown market'), { status: 404 })
+    if (!Number.isSafeInteger(days) || days < 1)
+      throw Object.assign(Error('Unknown time range'), { status: 400 })
+    const asset = assets[symbol]
     return cache(
-      symbol + (days === 30 ? '_hourly_v2_' : '') + days,
+      (asset ? 'rwa_' : '') + symbol + (days === 30 ? '_hourly_v2_' : '') + days,
       days === 1 ? 150000 : 900000,
-      'coins/' + universe[symbol] + '/market_chart?vs_currency=usd&days=' + days + '&precision=full',
-      (raw) => {
-        const volumes = new Map(raw.total_volumes || [])
-        const rows = raw.prices.filter(([ts, p]) => Number.isFinite(ts) && Number.isFinite(p) && p > 0)
-        return days === 30 ? rows.map(([t, x]) => [t, x, volumes.get(t) ?? null]) : rows
-      },
+      asset
+        ? 'rwas/' + asset.id + '/market_chart?days=' + days
+        : 'coins/' + universe[symbol] + '/market_chart?vs_currency=usd&days=' + days + '&precision=full',
+      (raw) => parseHistory(raw, asset, days),
+      (row, i, rows) =>
+        Array.isArray(row) &&
+        timestamp(row[0], Date.now()) &&
+        positive(row[1]) &&
+        (i === 0 || row[0] > rows[i - 1][0]),
     )
   }
   async function room(symbol, range) {
@@ -168,27 +280,23 @@ export function createFeed({ key, dir = 'data/cache', rpc, onSpot } = {}) {
     const all = currentMarkets(snapshot)
     const market = all.markets.find((m) => m.symbol === symbol)
     if (!market) throw Object.assign(Error('This market has no available quote'), { status: 503 })
-    const cutoff = Date.now() - { '1D': 24, '1W': 168, '1M': 720 }[range] * H
+    const now = Date.now()
+    const cutoff = now - { '1D': 24, '1W': 168, '1M': 720 }[range] * H
     const history = (extra || base).data
     const visible = history.filter(([ts]) => ts >= cutoff)
     const chart = (
-      visible.length >= 2
-        ? visible
-        : history.filter(([ts]) => ts >= cutoff - (Date.now() - (extra || base).at))
+      visible.length >= 2 ? visible : history.filter(([ts]) => ts >= cutoff - (now - (extra || base).at))
     ).map((point) => point.slice(0, 2))
     if (market.updated > chart.at(-1)?.[0]) chart.push([market.updated, market.price])
     return {
       market,
       chart,
-      updated: all.updated,
-      stale:
-        all.stale ||
-        Date.now() - market.updated > 6 * 60000 ||
-        Date.now() - base.at > H ||
-        Date.now() - (extra || base).at > H,
-      strategies: strategies(symbol, base.data, market.price, Date.now(), market.mark, market.volume).map(
-        (s) => ({ ...s, score: report(symbol, base)[s.id].score }),
-      ),
+      updated: (assets[symbol] ? snapshot.rwa : snapshot.crypto).at,
+      stale: market.stale || staleHistory(base, now) || (!!extra && staleHistory(extra, now, true)),
+      strategies: strategies(symbol, base.data, market.price, now, market.mark, market.volume).map((s) => ({
+        ...s,
+        score: report(symbol, base)[s.id].score,
+      })),
       markets: all.markets,
     }
   }

@@ -22,7 +22,8 @@ import kotlinx.coroutines.delay
 
 @Composable
 internal fun CopyTradeScreen(model: TriggerModel) {
-    var venue by rememberSaveable { mutableStateOf("All") }
+    val venues = copyVenuesFor(model.symbol)
+    var venue by rememberSaveable(model.symbol) { mutableStateOf("All") }
     val feed = model.copies?.takeIf { it.symbol == model.symbol }
     val error = model.copyError
     val now by produceState(System.currentTimeMillis()) {
@@ -34,19 +35,26 @@ internal fun CopyTradeScreen(model: TriggerModel) {
     val rows = feed?.visible(venue, now).orEmpty()
     val room = model.room?.takeIf { it.market.symbol == model.symbol }
     val quote = room?.market
-    val unavailable = feed?.unavailable.orEmpty()
+    val unavailable = feed?.unavailable.orEmpty().filter { it in venues }
+    val tokenized = isTokenized(model.symbol)
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = Pad, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item {
             Column {
                 MarketTitle(model, "Copy Trade")
                 Gap(8.dp)
-                Body("Follow a position for exit alerts or copy its direction once with your own size.")
+                Body(if (tokenized) "Follow a perpetual position for exit alerts or copy its direction once. You receive no ownership of the underlying asset."
+                    else "Follow a position for exit alerts or copy its direction once with your own size.")
                 Gap(14.dp)
-                Choices(listOf("All") + copyVenues, venue, Modifier.fillMaxWidth()) { venue = it }
+                if (venues.size == 1) {
+                    Label("Phoenix only · No matching Hyperliquid market")
+                    Gap(8.dp)
+                }
+                Choices(listOf("All") + venues, venue, Modifier.fillMaxWidth()) { venue = it }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Label(if (quote != null && model.fresh) "${model.symbol} spot   ${indicativeUsd(quote.price)}"
-                        else "${model.symbol} · Spot unavailable", Modifier.weight(1f))
+                    val name = quoteName(model.symbol)
+                    Label(if (quote != null && model.fresh) "${model.symbol} $name   ${indicativeUsd(quote.price)}"
+                        else "${model.symbol} · $name unavailable", Modifier.weight(1f))
                     when {
                         model.loadingCopies -> CircularProgressIndicator(Modifier.padding(12.dp).size(20.dp),
                             color = PaperWhite, strokeWidth = 2.dp)
@@ -54,8 +62,9 @@ internal fun CopyTradeScreen(model: TriggerModel) {
                     }
                 }
                 if (error != null) Body(error, Down)
-                else if (model.failure != null || room?.stale == true)
-                    Body("Waiting for a fresh spot quote. Copying is paused.", Down)
+                else if (model.failure != null || room != null && !model.fresh)
+                    Body("Waiting for a fresh quote. Copying is paused.", Down)
+                if (quote != null && !quote.liveEnabled) Body(quote.paperOnlyReason)
                 if (unavailable.isNotEmpty())
                     Body("${unavailable.joinToString(" and ")} data delayed. Check again shortly.")
                 if (rows.isNotEmpty()) Label("${rows.size} tracked · ${timeLabel(requireNotNull(feed).updated, "HH:mm:ss")}")
@@ -64,8 +73,9 @@ internal fun CopyTradeScreen(model: TriggerModel) {
         if (rows.isEmpty()) item {
             when {
                 model.loadingCopies -> Empty("Checking open positions", "Reading public positions for ${model.symbol}.", IconArt.Copy)
-                error != null || venue in unavailable || unavailable.size == copyVenues.size ->
-                    Empty("Feed unavailable", "Try another venue or refresh the market.", IconArt.Clock) {
+                error != null || venue in unavailable || unavailable.size == venues.size ->
+                    Empty("Feed unavailable", if (venues.size == 1) "Refresh the market to retry Phoenix."
+                        else "Try another venue or refresh the market.", IconArt.Clock) {
                         Action("Try again") { model.refresh() }
                     }
                 else -> Empty("No current positions", "No tracked ${model.symbol} positions match this view. Try another market.",
@@ -77,7 +87,9 @@ internal fun CopyTradeScreen(model: TriggerModel) {
         }
         item {
             Column {
-                Body("Coverage is partial. A public position may be hedged elsewhere. Hyperliquid is read-only. Live orders use Phoenix.")
+                Body("Coverage is partial. A public position may be hedged elsewhere." +
+                    (if ("Hyperliquid" in venues) " Hyperliquid is read-only." else "") +
+                    (if (quote?.liveEnabled == true) " Live orders use Phoenix." else ""))
                 Source()
             }
         }
@@ -103,14 +115,14 @@ private fun CopyCard(model: TriggerModel, source: CopySource, now: Long, room: R
             Pill(if (delayed) "Delayed" else source.side, color = if (delayed) Down else color)
         }
         Gap(15.dp)
-        Label("${source.symbol} ${source.side} · Position value")
+        Label("${source.symbol} ${source.side} · Perpetual value")
         Gap(3.dp)
         Heading(compact(source.usd), 28, color = color)
         Gap(6.dp)
         PairRow("Average entry", indicativeUsd(source.entry))
         if (room != null && model.fresh && room.market.price.isFinite() && room.market.price > 0) {
             val gap = (room.market.price / source.entry - 1) * 100
-            PairRow("Spot vs. average", signed(gap), changeColor(gap))
+            PairRow(if (room.market.tokenized) "Reference vs. average" else "Spot vs. average", signed(gap), changeColor(gap))
         }
         if (source.change.isNotBlank()) {
             Gap(4.dp)
@@ -176,7 +188,7 @@ internal fun ColumnScope.CopySummary(source: CopySource, market: Market?) {
     }
     Gap(10.dp)
     PairRow(source.venue, shorten(source.wallet))
-    PairRow("Source average", indicativeUsd(source.entry))
-    PairRow("Current spot", market?.price?.takeIf { it > 0 && it.isFinite() }?.let(::indicativeUsd) ?: "Unavailable")
+    PairRow("Perpetual average entry", indicativeUsd(source.entry))
+    PairRow(quoteName(source.symbol), market?.price?.takeIf { it > 0 && it.isFinite() }?.let(::indicativeUsd) ?: "Unavailable")
     Gap(8.dp)
 }

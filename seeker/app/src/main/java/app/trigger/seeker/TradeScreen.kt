@@ -66,6 +66,10 @@ internal fun ReviewOrder(model: TriggerModel, order: Order, riskUsd: Double?, ch
         Label("Mainnet · cross margin")
         Gap(7.dp)
         Heading("${order.symbol} ${order.side} · Limit", 28, color = direction(order.side))
+        if (isTokenized(order.symbol)) {
+            Gap(6.dp)
+            Body("Phoenix perpetual contract. You receive no ownership of the underlying asset.")
+        }
         Gap(10.dp)
         Body(when {
             changed && source != null -> COPY_CHANGED

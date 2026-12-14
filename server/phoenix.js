@@ -19,6 +19,9 @@ import {
 } from '@solana/kit'
 import { check, validSymbol, checkRisk } from './social.js'
 import { createHash } from 'node:crypto'
+import { tradingSession } from './sessions.js'
+import { freshQuote } from './freshness.js'
+import assets from '../desktop/rwa-markets.json' with { type: 'json' }
 import registry from '../desktop/phoenix-markets.json' with { type: 'json' }
 
 export const program = 'EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih'
@@ -66,6 +69,8 @@ export async function buildOrder(client, authority, b, mark) {
   validSymbol(b.symbol)
   const market = await client.api.markets().getMarket(b.symbol)
   check(market.marketStatus === 'active' && !market.isolatedOnly, 'Market unavailable for cross margin.')
+  const session = tradingSession(b.symbol, market)
+  check(session.liveEnabled, session.liveReason, 503)
   const spec = registry[b.symbol]
   check(
     spec && Object.entries(spec).every(([key, v]) => v === market[key]),
@@ -127,17 +132,26 @@ export async function buildOrder(client, authority, b, mark) {
   }
 }
 
+function checkPreviewMarket(symbol, market) {
+  const now = Date.now()
+  check(
+    market?.mark > 0 && Math.abs(now - market.markTime) < 20000,
+    'Live Phoenix mark unavailable. Try again shortly.',
+    503,
+  )
+  if (assets[symbol]) {
+    check(market.liveEnabled === true, market.liveReason || 'Phoenix session unavailable.', 503)
+    check(freshQuote(market, now), 'Waiting for fresh CoinGecko data', 503)
+  }
+}
+
 export async function preview(feed, user, b) {
   check(user.address, 'Sign in with a Solana wallet first', 403)
   validSymbol(b.symbol)
   try {
     const { markets } = await feed.list()
     const market = markets.find((m) => m.symbol === b.symbol)
-    check(
-      market?.mark && Date.now() - market.markTime < 20000,
-      'Live Phoenix mark unavailable. Try again shortly.',
-      503,
-    )
+    checkPreviewMarket(b.symbol, market)
     const result = await buildOrder(feed.client, user.address, b, market.mark)
     // Only the wallet can sign. Simulation checks registration, collateral and program constraints.
     const { value } = await createSolanaRpc(rpcUrl)
@@ -152,6 +166,7 @@ export async function preview(feed, user, b) {
       'Order simulation failed. Check Phoenix registration, USDC margin, order size and SOL for fees.',
       422,
     )
+    checkPreviewMarket(b.symbol, market)
     return result
   } catch (e) {
     if (e.status && e.status < 600 && e.status >= 400 && e.constructor === Error) throw e

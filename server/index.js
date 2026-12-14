@@ -218,8 +218,8 @@ const server = createServer(async (req, res) => {
       'Unexpected origin',
       403,
     )
-    if (url.pathname === '/copy/') {
-      res.writeHead(308, { Location: '/copy' }).end()
+    if (['/copy/', '/stocks/'].includes(url.pathname)) {
+      res.writeHead(308, { Location: url.pathname.slice(0, -1) }).end()
       return
     }
     if (sendRelease(url.pathname, root, req, res)) return
@@ -228,7 +228,10 @@ const server = createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'application/json;charset=utf-8' })
       res.end(JSON.stringify(result))
     } else {
-      const path = resolve(root, '.' + (['/', '/copy'].includes(url.pathname) ? '/index.html' : url.pathname))
+      const path = resolve(
+        root,
+        '.' + (['/', '/copy', '/stocks'].includes(url.pathname) ? '/index.html' : url.pathname),
+      )
       check(
         path.startsWith(root + sep) && existsSync(path) && statSync(path).isFile(),
         'Asset not found',

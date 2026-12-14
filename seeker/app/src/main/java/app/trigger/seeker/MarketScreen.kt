@@ -38,7 +38,7 @@ import kotlin.math.abs
 @Composable
 fun MarketScreen(model: TriggerModel, room: Room) {
     val market = room.market
-    val isCached = room.stale || model.failure != null
+    val isCached = !model.fresh
     val haptic = LocalHapticFeedback.current
     var focus by remember(market.symbol, model.range) { mutableStateOf<Int?>(null) }
     val historical = focus?.let { room.chart.getOrNull(it) }
@@ -61,8 +61,10 @@ fun MarketScreen(model: TriggerModel, room: Room) {
                     Spacer(Modifier.width(6.dp))
                     Glyph(IconArt.Down, 17.dp, Muted)
                 }
-                SmallAction("Trade", IconArt.Trade) { model.open(Page.Trade(null)) }
+                if (isCached) SmallAction("Refresh", IconArt.Refresh) { model.refresh() }
+                else SmallAction("Trade", IconArt.Trade) { model.open(Page.Trade(null)) }
             }
+            if (market.tokenized) Label("${market.category} · Tokenized reference")
             Gap(3.dp)
             BasicText(
                 text = money(price), modifier = Modifier.fillMaxWidth().height(64.dp),
@@ -92,7 +94,7 @@ fun MarketScreen(model: TriggerModel, room: Room) {
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Box(Modifier.size(5.dp).background(PaperWhite, CircleShape))
-                        Label(timeLabel(room.updated, "HH:mm:ss"))
+                        Label(timeLabel(market.updated, "HH:mm:ss"))
                     }
                 }
             }
@@ -109,13 +111,22 @@ fun MarketScreen(model: TriggerModel, room: Room) {
             }
             Gap(10.dp)
             if (isCached) {
-                Body("Last quote from ${timeLabel(room.updated)}. Live prices are unavailable.")
+                val quoteTime = market.updated.takeIf { it > 0 }?.let { " from ${timeLabel(it)}" }.orEmpty()
+                Body("Cached data$quoteTime. Trading is paused until quotes refresh.")
                 LinkRow("Reconnect", model.failure, IconArt.Refresh) { model.refresh() }
+            }
+            if (market.tokenized) {
+                Body("Charts and paper trades use CoinGecko tokenized prices. Phoenix perpetuals give no ownership of the underlying asset.")
+                Gap(10.dp)
+            }
+            if (!market.liveEnabled) {
+                Body(market.paperOnlyReason, PaperWhite)
+                Gap(10.dp)
             }
             Rule()
             Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                Stat("Volume 24H", compact(market.volume))
-                Stat("Open int.", compact(market.interest))
+                Stat(if (market.tokenized) "Token vol. 24h" else "Volume 24H", compact(market.volume))
+                Stat(if (market.tokenized) "Perp OI" else "Open int.", compact(market.interest))
                 Stat("Funding", if (market.funding != 0.0) signed(market.funding, places = 4) else "N/A",
                     changeColor(market.funding))
             }
@@ -202,6 +213,10 @@ internal fun SetupCard(model: TriggerModel, setup: Setup, opportunity: Opportuni
             Pill(setup.side, color = tint)
         }
         Gap(6.dp)
+        if (opportunity != null && isTokenized(opportunity.symbol)) {
+            Label("${categoryOf(opportunity.symbol)} · Tokenized reference")
+            Gap(4.dp)
+        }
         Text(setup.ta.ifBlank { setup.reason }, fontSize = 13.sp, lineHeight = 18.sp, color = Color(0xFFCECECE))
         Gap(10.dp)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -421,21 +436,51 @@ private fun PriceChart(
 }
 
 @Composable
+internal fun MarketFilters(filter: String, onChange: (String) -> Unit) {
+    val haptic = LocalHapticFeedback.current
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        marketFilters.forEach { category ->
+            val active = category == filter
+            Box(Modifier.clip(CircleShape).background(if (active) PaperWhite else Panel)
+                .clickable(role = Role.Tab) {
+                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                    onChange(category)
+                }.semantics { selected = active }
+                .heightIn(min = 40.dp).padding(horizontal = 10.dp, vertical = 7.dp),
+                contentAlignment = Alignment.Center) {
+                Text(category, color = if (active) CanvasBlack else PaperWhite, fontSize = 13.sp, fontWeight = Strong)
+            }
+        }
+    }
+}
+
+@Composable
 fun MarketsScreen(model: TriggerModel) {
     var search by rememberSaveable { mutableStateOf("") }
-    val filtered = model.markets.filter { it.symbol.contains(search, true) || it.name.contains(search, true) }
+    var filter by rememberSaveable { mutableStateOf("All") }
+    val filtered = model.markets.filter { it.matches(filter, search.trim()) }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = Pad, vertical = 12.dp)) {
         item {
             Fields("Find a market", search, "Symbol or name", { search = it })
-            Spacer(Modifier.height(20.dp))
-            Label("Spot price · 24h change")
+            Spacer(Modifier.height(14.dp))
+            MarketFilters(filter) { filter = it }
+            Spacer(Modifier.height(16.dp))
+            val priceType = when (filter) {
+                "Crypto" -> "Spot price"
+                "All" -> "USD price"
+                else -> "Tokenized reference"
+            }
+            Label("$priceType · 24h change")
         }
         if (filtered.isEmpty()) item {
             if (model.markets.isEmpty()) {
                 Empty("Markets unavailable", "Check your network and try again.", IconArt.Refresh) {
                     Action("Retry") { model.refresh() }
                 }
-            } else Empty("No results", "Try another name or symbol.", IconArt.Market)
+            } else Empty("No results", "Try another category, name or symbol.", IconArt.Market) {
+                Action("Show all markets") { filter = "All"; search = "" }
+            }
         }
         items(filtered, key = { it.symbol }) { market ->
             Row(Modifier.fillMaxWidth().clickable { model.selectMarket(market.symbol) }
@@ -445,11 +490,14 @@ fun MarketsScreen(model: TriggerModel) {
                 Column(Modifier.weight(1f)) {
                     Text(market.symbol, fontWeight = Strong, fontSize = 17.sp)
                     Text(market.name, fontSize = 13.sp, color = Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (filter == "All" && market.tokenized) Label("${market.category} · Ref.")
                 }
                 MiniChart(market.spark, changeColor(market.change))
                 Column(horizontalAlignment = Alignment.End) {
                     Text(money(market.price), fontWeight = Strong)
                     Text(signed(market.change), fontSize = 13.sp, color = changeColor(market.change))
+                    if (market.quoteLifetime(System.currentTimeMillis()) == 0L) Label("Cached")
+                    else if (!market.liveEnabled) Label("Paper only")
                 }
             }
             Rule()

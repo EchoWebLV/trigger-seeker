@@ -1,4 +1,4 @@
-// All inputs are historical CoinGecko samples or the current spot observation.
+// All inputs are historical CoinGecko samples or the current reference price.
 // Use rolling 24-hour volume, never interpret it as the volume in one candle.
 const H = 3600000
 const mean = (xs) => xs.reduce((a, b) => a + b, 0) / xs.length
@@ -11,7 +11,7 @@ const reasons = [
   'Price has to break the previous 24 hourly samples in the trend direction with higher volume. The stop uses 1.2 times the volatility distance.',
   'In a trend, look for a return near the fast EMA and a move back with the trend. The stop uses 0.85 times the volatility distance.',
   'Price has to reach the edge of its 24h range with a stretched RSI and no strong volume surge. The stop uses 1.1 times the volatility distance.',
-  'The fast and slow EMAs, spot direction, volume and RSI must agree. The stop uses one volatility distance.',
+  'The fast and slow EMAs, price direction, volume and RSI must agree. The stop uses one volatility distance.',
 ]
 function evaluate(symbol, history, current, at, phoenix, volume) {
   if (!positive(current) || history.length < 24) return []

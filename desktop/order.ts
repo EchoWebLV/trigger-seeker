@@ -5,6 +5,7 @@ import {
 } from '@solana/kit'
 import type { Preview, Side } from './model'
 import markets from './phoenix-markets.json' with { type: 'json' }
+import referenceMarkets from './rwa-markets.json' with { type: 'json' }
 
 export type Request = {
   riskUsd?: number
@@ -53,7 +54,8 @@ export function checkedOrder(p: Preview, asked: Request, now = Date.now()) {
     p.address === asked.address &&
       p.symbol === asked.symbol &&
       p.side === asked.side &&
-      Object.hasOwn(markets, p.symbol),
+      Object.hasOwn(markets, p.symbol) &&
+      referenceMarkets[p.symbol as keyof typeof referenceMarkets]?.liveEnabled !== false,
   )
   check(p.expires > now && p.expires - now <= 45000)
   const market = markets[p.symbol as keyof typeof markets]

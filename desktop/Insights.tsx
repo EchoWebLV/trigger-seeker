@@ -72,7 +72,7 @@ export function Indicators({ s }: { s: Setup }) {
       </div>
       <small>
         Volume compares the rolling 24h total with the prior day’s hourly readings. Volatility uses the
-        standard deviation of spot prices relative to their mean.
+        standard deviation of reference prices relative to their mean.
       </small>
     </>
   )
@@ -82,8 +82,7 @@ export function Timeline({ history }: { history: Signal[] }) {
     <div className="signalLog">
       <h3>Signal history</h3>
       <small>
-        Original reference levels at first observation. These are spot observations, separate from orders and
-        the hourly replay.
+        Reference prices at first observation. Orders and hourly replay results are tracked separately.
       </small>
       {!history.length && <p>No signals recorded yet.</p>}
       {history.map((s) => (

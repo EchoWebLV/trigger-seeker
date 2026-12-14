@@ -180,7 +180,7 @@ fun WriteScreen(model: TriggerModel) {
             Label("Attach an open position · optional")
             if (positions.any { it.paper }) Source(compact = true)
             positions.forEach { p ->
-                LinkRow("${if (p.paper) "Paper" else "Phoenix"} · ${p.status}",
+                LinkRow("${p.modeName()} · ${p.status}",
                     "${quantity(p.size)} ${p.symbol} at ${money(p.entry)}", if (p.id == linked) IconArt.Check else IconArt.Plus) {
                     linked = if (p.id == linked) null else p.id
                 }
@@ -278,6 +278,7 @@ fun ThreadScreen(model: TriggerModel, setup: Setup? = null, post: Post? = null) 
 @Composable
 private fun ColumnScope.SetupBody(model: TriggerModel, setup: Setup) {
     val watching = setup.discussion.id in model.room?.watching.orEmpty()
+    val priceType = quoteName(model.symbol)
     val unavailable = setup.status == UNAVAILABLE_SIGNAL
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(13.dp)) {
         SetupBadge(setup)
@@ -292,7 +293,7 @@ private fun ColumnScope.SetupBody(model: TriggerModel, setup: Setup) {
         Gap(12.dp)
     }
     if (setup.ta.isNotBlank()) {
-        Label("CoinGecko · 1h")
+        Label("CoinGecko · $priceType · 1h")
         Gap(5.dp)
         Body(setup.ta, PaperWhite)
         Gap(8.dp)
@@ -305,7 +306,7 @@ private fun ColumnScope.SetupBody(model: TriggerModel, setup: Setup) {
     Gap(18.dp)
     Label(when {
         unavailable -> "Selected entry / USD"
-        setup.triggered -> "Spot entry estimate / USD"
+        setup.triggered -> "$priceType entry estimate / USD"
         else -> "Trigger level / USD"
     })
     Heading(exactUsd(setup.entry), 34)
@@ -314,7 +315,10 @@ private fun ColumnScope.SetupBody(model: TriggerModel, setup: Setup) {
     Gap(8.dp)
     PairRow("Take profit · TP", exactUsd(setup.target), Up)
     PairRow("Stop loss · SL", exactUsd(setup.stop), Down)
-    model.room?.market?.let { PairRow("Spot", money(it.price)) }
+    model.room?.market?.let {
+        PairRow(priceType, money(it.price))
+        if (!it.liveEnabled) Body(it.paperOnlyReason)
+    }
     Source(compact = true)
     Gap(8.dp)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {

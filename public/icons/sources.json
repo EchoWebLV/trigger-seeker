@@ -118,5 +118,137 @@
     "file": "ORCA.png",
     "source": "https://coin-images.coingecko.com/coins/images/17547/large/Orca_Logo.png?1696517083",
     "sha256": "a4dbdcd2d7e017115c278df959f41d6b16975397a156893862c753d6c8922726"
+  },
+  "NVDA": {
+    "id": "nvidia",
+    "file": "NVDA.png",
+    "source": "https://coin-images.coingecko.com/coins/images/102173743/large/nvidia-tokenized-bStocks-nvdab.png?1781196662",
+    "sha256": "b00cd2e85b6c0e993cdb18d43d9512fe365d5df6058d541616df2b11205cecba"
+  },
+  "TSLA": {
+    "id": "tesla",
+    "file": "TSLA.png",
+    "source": "https://coin-images.coingecko.com/coins/images/55638/large/Ticker_TSLA__Company_Name_Tesla_Inc.__size_200x200_2x.png?1746863299",
+    "sha256": "4929a115269a900817a888b2516830be5cebde284e4aace4c9f626540c941f9a"
+  },
+  "AAPL": {
+    "id": "apple",
+    "file": "AAPL.png",
+    "source": "https://coin-images.coingecko.com/coins/images/55586/large/Ticker_AAPL__Company_Name_Apple_Inc.__size_200x200_2x.png?1746807196",
+    "sha256": "4f907cdb0237de7d732a7efadec3bbcddb4e8158fc51089566d3acc91236af12"
+  },
+  "MSFT": {
+    "id": "microsoft",
+    "file": "MSFT.png",
+    "source": "https://coin-images.coingecko.com/coins/images/55630/large/Ticker_MSFT__Company_Name_Microsoft_Inc.__size_200x200_2x.png?1746862508",
+    "sha256": "a88c367b160d5f2f3270ad3d7faf94a9e22ba65c62fb7a9a87a9e4fbfaf7dcba"
+  },
+  "AMZN": {
+    "id": "amazon",
+    "file": "AMZN.png",
+    "source": "https://coin-images.coingecko.com/coins/images/55590/large/Ticker_AMZN__Company_Name_Amazon.com_Inc.__size_200x200_2x.png?1746809003",
+    "sha256": "30075f8126d7af77bed7a46da4b36466cc2ad7ab020dfadad789eb5c4b3f226e"
+  },
+  "GOOGL": {
+    "id": "alphabet-class-a",
+    "file": "GOOGL.png",
+    "source": "https://coin-images.coingecko.com/coins/images/102174363/large/googlb-bstocks.png?1783451303",
+    "sha256": "0ee4fd15ee20fc63b7f7fb3a130791d025e5c8600a2866194ea414186342b171"
+  },
+  "META": {
+    "id": "meta-platforms",
+    "file": "META.png",
+    "source": "https://coin-images.coingecko.com/coins/images/55628/large/Ticker_META__Company_Name_Meta_Platforms_Inc.__size_200x200_2x.png?1746862467",
+    "sha256": "15c920aba0d9102c8252487d91a054493118cd4f15bd1d35287525f2d252f598"
+  },
+  "AMD": {
+    "id": "amd",
+    "file": "AMD.png",
+    "source": "https://coin-images.coingecko.com/coins/images/69642/large/Ticker_AMDx__Company_Name_AMD__size_200x200.png?1759233775",
+    "sha256": "dfc6ca3c012ad8422d0c8e82bef7274e011ba32f7950c87805912d077229627e"
+  },
+  "MSTR": {
+    "id": "microstrategy",
+    "file": "MSTR.png",
+    "source": "https://coin-images.coingecko.com/coins/images/55631/large/Ticker_MSTR__Company_Name_MicroStrategy__size_200x200_2x.png?1746862528",
+    "sha256": "ad934e6bfbda3b0069cf223d3ad5704144d42fdf7623c8185a55d33de06f3a19"
+  },
+  "INTC": {
+    "id": "intel",
+    "file": "INTC.png",
+    "source": "https://coin-images.coingecko.com/coins/images/102176876/large/intcb.png?1788940550",
+    "sha256": "14d9b0a3c30a0334a5809dbd68a5c44083c79cc16136b75645a3c289ef740338"
+  },
+  "COIN": {
+    "id": "coinbase",
+    "file": "COIN.png",
+    "source": "https://coin-images.coingecko.com/coins/images/102174362/large/coinb-bstocks.png?1783450762",
+    "sha256": "5f51212f506fd69a6beaab888a1e1e70360d22555a01af0169f906a920a317b0"
+  },
+  "TSM": {
+    "id": "taiwan-semiconductor-manufacturing",
+    "file": "TSM.png",
+    "source": "https://coin-images.coingecko.com/coins/images/68598/large/tsmon_160x160.png?1756129915",
+    "sha256": "866675bf44a971614f590adc9ccc40182e44c31585e4428b3278e4caab9a38d4"
+  },
+  "AVGO": {
+    "id": "broadcom",
+    "file": "AVGO.png",
+    "source": "https://coin-images.coingecko.com/coins/images/102174587/large/avgob-bstocks.png?1784149630",
+    "sha256": "da57616bea7ce697b3dcd7e2020ef34d0eef465654e16169372942974775aecc"
+  },
+  "HOOD": {
+    "id": "robinhood-markets",
+    "file": "HOOD.png",
+    "source": "https://coin-images.coingecko.com/coins/images/55613/large/Ticker_HOOD__Company_Name_Robinhood__size_200x200_2x.png?1746858880",
+    "sha256": "471b36db0268a9b8307bf45490c09de9f2a4322db2991064e11470e0eb0d33b1"
+  },
+  "PLTR": {
+    "id": "palantir-technologies",
+    "file": "PLTR.png",
+    "source": "https://coin-images.coingecko.com/coins/images/68594/large/pltron_160x160.png?1756129883",
+    "sha256": "5c29e53e64c70c16a60951b3f3b8bd6ae85a1f17e7d4a957d62e9a36d89f1dc4"
+  },
+  "NFLX": {
+    "id": "netflix",
+    "file": "NFLX.png",
+    "source": "https://coin-images.coingecko.com/coins/images/55632/large/Ticker_NFLX__Company_Name_Netflix_Inc.__size_200x200_2x.png?1746862692",
+    "sha256": "304a266e214a630f0e665e30b2f2a829a8b4d7c01e30dff54e92399e17cf943c"
+  },
+  "SPY": {
+    "id": "spdr-s-p-500-etf-trust",
+    "file": "SPY.png",
+    "source": "https://coin-images.coingecko.com/coins/images/66695/large/Ticker_SPX__Company_Name_SP500__size_200x200_2x.png?1750266819",
+    "sha256": "d5bca79705dec73590721543a95984d138dedfe4107614c51b4870c3674f1cca"
+  },
+  "QQQ": {
+    "id": "invesco-qqq-etf",
+    "file": "QQQ.png",
+    "source": "https://coin-images.coingecko.com/coins/images/66696/large/QQQx.png?1750266952",
+    "sha256": "ab0f777f374b886928d55ea9713938a055e12bb0a1e5115ea345868a803325c7"
+  },
+  "TLT": {
+    "id": "ishares-20-year-treasury-bond-etf",
+    "file": "TLT.png",
+    "source": "https://coin-images.coingecko.com/coins/images/68647/large/tlton_160x160.png?1756156198",
+    "sha256": "29e9bef04ae86bc8dc7ec530798f218a583eeb6c5de535471888dce339d6f1cd"
+  },
+  "SOXL": {
+    "id": "direxion-daily-semi-bull-3x-etf",
+    "file": "SOXL.png",
+    "source": "https://coin-images.coingecko.com/coins/images/102174369/large/soxlb-bstocks.png?1783453750",
+    "sha256": "58145e88c6fb3feade2523155913d44a0b2bc07ba6e9dc5494e228e659e5e658"
+  },
+  "GOLD": {
+    "id": "gold",
+    "file": "GOLD.png",
+    "source": "https://coin-images.coingecko.com/coins/images/10481/large/logo.png?1774627372",
+    "sha256": "97589822037ef0687f42cf967da99ceecc2c53e0b67422c8927bbf00c1a0e932"
+  },
+  "SILVER": {
+    "id": "silver",
+    "file": "SILVER.png",
+    "source": "https://coin-images.coingecko.com/coins/images/29789/large/kag-currency-ticker.png?1696528719",
+    "sha256": "413fcfa3803bfd2fbc7f1016c98a2dd9cca5b7489f9216fb655468d606473b39"
   }
 }

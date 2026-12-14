@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto'
+import assets from '../desktop/rwa-markets.json' with { type: 'json' }
+import { freshQuote } from './freshness.js'
 import { check, id, validSymbol } from './social.js'
 
 const hour = 3600000,
@@ -41,7 +43,8 @@ function movement(percent) {
 }
 
 // A published thesis is separate. Only describe conditions observable by the time of entry.
-export function marketContext(opened, samples, market) {
+export function marketContext(opened, samples, market, symbol = market?.symbol) {
+  const reference = assets[symbol] ? 'the tokenized price' : 'spot'
   if (opened > 0) {
     const history = samples.filter(([t]) => t <= opened).slice(-25)
     const last = history.at(-1)
@@ -62,7 +65,9 @@ export function marketContext(opened, samples, market) {
       const ratio =
         volumes.length === 24 && positive(last[2]) ? last[2] / (volumes.reduce((a, b) => a + b) / 24) : null
       return (
-        'Before entry, spot was ' +
+        'Before entry, ' +
+        reference +
+        ' was ' +
         movement(100 * (last[1] / prices[0] - 1)) +
         ' over 24h' +
         (range ? ', ' + range.trim() : '') +
@@ -72,7 +77,7 @@ export function marketContext(opened, samples, market) {
     }
   }
   return Number.isFinite(market?.change)
-    ? 'Last 24h: spot is ' + movement(market.change) + '. Entry-time context unavailable.'
+    ? 'Last 24h: ' + reference + ' is ' + movement(market.change) + '. Entry-time context unavailable.'
     : 'Market context unavailable.'
 }
 
@@ -241,10 +246,7 @@ export function copyService(store, feed, sources) {
       feed.list().catch(() => null),
       feed.series(symbol, 30).catch(() => null),
     ])
-    const market =
-      prices &&
-      !prices.stale &&
-      prices.markets.find((m) => m.symbol === symbol && Date.now() - m.updated < 360000)
+    const market = prices && !prices.stale && prices.markets.find((m) => m.symbol === symbol && freshQuote(m))
     if (!data.unavailable.includes('Phoenix')) includeShared(symbol, market)
     const watched = new Set(
       store.all('SELECT key FROM copy_watch WHERE uid=?', viewer?.id || '').map((x) => x.key),
@@ -274,7 +276,7 @@ export function copyService(store, feed, sources) {
         opened,
         observed,
         change: row.changeLabel,
-        context: marketContext(src.opened, history?.data || [], market),
+        context: marketContext(src.opened, history?.data || [], market, symbol),
         following,
         ...attribution(src),
       })
@@ -354,11 +356,7 @@ export function copyService(store, feed, sources) {
     requireSource(updated && updated.version === copyId && Math.abs(Date.now() - updated.observed) < 45000)
     current(symbol, copyId)
     const market = quote?.markets.find((m) => m.symbol === symbol)
-    check(
-      !quote?.stale && positive(market?.price) && Date.now() - market.updated < 360000,
-      'Fresh spot data unavailable.',
-      503,
-    )
+    check(!quote?.stale && freshQuote(market), 'Fresh reference price unavailable.', 503)
     return { src: JSON.parse(updated.raw), market, id: copyId, verifiedAt: Date.now() }
   }
   function watch(user, { symbol, copyId, enable }) {

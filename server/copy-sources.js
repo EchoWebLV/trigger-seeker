@@ -2,6 +2,7 @@ import bs58 from 'bs58'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { symbols } from './markets.js'
 import { program, rpcUrl } from './phoenix.js'
+import assets from '../desktop/rwa-markets.json' with { type: 'json' }
 import markets from '../desktop/phoenix-markets.json' with { type: 'json' }
 
 const phoenix = 'https://perp-api.phoenix.trade/v1/'
@@ -24,13 +25,23 @@ function fresh(timestamp, now) {
   )
 }
 
+// The exact HIP-3 instrument is required. In particular, an index is
+// not interchangeable with an ETF that tracks it.
+function hyperCoin(symbol) {
+  const coin = assets[symbol] ? assets[symbol].hyper : symbol
+  requireValid(coin)
+  return coin
+}
+
 // There is no position ID or opening timestamp in a clearinghouse snapshot.
 // A wallet can close and reopen in the same direction between observations.
 function hyperPosition(state, wallet, symbol, now) {
   requireValid(fresh(state?.time, now) && Array.isArray(state.assetPositions))
   const rows = state.assetPositions.map((x) => x?.position)
   requireValid(rows.every((p) => typeof p?.coin === 'string' && p.coin.length))
-  const matches = rows.filter((p) => p.coin === symbol)
+  const coin = hyperCoin(symbol)
+  if (assets[symbol]) requireValid(rows.every((p) => p.coin.startsWith('xyz:')))
+  const matches = rows.filter((p) => p.coin === coin)
   if (!matches.length) return null
   requireValid(matches.length === 1)
   const p = matches[0]
@@ -156,10 +167,12 @@ export function createCopySources(feed, { request = fetch, now = Date.now } = {}
   }
   const px = (path, signal, review = false) => json('px', phoenix + path, null, signal, review)
   async function hyper(wallet, symbol, signal, previous) {
+    const coin = hyperCoin(symbol)
+    const dex = coin.includes(':') ? { dex: coin.split(':')[0] } : {}
     const state = await json(
       'hl',
       hyperliquid,
-      { type: 'clearinghouseState', user: wallet },
+      { type: 'clearinghouseState', user: wallet, ...dex },
       signal,
       !!previous,
     )
@@ -239,12 +252,13 @@ export function createCopySources(feed, { request = fetch, now = Date.now } = {}
   }
 
   async function hyperWallets(symbol, signal) {
-    const fills = await json('hl', hyperliquid, { type: 'recentTrades', coin: symbol }, signal)
+    const coin = hyperCoin(symbol)
+    const fills = await json('hl', hyperliquid, { type: 'recentTrades', coin }, signal)
     requireValid(Array.isArray(fills))
     const volume = new Map()
     for (const f of fills) {
       const usd = decimal(f?.sz) * decimal(f?.px)
-      if (f?.coin !== symbol || !positive(usd) || !Array.isArray(f.users)) continue
+      if (f?.coin !== coin || !positive(usd) || !Array.isArray(f.users)) continue
       for (const wallet of f.users.filter(evm).map((s) => s.toLowerCase()))
         volume.set(wallet, (volume.get(wallet) || 0) + usd)
     }

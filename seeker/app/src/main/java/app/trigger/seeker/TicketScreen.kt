@@ -33,6 +33,9 @@ fun TradeScreen(model: TriggerModel, setup: Setup?, source: CopySource? = null) 
     val host = LocalActivity.current as ComponentActivity
     val quote = model.room?.market
     val symbol = model.symbol
+    val tokenized = isTokenized(symbol)
+    val priceType = quoteName(symbol)
+    val canUsePhoenix = quote?.liveEnabled == true && quote.symbol == symbol && model.fresh
     var venue by remember { mutableStateOf("Paper") }
     val paper = venue == "Paper"
     var side by remember { mutableStateOf(source?.side ?: setup?.side ?: "Long") }
@@ -82,8 +85,22 @@ fun TradeScreen(model: TriggerModel, setup: Setup?, source: CopySource? = null) 
             amount = ""
             side = source?.side ?: setup?.side ?: "Long"
             review = null
-            venue = if (setup != null) "Phoenix" else "Paper"
+            venue = if (setup != null && canUsePhoenix) "Phoenix" else "Paper"
             model.newOrder()
+        }
+        return
+    }
+    // A session can close while the user is editing or reviewing a live order.
+    // Discard the live preview and require a deliberate return to paper mode.
+    if (!paper && !canUsePhoenix) {
+        LaunchedEffect(Unit) { live = null }
+        ScrollPage {
+            val reason = if (quote != null && !quote.liveEnabled) quote.paperOnlyReason
+                else "Refresh the market and review a new quote."
+            Empty("Live orders paused", reason, IconArt.Clock) {
+                Action("Return to paper", Modifier.fillMaxWidth(), enabled = !model.busy) { venue = "Paper" }
+                LinkRow("Refresh market", art = IconArt.Refresh) { model.refresh() }
+            }
         }
         return
     }
@@ -97,15 +114,26 @@ fun TradeScreen(model: TriggerModel, setup: Setup?, source: CopySource? = null) 
         return
     }
     ScrollPage {
-        Choices(listOf("Paper", "Phoenix"), venue, Modifier.fillMaxWidth()) {
-            if (!model.busy) venue = it
+        if (canUsePhoenix) {
+            Choices(listOf("Paper", "Phoenix"), venue, Modifier.fillMaxWidth()) {
+                if (!model.busy) venue = it
+            }
+            Gap(15.dp)
+        } else if (quote != null && !quote.liveEnabled) {
+            Label("Paper only")
+            Body(quote.paperOnlyReason, PaperWhite)
+            Gap(15.dp)
         }
-        Gap(15.dp)
         Label(if (paper) "Simulation · public" else "Solana mainnet · real funds")
         Gap(4.dp)
+        if (tokenized) {
+            Body(if (paper) "This simulation uses a CoinGecko tokenized reference price. You receive no ownership of the underlying asset."
+                else "This order trades a Phoenix perpetual. Its price can differ from the tokenized chart. You receive no ownership of the underlying asset.")
+            Gap(10.dp)
+        }
         if (source != null) {
             CopySummary(source, quote)
-            Body(if (paper) "One public simulation at the latest spot price. Close it manually. No funds move."
+            Body(if (paper) "One public simulation at the latest ${priceType.lowercase()} price. Close it manually. No funds move."
                 else "One Phoenix order. Set your own limit and exits. Changes by the source trader never adjust your order.")
             if (!paper) {
                 Gap(12.dp)
@@ -140,7 +168,7 @@ fun TradeScreen(model: TriggerModel, setup: Setup?, source: CopySource? = null) 
                 Pill(side, color = direction(side))
             }
             if (!paper) PairRow("Phoenix mark", quote?.mark?.takeIf { it > 0 }?.let(::indicativeUsd) ?: "Unavailable")
-            PairRow(if (paper) "Spot entry estimate" else "Passive limit",
+            PairRow(if (paper) "$priceType entry estimate" else "Passive limit",
                 if (missingEntry) "Unavailable" else indicativeUsd(requireNotNull(entry)))
             val chart = levels ?: setup.let {
                 Levels(if (paper) it.entry else it.limit, it.stop, it.target).takeIf { values -> values.valid(side) }
@@ -152,7 +180,8 @@ fun TradeScreen(model: TriggerModel, setup: Setup?, source: CopySource? = null) 
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("${model.range} spot · Drag TP or SL", Modifier.weight(1f), color = Muted, fontSize = 13.sp)
+                Text("${model.range} ${if (tokenized) "reference" else "spot"} · Drag TP or SL",
+                    Modifier.weight(1f), color = Muted, fontSize = 13.sp)
                 TextButton(enabled = !model.busy, onClick = {
                     target = priceInput(setup.target)
                     stop = priceInput(setup.stop)
@@ -178,7 +207,7 @@ fun TradeScreen(model: TriggerModel, setup: Setup?, source: CopySource? = null) 
             if (setup == null && source == null) {
                 Choices(listOf("Long", "Short"), side, Modifier.fillMaxWidth()) { if (!model.busy) side = it }
                 Gap(12.dp)
-                PairRow("Spot", quote?.price?.let(::indicativeUsd) ?: "Unavailable")
+                PairRow(priceType, quote?.price?.let(::indicativeUsd) ?: "Unavailable")
             }
             Fields(if (byRisk) "Risk at stop · USD" else "Order size · USD", amount, "0.00", {
                 val input = it.replace(',', '.')
@@ -211,7 +240,7 @@ fun TradeScreen(model: TriggerModel, setup: Setup?, source: CopySource? = null) 
             }
             if (setup != null) {
                 Gap(6.dp)
-                Body(if (paper) "Public simulation. A sampled spot crossing closes the trade. Gaps can increase loss."
+                Body(if (paper) "Public simulation. A sampled ${priceType.lowercase()} crossing closes the trade. Gaps can increase loss."
                     else "Cross margin with conditional exits. Your wallet must approve. Fills can differ or fail.")
                 Body("Estimates exclude fees and slippage.")
             }
@@ -247,12 +276,14 @@ fun TradeScreen(model: TriggerModel, setup: Setup?, source: CopySource? = null) 
                 LinkRow(s.name, "${s.side} · ${money(s.entry)}") { model.open(Page.Strategy(s)) }
             }
         }
-        Gap(20.dp)
-        Rule()
-        LinkRow("Open Phoenix", "Registration, margin, live orders and cancellations.", IconArt.UpRight) {
-            context.browse(phoenixUrl(symbol))
+        if (canUsePhoenix) {
+            Gap(20.dp)
+            Rule()
+            LinkRow("Open Phoenix", "Registration, margin, live orders and cancellations.", IconArt.UpRight) {
+                context.browse(phoenixUrl(symbol))
+            }
+            if (!paper && wallet) SyncAction(model, symbol)
         }
-        if (!paper && wallet) SyncAction(model, symbol)
     }
     review?.let { confirmation ->
         val ticket = confirmation.ticket
@@ -283,7 +314,7 @@ fun TradeScreen(model: TriggerModel, setup: Setup?, source: CopySource? = null) 
                     PairRow("Your order", money(ticket.usd))
                     Gap(8.dp)
                     Body(if (changed || !model.fresh) COPY_CHANGED
-                        else "Public simulation at the latest spot price. You must close it yourself. Following a trader never changes your order.")
+                        else "Public simulation at the latest ${priceType.lowercase()} price. You must close it yourself. Following a trader never changes your order.")
                 }
             },
             confirmButton = { TextButton(onClick = submit, enabled = model.fresh && !changed && !model.busy) {
@@ -292,7 +323,7 @@ fun TradeScreen(model: TriggerModel, setup: Setup?, source: CopySource? = null) 
             dismissButton = { TextButton(onClick = cancel) { Text("Cancel", color = Muted) } },
         )
         else if (plan == null && quote != null) Confirm("Open paper ${ticket.side.lowercase()}?",
-            "${money(ticket.usd)} of $symbol at the latest spot quote. Estimated ${quantity(ticket.usd / quote.price)} $symbol at ${money(quote.price)}. No automatic exits. This simulation will be public.",
+            "${money(ticket.usd)} of $symbol at the latest ${priceType.lowercase()} quote. Estimated ${quantity(ticket.usd / quote.price)} $symbol at ${money(quote.price)}. No automatic exits. This simulation will be public.",
             "Open paper trade", cancel, submit)
         else if (plan != null) AlertDialog(
             onDismissRequest = cancel,
@@ -308,7 +339,7 @@ fun TradeScreen(model: TriggerModel, setup: Setup?, source: CopySource? = null) 
                     ExposureRows(plan.estimate(ticket.usd))
                     Gap(8.dp)
                     Body(if (changed || !model.fresh) "Setup changed. Return to the market for fresh levels."
-                        else "Public simulation at CoinGecko spot. Sampled exits may differ. Estimates exclude fees and slippage. No funds move.")
+                        else "Public simulation at the CoinGecko ${priceType.lowercase()} price. Sampled exits may differ. Estimates exclude fees and slippage. No funds move.")
                 }
             },
             confirmButton = { TextButton(onClick = submit, enabled = model.fresh && !changed && !model.busy) {

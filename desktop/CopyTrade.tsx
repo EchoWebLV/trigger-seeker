@@ -21,6 +21,7 @@ import {
   type Session,
 } from './model'
 import { tone } from './Art'
+import { categoryOf, liveRestriction, ownershipLabel, referenceAsset } from './markets'
 import { currentSource, currentSpot, type CopyFeed, type CopyItem } from './copy'
 
 function elapsed(when: number) {
@@ -41,7 +42,11 @@ type Props = {
 
 export function CopyTrade({ market, session, stale, paused, send, notify, review, profile }: Props) {
   const { symbol } = market
-  const [venue, filter] = useState<'All' | CopyItem['venue']>('All')
+  const tokenized = categoryOf(market) !== 'Crypto'
+  const phoenixOnly = referenceAsset(symbol)?.hyper === null
+  const venues: ('All' | CopyItem['venue'])[] = phoenixOnly ? ['Phoenix'] : ['All', 'Phoenix', 'Hyperliquid']
+  const restriction = liveRestriction(market)
+  const [venue, filter] = useState<'All' | CopyItem['venue']>(phoenixOnly ? 'Phoenix' : 'All')
   const [result, replace] = useState<CopyFeed>()
   const [version, reload] = useState(0)
   const [loading, pending] = useState(true)
@@ -129,6 +134,7 @@ export function CopyTrade({ market, session, stale, paused, send, notify, review
     result?.items.filter((x) => x.symbol === symbol && (venue === 'All' || venue === x.venue)) ?? []
   const offline = !navigator.onLine || !!error
   const spotReady = !stale && currentSpot(market)
+  const unavailable = result?.unavailable.filter((v) => !(phoenixOnly && v === 'Hyperliquid')) ?? []
   return (
     <section className="copyFeed" aria-label="Copy trade positions">
       <h2>Copy a {symbol} trade</h2>
@@ -136,11 +142,23 @@ export function CopyTrade({ market, session, stale, paused, send, notify, review
         <b className="side Long">Long</b> expects a rise. <b className="side Short">Short</b> expects a fall.
         Try a one-time simulation without funds. Choose your own amount and close it in Positions.
       </p>
+      {tokenized && (
+        <p className="copyGuide">
+          Public positions are perpetual contracts. Paper copies use CoinGecko’s tokenized reference price,
+          which may differ from the contract price. {ownershipLabel(market)}.
+        </p>
+      )}
+      {restriction && (
+        <small className="liveNotice">
+          <strong>Paper only</strong> · {restriction}
+        </small>
+      )}
       <div className="copyControls">
         <div className="pills" role="group" aria-label="Position source">
-          {(['All', 'Phoenix', 'Hyperliquid'] as const).map((v) => (
-            <button key={v} aria-pressed={venue === v} onClick={() => filter(v)}>
+          {venues.map((v) => (
+            <button key={v} aria-label={v} aria-pressed={venue === v} onClick={() => filter(v)}>
               {v}
+              {phoenixOnly && ' only'}
             </button>
           ))}
         </div>
@@ -164,9 +182,9 @@ export function CopyTrade({ market, session, stale, paused, send, notify, review
           </button>
         </div>
       )}
-      {!!result?.unavailable.length && (
+      {!!unavailable.length && (
         <div className="note" role="status">
-          {result.unavailable.join(' and ')} data temporarily unavailable.
+          {unavailable.join(' and ')} data temporarily unavailable.
         </div>
       )}
       {!result && !error && (
@@ -177,7 +195,7 @@ export function CopyTrade({ market, session, stale, paused, send, notify, review
       {result && !rows.length && !error && (
         <div className="empty">
           No tracked {symbol} positions to show{venue !== 'All' ? ' on ' + venue : ''}.
-          {venue !== 'All' && (
+          {!phoenixOnly && venue !== 'All' && (
             <button className="secondary" onClick={() => filter('All')}>
               Show both venues
             </button>
@@ -222,11 +240,17 @@ export function CopyTrade({ market, session, stale, paused, send, notify, review
                   {levelPrice(item.entry)}
                 </span>
                 <span>
-                  <small>Spot now</small>
+                  <small>{tokenized ? 'Reference' : 'Spot now'}</small>
                   {spotReady ? levelPrice(market.price) : 'Unavailable'}
                 </span>
-                <span title="The price gap compares spot with the trader’s average entry.">
-                  <small>Spot vs. entry</small>
+                <span
+                  title={
+                    tokenized
+                      ? 'Tokenized reference compared with the trader’s average contract entry.'
+                      : 'The price gap compares spot with the trader’s average entry.'
+                  }
+                >
+                  <small>{tokenized ? 'Ref. vs. entry' : 'Spot vs. entry'}</small>
                   <b data-tone={spotReady ? tone(gap) : undefined}>{spotReady ? percent(gap) : 'N/A'}</b>
                 </span>
               </div>

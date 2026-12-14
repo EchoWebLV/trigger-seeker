@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { symbols } from '../server/markets.js'
-const origin = 'http://127.0.0.1:8787'
+const origin = process.env.QA_URL || 'http://127.0.0.1:8787'
 const get = async (path) => {
   const response = await fetch(origin + '/api/' + path)
   assert.equal(response.status, 200, path)

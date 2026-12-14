@@ -129,7 +129,7 @@ class TicketTest {
             // The refreshed suggestion remains passive even when our reviewed order would cross.
             val updated = setup.copy(limit = if (long) 99.7 else 100.3)
             fun next(mark: Double) = Room(
-                Market("SOL", "Solana", 100.0, 0.0, 0.0, mark, 0.0, 0.0, emptyList(), markTime = 150),
+                Market("SOL", "Solana", 100.0, 0.0, 0.0, mark, 0.0, 0.0, emptyList(), markTime = 150, updated = 150),
                 emptyList(), listOf(updated), emptyList(), emptyList(), emptyList(), 150, false, emptySet(), emptySet(),
             )
             ticket.requireWalletHandoff(next(if (long) 99.95 else 100.05), 150)
@@ -151,7 +151,7 @@ class TicketTest {
         val ticket = Ticket("SOL", "Long", 100.0, false, setup, Levels(99.9, 99.0, 101.0), null)
         fun next(markTime: Long?): Room {
             val data = objectOf("symbol" to "SOL", "name" to "Solana", "price" to 100.0, "change" to 0.0,
-                "volume" to 0.0, "mark" to 100.0, "markTime" to markTime)
+                "volume" to 0.0, "mark" to 100.0, "markTime" to markTime, "updated" to now)
             val market = objectOf("markets" to JSONArray().put(data)).markets().single()
             return Room(market, emptyList(), listOf(setup), emptyList(), emptyList(), emptyList(),
                 now, false, emptySet(), emptySet())

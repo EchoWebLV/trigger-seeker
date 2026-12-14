@@ -43,7 +43,7 @@ test('the Seeker page only embeds a bundled video and links to the MP4 in source
   assert.equal(redirect.status, 302)
   assert.equal(
     redirect.headers.Location,
-    'https://github.com/EchoWebLV/trigger-seeker/releases/download/v1.2.0/Trigger-Demo.mp4',
+    'https://github.com/EchoWebLV/trigger-seeker/releases/download/v1.3.0/Trigger-Demo.mp4',
   )
   writeFileSync(join(dir, 'Trigger-Demo.mp4'), 'example')
   const page = await get('/seeker')

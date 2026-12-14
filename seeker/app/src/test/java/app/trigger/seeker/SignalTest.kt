@@ -13,7 +13,7 @@ class SignalTest {
         "indicators":{"rsi":58.4,"ema9":98.5,"ema21":97.8,"support":95.8,"resistance":101.9,
            "volumeRatio":null,"volatility":0.67},"conviction":{"phoenix":1,"paper":1}}"""
     private val room = JSONObject("""{
-        "market":{"symbol":"SOL","name":"Solana","price":100,"change":1,"volume":100000},
+        "market":{"symbol":"SOL","name":"Solana","price":100,"change":1,"volume":100000,"updated":4000000},
         "chart":[[3800000,98],[4000000,100]],"updated":4000000,"stale":false,"strategies":[$setupJson],
         "history":[{"id":"old","setupId":"SOL-momentum","symbol":"SOL","name":"Momentum","side":"Long",
             "entry":99,"target":101,"stop":98,"started":1000,"expires":8800000,"ended":3000000,

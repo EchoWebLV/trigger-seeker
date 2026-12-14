@@ -98,5 +98,115 @@
     "baseLotsDecimals": 2,
     "tickSize": 10,
     "marketPubkey": "CwaHtR69D287PLnoX8zzzk1zqwNQKVJiJQTNs6JrVyna"
+  },
+  "NVDA": {
+    "baseLotsDecimals": 3,
+    "tickSize": 10,
+    "marketPubkey": "AzySnZQCNjkQMtm5ZDd2FjKYTjBoNb5Bv5Dsm3WyRkbj"
+  },
+  "TSLA": {
+    "baseLotsDecimals": 3,
+    "tickSize": 10,
+    "marketPubkey": "9ZKCwuQDRYkxoMhwk8aiKfYmUYfymdtnYhprf995JmD2"
+  },
+  "AAPL": {
+    "baseLotsDecimals": 3,
+    "tickSize": 10,
+    "marketPubkey": "5pheia5Tou27SJnJjQdrRUMpbWmXF5jU7cXMLBt8upzz"
+  },
+  "MSFT": {
+    "baseLotsDecimals": 3,
+    "tickSize": 10,
+    "marketPubkey": "7tZA5NniJBMKay13po6udExeLSFkFLnuXT6fXcunGaT8"
+  },
+  "AMZN": {
+    "baseLotsDecimals": 3,
+    "tickSize": 10,
+    "marketPubkey": "6YMH94edtLcktxTosAxsgjPc8ZgrKnG6x6ozRHAykhRs"
+  },
+  "GOOGL": {
+    "baseLotsDecimals": 3,
+    "tickSize": 10,
+    "marketPubkey": "BssatSRXDNf5J7465caVwLj9tj3tUnCWuBKMUbY2xsxC"
+  },
+  "META": {
+    "baseLotsDecimals": 3,
+    "tickSize": 10,
+    "marketPubkey": "8pnw1s5jjAyUsJ99hxvHRhb8djoE42ftJ2H1dwAYwRfA"
+  },
+  "AMD": {
+    "baseLotsDecimals": 3,
+    "tickSize": 10,
+    "marketPubkey": "ABBz13DENxvLRLh6pjHxNsxBPNNbEnfiMPPXrx8sK7qN"
+  },
+  "MSTR": {
+    "baseLotsDecimals": 2,
+    "tickSize": 10,
+    "marketPubkey": "G86UMmDMW8aAEr6Twi2V2WzVRYQmd6DZBvSeSywnhVDJ"
+  },
+  "INTC": {
+    "baseLotsDecimals": 3,
+    "tickSize": 10,
+    "marketPubkey": "B9upYgp7z7dFxLFMVxxLiCbp2gujrZGCvpCKdAc4xT3Q"
+  },
+  "COIN": {
+    "baseLotsDecimals": 3,
+    "tickSize": 10,
+    "marketPubkey": "5FCgNAooQZtw5So8UtYqjfC75MeA8Dnpn56iUz61W3xN"
+  },
+  "TSM": {
+    "baseLotsDecimals": 3,
+    "tickSize": 10,
+    "marketPubkey": "D4pD7YcXo1Nd6DkAYiDQ6Sky9j6S1yJQJ2exd7R9imXZ"
+  },
+  "AVGO": {
+    "baseLotsDecimals": 3,
+    "tickSize": 10,
+    "marketPubkey": "2YrxmiNkyd7ikCorvw2acVyQqRocX9yrvwveX4hxCQZ5"
+  },
+  "HOOD": {
+    "baseLotsDecimals": 3,
+    "tickSize": 10,
+    "marketPubkey": "9qQELE9sXDhyVHSzgJfgXHbWfMF77AMgZoAYTxgZZkTr"
+  },
+  "PLTR": {
+    "baseLotsDecimals": 3,
+    "tickSize": 10,
+    "marketPubkey": "DqX6VGx2mo7EZsbEhgFeoXNJBReyJphA9QMj8pN9sh55"
+  },
+  "NFLX": {
+    "baseLotsDecimals": 2,
+    "tickSize": 10,
+    "marketPubkey": "HFjXg3xNthvP2fTfMXefCu8KMbckKyWmB1PAPwdjU391"
+  },
+  "SPY": {
+    "baseLotsDecimals": 3,
+    "tickSize": 10,
+    "marketPubkey": "FbkK74mnwf51gyccTJxDLWQNw9yN3Ff8jsUXUCEw4LPZ"
+  },
+  "QQQ": {
+    "baseLotsDecimals": 3,
+    "tickSize": 10,
+    "marketPubkey": "95i7EhCz9oW816FkDYjqoFwE1zbZqXuXPqzfWAESAzSm"
+  },
+  "TLT": {
+    "baseLotsDecimals": 2,
+    "tickSize": 100,
+    "marketPubkey": "CB4rQEPWJ4dYyAc8qWMS9qWGiuUJuZ6trfyHyicP73Ru"
+  },
+  "SOXL": {
+    "baseLotsDecimals": 2,
+    "tickSize": 10,
+    "marketPubkey": "FXAkLHM6Ucot1DTVouUTbmRXvmsd1oEYx67CPrYKctcd"
+  },
+  "GOLD": {
+    "baseLotsDecimals": 3,
+    "tickSize": 100,
+    "marketPubkey": "7B7hDscDNBGFpNGypFygoiANCpdM3JR2PY3JbvPvQtmk"
+  },
+  "SILVER": {
+    "baseLotsDecimals": 2,
+    "tickSize": 10,
+    "marketPubkey": "GD4XZsTfAbjromE1zac61AUAhyfXhwFa8soBmUo59WqB"
   }
 }

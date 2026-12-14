@@ -11,6 +11,10 @@ import kotlin.math.abs
 const val LOCAL = "http://127.0.0.1:8787"
 val reactions = listOf("🔥", "🐂", "🐻", "👀", "❤️", "🤝")
 val ranges = listOf("1D", "1W", "1M")
+internal val marketFilters = listOf("All", "Crypto", "Stocks", "ETFs", "Commodities")
+internal fun categoryOf(symbol: String) = phoenixMarkets[symbol]?.category ?: "Crypto"
+internal fun isTokenized(symbol: String) = categoryOf(symbol) != "Crypto"
+internal fun quoteName(symbol: String) = if (isTokenized(symbol)) "Tokenized reference" else "Spot"
 
 internal data class ChartRange(val displayed: String, val requested: String = displayed) {
     fun completed(interval: String, success: Boolean) = when {
@@ -27,7 +31,33 @@ data class Market(
     val symbol: String, val name: String, val price: Double, val change: Double,
     val volume: Double, val mark: Double, val funding: Double, val interest: Double, val spark: List<Double>,
     val markTime: Long = 0,
-)
+    val category: String = categoryOf(symbol),
+    val liveEnabled: Boolean = category == "Crypto" && phoenixMarkets[symbol]?.liveEnabled == true,
+    val liveReason: String = "",
+    val stale: Boolean = false,
+    val updated: Long = 0,
+    val fetchedAt: Long? = null,
+) {
+    val tokenized get() = category != "Crypto"
+    val paperOnlyReason get() = liveReason.ifBlank {
+        if (phoenixMarkets[symbol]?.liveEnabled == false) "Phoenix requires isolated margin for $symbol."
+        else "Live orders are unavailable for $symbol."
+    }
+
+    fun matches(filter: String, search: String) = (filter == "All" || category == filter) &&
+        (symbol.contains(search, ignoreCase = true) || name.contains(search, ignoreCase = true))
+
+    // The source observation and the server's family cache have independent deadlines.
+    // A cached result returned over a new connection never resets either clock.
+    internal fun quoteLifetime(now: Long, fallbackFetchedAt: Long? = null): Long {
+        if (stale || !price.isFinite() || price <= 0 || updated <= 0 || updated > now + 5_000L) return 0
+        val sourceRemaining = updated + 360_000L - now
+        val cached = fetchedAt ?: fallbackFetchedAt ?: return sourceRemaining.coerceAtLeast(0)
+        if (cached <= 0 || cached > now + 5_000L) return 0
+        // A cache age of exactly 150 seconds is allowed, a quote age of 360 seconds is not.
+        return minOf(sourceRemaining, cached + 150_001L - now).coerceAtLeast(0)
+    }
+}
 data class Point(val time: Long, val value: Double)
 
 internal fun chartChange(range: String, dailyChange: Double, chart: List<Point>, focus: Point? = null): Double {
@@ -81,13 +111,17 @@ data class Position(
 ) {
     val paper get() = mode == "paper"
     val open get() = closed == 0L && status == "Open"
+    val priced get() = mark.isFinite() && mark > 0
 }
 data class Room(
     val market: Market, val chart: List<Point>, val strategies: List<Setup>, val posts: List<Post>,
     val positions: List<Position>, val people: List<User>, val updated: Long, val stale: Boolean,
     val following: Set<String>, val watching: Set<String>,
     val history: List<Signal> = emptyList(),
-)
+) {
+    internal fun quoteLifetime(now: Long) = if (stale) 0L else market.quoteLifetime(now, updated)
+    internal fun hasFreshQuote(now: Long) = quoteLifetime(now) > 0
+}
 data class RecordStats(val closed: Int, val wins: Int, val winRate: Double?, val netPnl: Double?, val open: Int)
 data class Reputation(
     val phoenix: RecordStats, val paper: RecordStats, val completedTheses: Int, val openTheses: Int?,
@@ -188,16 +222,32 @@ fun JSONObject.opportunities() = Opportunities(
         Opportunity(it.getString("symbol"), it.getDouble("price"), it.getInt("rank"), it.getJSONObject("setup").setup())
     }, getLong("updated"), getInt("scanned"), getInt("total"),
 )
-private fun JSONObject.market(): Market {
+// Reject missing, fractional and string timestamps. Only a genuinely omitted
+// fetchedAt may fall back to the room snapshot on older servers.
+private fun JSONObject.timestamp(key: String): Long {
+    val value = opt(key) as? Number ?: return 0
+    return value.toLong().takeIf { it in 1..9_007_199_254_740_991L && value.toDouble() == it.toDouble() } ?: 0
+}
+
+private fun JSONObject.market(staleList: Boolean = false): Market {
+    val symbol = getString("symbol")
+    val pinned = phoenixMarkets[symbol]
+    val category = pinned?.category ?: optString("category").takeIf { it in marketFilters.drop(1) } ?: "Crypto"
+    // Older servers omitted these fields for crypto. Reference markets require
+    // explicit approval from both the app registry and the current quote.
+    val live = pinned?.liveEnabled == true && (!has("category") || opt("category") == category) &&
+        (opt("liveEnabled") == true || (!has("liveEnabled") && category == "Crypto"))
     val series = optJSONArray("spark") ?: JSONArray()
     return Market(
-        getString("symbol"), getString("name"), getDouble("price"), getDouble("change"),
-        getDouble("volume"), optDouble("mark", 0.0), optDouble("funding", 0.0),
-        optDouble("openInterest", 0.0), List(series.length()) { series.getDouble(it) },
-        optLong("markTime"),
+        symbol, getString("name"), getDouble("price").also { require(it.isFinite() && it > 0) },
+        finite("change") ?: Double.NaN, finite("volume") ?: Double.NaN,
+        finite("mark") ?: 0.0, finite("funding") ?: 0.0, finite("openInterest") ?: 0.0,
+        (0 until series.length()).mapNotNull { i -> series.optDouble(i).takeIf { it.isFinite() && it > 0 } },
+        optLong("markTime"), category, live, (opt("liveReason") as? String).orEmpty().trim(),
+        staleList || optBoolean("stale"), timestamp("updated"), if (has("fetchedAt")) timestamp("fetchedAt") else null,
     )
 }
-fun JSONObject.markets() = getJSONArray("markets").list { it.market() }
+fun JSONObject.markets() = getJSONArray("markets").list { it.market(optBoolean("stale")) }
 private fun JSONObject.posts() = optJSONArray("posts").list {
     Post(it.discussion(), it.author(), it.getString("symbol"), it.getString("text"),
         it.getLong("created"), it.getString("side"), it.optString("positionId"))
@@ -205,7 +255,8 @@ private fun JSONObject.posts() = optJSONArray("posts").list {
 private fun JSONObject.positions() = optJSONArray("positions").list { p ->
     with(p) {
         Position(getString("id"), author(), getString("symbol"), getString("side"), getDouble("entry"),
-            getDouble("size"), getDouble("mark"), getDouble("pnl"), getLong("opened"), getLong("closed"),
+            getDouble("size"), if (optBoolean("unpriced")) 0.0 else finite("mark") ?: 0.0,
+            getDouble("pnl"), getLong("opened"), getLong("closed"),
             getString("mode"), getString("status"), optString("signature"),
             optJSONArray("events").list { Event(it.getLong("time"), it.getString("text")) },
             optionalId("setupId"), finite("stop")?.takeIf { it > 0 }, finite("target")?.takeIf { it > 0 },
@@ -214,12 +265,13 @@ private fun JSONObject.positions() = optJSONArray("positions").list { p ->
 }
 fun JSONObject.room(): Room {
     val series = getJSONArray("chart")
+    val market = getJSONObject("market").market()
     return Room(
-        getJSONObject("market").market(),
+        market,
         List(series.length()) { series.getJSONArray(it).let { pair -> Point(pair.getLong(0), pair.getDouble(1)) } },
         getJSONArray("strategies").list { it.setup() },
         posts(), positions(), optJSONArray("people").list { it.user() },
-        getLong("updated"), optBoolean("stale"), optJSONArray("following").ids(), optJSONArray("watching").ids(),
+        timestamp("updated"), market.stale || optBoolean("stale"), optJSONArray("following").ids(), optJSONArray("watching").ids(),
         optJSONArray("history").list {
             Signal(it.getString("id"), it.getString("setupId"), it.getString("symbol"), it.getString("name"),
                 it.getString("side"), it.getDouble("entry"), it.getDouble("target"), it.getDouble("stop"),
@@ -254,7 +306,7 @@ fun signed(value: Double, percent: Boolean = true, places: Int = 2): String {
     return sign + if (percent) decimal(abs(value), places) + "%" else money(abs(value))
 }
 fun compact(value: Double): String = when {
-    value <= 0 -> "N/A"
+    !value.isFinite() || value <= 0 -> "N/A"
     value >= 1e9 -> money(value / 1e9) + "B"
     value >= 1e6 -> money(value / 1e6) + "M"
     value >= 1e3 -> money(value / 1e3) + "K"

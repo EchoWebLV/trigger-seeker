@@ -32,7 +32,8 @@ import { Chart, Intro, Logo, Mini, Pattern, Token, Returns, tone } from './Art'
 import { Discovery } from './Discovery'
 import { Trade } from './Trade'
 import { CopyTrade } from './CopyTrade'
-import type { CopyItem } from './copy'
+import { currentSpot, type CopyItem } from './copy'
+import { categories, categoryOf, matches, referenceAsset, type MarketFilter } from './markets'
 import { Scorecard, Participation, Indicators, Timeline, RecordSummary, Opportunities } from './Insights'
 import {
   activeSession,
@@ -150,12 +151,30 @@ function Direction({ side }: { side: string }) {
 function Empty({ children }: { children: ReactNode }) {
   return <div className="empty">{children}</div>
 }
-const copyLanding = window.location.pathname === '/copy'
+function MarketFilters({ value, change }: { value: MarketFilter; change: (next: MarketFilter) => void }) {
+  return (
+    <div className="marketFilters" role="group" aria-label="Market category">
+      {categories.map((name) => (
+        <button key={name} aria-pressed={value === name} onClick={() => change(name)}>
+          {name}
+        </button>
+      ))}
+    </div>
+  )
+}
+const path = window.location.pathname.replace(/\/$/, '')
+const copyLanding = path === '/copy'
+const stocksLanding = path === '/stocks'
 function App() {
-  const [symbol, choose] = useState(copyLanding ? 'SOL' : storage('symbol', 'SOL'))
+  const [symbol, choose] = useState(() =>
+    stocksLanding ? 'NVDA' : copyLanding ? 'SOL' : storage<string>('symbol', 'SOL'),
+  )
+  const [category, setCategory] = useState<MarketFilter>(stocksLanding ? 'Stocks' : 'All')
+  const [searchCategory, setSearchCategory] = useState<MarketFilter>('All')
   const [range, period] = useState('1D')
   const [displayedRange, displayRange] = useState('1D')
   const [markets, setMarkets] = useState<Market[]>([])
+  const [listUnavailable, setListUnavailable] = useState(false)
   const [room, setRoom] = useState<Room>()
   const [tape, setTape] = useState<Fill[]>([])
   const [session, setSession] = useState<Session | null>(activeSession)
@@ -166,8 +185,22 @@ function App() {
   const [tab, setTab] = useState(copyLanding ? 'Copy Trade' : 'Strategies')
   const [saved, setSaved] = useState<string[]>(storage('saved', []))
   const [favOnly, favs] = useState(false)
+  const availableMarkets = markets.filter((m) => !favOnly || saved.includes(m.symbol))
+  const visibleMarkets = availableMarkets.filter((m) => matches(m, category))
+  const marketList = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const list = marketList.current
+    if (!list) return
+    const selected = list.querySelector('.selected')
+    if (selected) selected.scrollIntoView({ block: 'nearest' })
+    else list.scrollTop = 0
+  }, [symbol, category, favOnly, visibleMarkets.length])
   const [expanded, enlarge] = useState(false)
   const [filter, search] = useState('')
+  const results = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    results.current?.scrollTo({ top: 0 })
+  }, [searchCategory, filter])
   const [version, redraw] = useState(0)
   const [alerts, inbox] = useState<Alert[]>([])
   const [readAt, read] = useState(() => storage('read:' + session?.user.id, 0))
@@ -254,12 +287,16 @@ function App() {
     pick('')
     reply('')
     search('')
+    setSearchCategory('All')
     setReplay(undefined)
     setProfile(undefined)
     rename(user?.name || '')
   }
-  function select(s: string, nextTab = 'Strategies') {
+  function select(s: string, nextTab = 'Strategies', filter = category) {
     show(null)
+    const target = categoryOf(markets.find((market) => market.symbol === s) ?? { symbol: s })
+    setCategory(filter === 'All' ? 'All' : target)
+    if (!saved.includes(s)) favs(false)
     setTab(nextTab)
     enlarge(false)
     if (s !== symbol) {
@@ -272,6 +309,19 @@ function App() {
     }
     if (s === symbol && nextTab === 'Copy Trade') lower.current?.scrollIntoView({ block: 'start' })
     else col.current?.scrollTo({ top: 0 })
+  }
+  const marketTab = tab === 'Copy Trade' ? tab : 'Strategies'
+  function switchCategory(next: MarketFilter) {
+    // The compact layout uses the search sheet in place of the sidebar list.
+    if (window.matchMedia('(max-width: 870px)').matches) {
+      show({ type: 'search' })
+      setSearchCategory(next)
+      return
+    }
+    const candidates = availableMarkets.filter((market) => matches(market, next))
+    if (candidates.length && !candidates.some((market) => market.symbol === symbol))
+      select(candidates[0].symbol, marketTab, next)
+    else setCategory(next)
   }
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -317,9 +367,13 @@ function App() {
     function load() {
       api<{ markets: Market[] }>('markets', session)
         .then((a) => {
-          if (live) setMarkets(a.markets)
+          if (!live) return
+          setMarkets(a.markets)
+          setListUnavailable(!a.markets.length)
         })
-        .catch(() => {})
+        .catch(() => {
+          if (live) setListUnavailable(true)
+        })
       api<Room>('room/' + symbol + '?range=' + range, session)
         .then((a) => {
           if (live) {
@@ -409,7 +463,7 @@ function App() {
       select(asset)
       setRoom(next)
       displayRange(nextRange)
-      if (!next.stale && plan) openTrade(plan)
+      if (!next.stale && currentSpot(next.market) && plan) openTrade(plan)
       else notify('That signal ended or is stale. Review the current setups.')
     })
   }
@@ -559,7 +613,7 @@ function App() {
       </div>
     )
   }
-  const fresh = !!room && !room.stale && !offline
+  const fresh = !!room && !room.stale && currentSpot(room.market) && !offline
   const activePlans = room?.strategies.filter((s) => s.status === 'Triggered') ?? []
   const waitingPlans = room?.strategies.filter((s) => s.status !== 'Triggered') ?? []
   function levels(s: Setup) {
@@ -645,7 +699,7 @@ function App() {
           </p>
           <small>
             Calculated from CoinGecko hourly prices. A hypothetical plan with a 2 to 1 reward-to-risk ratio at
-            the reference entry. Levels can change with spot.
+            the reference entry. Levels can change with the reference price.
           </small>
           <Indicators s={s} />
           <h3>30d hypothetical replay</h3>
@@ -725,24 +779,46 @@ function App() {
       <LoaderCircle className="spinning" /> Loading
     </div>
   )
-  function list(items: Market[]) {
+  const listStatus = listUnavailable ? (
+    <Empty>
+      Market list unavailable.{' '}
+      <button className="link" onClick={refresh}>
+        Retry
+      </button>
+    </Empty>
+  ) : (
+    spinner
+  )
+  function list(items: Market[], inSearch = false) {
     return items.map((m) => (
       <button
         key={m.symbol}
-        onClick={() => select(m.symbol, tab === 'Copy Trade' ? tab : 'Strategies')}
+        onClick={() => select(m.symbol, marketTab, inSearch ? searchCategory : category)}
         className={'coinRow ' + (m.symbol === symbol ? 'selected' : '')}
+        aria-current={m.symbol === symbol ? 'true' : undefined}
+        title={m.name + ' · ' + categoryOf(m)}
       >
         <Token symbol={m.symbol} />
-        <b className={m.symbol.length > 6 ? 'longSymbol' : ''}>{m.symbol}</b>
-        <Mini data={[...m.spark.slice(-24), m.price]} change={m.change} />
+        <span className="marketName">
+          <b className={m.symbol.length > 6 ? 'longSymbol' : ''}>{m.symbol}</b>
+          {inSearch && <small>{m.name}</small>}
+        </span>
+        <Mini data={m.spark?.length ? [...m.spark.slice(-24), m.price] : []} change={m.change ?? undefined} />
         <span className="right">
           {price(m.price)}
-          <small data-tone={tone(m.change)}>{percent(m.change)}</small>
+          {listUnavailable || !currentSpot(m) ? (
+            <small>Cached</small>
+          ) : m.change == null ? (
+            <small>N/A</small>
+          ) : (
+            <small data-tone={tone(m.change)}>{percent(m.change)}</small>
+          )}
         </span>
       </button>
     ))
   }
   const m = room?.market
+  const tokenized = !!m && categoryOf(m) !== 'Crypto'
   const mine = room?.positions.filter((p) => p.author.id === user?.id) || []
   const share = (
     <button className="secondary wide" onClick={() => show({ type: user?.address ? 'sync' : 'wallet' })}>
@@ -813,14 +889,19 @@ function App() {
           <>
             <input
               autoFocus
+              aria-label="Search name or symbol"
               placeholder="Search name or symbol"
               value={filter}
               onChange={(e) => search(e.target.value)}
             />
-            <div className="results">
-              {list(
-                markets.filter((i) => (i.name + ' ' + i.symbol).toLowerCase().includes(filter.toLowerCase())),
-              )}
+            <MarketFilters value={searchCategory} change={setSearchCategory} />
+            <div className="results" ref={results}>
+              {markets.length
+                ? list(
+                    markets.filter((i) => matches(i, searchCategory, filter)),
+                    true,
+                  )
+                : listStatus}
             </div>
           </>,
         )
@@ -845,20 +926,22 @@ function App() {
             </p>
             <b>How trade ideas appear</b>
             <p>
-              Trigger computes setups from CoinGecko spot and rolling 24h volume. It checks the 9 and 21
+              Trigger computes setups from CoinGecko prices and rolling 24h volume. It checks the 9 and 21
               period EMAs, 14 period RSI, recent range and volatility. Breakouts need a volume increase,
               pullbacks need a bounce, and a reversal requires a stretched RSI without a competing signal.
               Some hours have no active setup.
             </p>
             <p>
-              TP means take profit. SL means stop loss. Base risk is one standard deviation of spot, limited
+              TP means take profit. SL means stop loss. Base risk is one standard deviation of price, limited
               to 0.4% to 8%. Each setup adjusts that distance and targets twice the modeled risk. This is
               hypothetical technical analysis.
             </p>
             <b>Two trade modes</b>
             <p>
-              Paper trades use CoinGecko spot prices without fees or funding. Phoenix orders use perpetuals on
-              Solana with real risk of liquidation. Always review wallet details before signing.
+              Charts and paper trades use CoinGecko spot prices for crypto and tokenized reference prices for
+              stocks, ETFs and commodities. Paper trades exclude fees and funding. Live Phoenix orders trade
+              perpetual contracts on Solana with liquidation risk. Neither mode gives you ownership of the
+              underlying asset. Always review wallet details before signing.
             </p>
             <Credit />
           </div>,
@@ -1284,8 +1367,10 @@ function App() {
             {author(p.author)}
             <p>
               {p.mode === 'paper'
-                ? 'Paper trade · Simulated spot PnL, no costs'
-                : 'Phoenix · Last synced ' + stamp(p.verifiedAt || 0)}
+                ? referenceAsset(p.symbol)
+                  ? 'Paper trade · Simulated PnL at tokenized reference prices, no costs'
+                  : 'Paper trade · Simulated spot PnL, no costs'
+                : 'Phoenix perpetual · Last synced ' + stamp(p.verifiedAt || 0)}
             </p>
             <div className="levels">
               <div>
@@ -1331,6 +1416,7 @@ function App() {
             {p.mode === 'paper' && !p.closed && p.author.id === user?.id && (
               <button
                 className="primary wide"
+                disabled={p.unpriced || (p.symbol === symbol && !fresh)}
                 onClick={() =>
                   perform(async () => {
                     await send('close', { id: p.id })
@@ -1339,7 +1425,9 @@ function App() {
                   })
                 }
               >
-                Close paper position
+                {p.unpriced || (p.symbol === symbol && !fresh)
+                  ? 'Waiting for fresh prices'
+                  : 'Close paper position'}
               </button>
             )}
             {p.mode === 'phoenix' && (
@@ -1360,8 +1448,8 @@ function App() {
           modal.item.name + ' · 30d replay',
           <>
             <p>
-              CoinGecko hourly spot samples. Enter on a trigger, exit on the first sampled stop, target or 12
-              hours. One position at a time.
+              CoinGecko hourly {tokenized ? 'tokenized reference' : 'spot'} samples. Enter on a trigger, exit
+              on the first sampled stop, target or 12 hours. One position at a time.
             </p>
             <small>
               Hypothetical returns include 0.055% per side for assumed fees and slippage. No leverage, funding
@@ -1411,7 +1499,7 @@ function App() {
               }
               market={room.market}
               series={room.chart}
-              stale={room.stale || !!offline}
+              stale={!fresh}
               copy={modal.copy}
               strategy={modal.strategy}
               latest={room.strategies.find((s) => s.id === modal.strategy?.id)}
@@ -1502,30 +1590,47 @@ function App() {
           <span className="sub">{age(m.updated)}</span>
         </div>
         <p>
-          {m.symbol} is{' '}
-          <span data-tone={tone(m.change)}>
-            {m.change > 0 ? 'up' : m.change < 0 ? 'down' : 'flat'} {number(Math.abs(m.change))}%
-          </span>{' '}
-          in 24 hours on {compact(m.volume)} in spot volume.
+          {m.symbol}
+          {tokenized && ' tokenized reference'}{' '}
+          {m.change == null ? (
+            'is at ' + price(m.price)
+          ) : (
+            <>
+              is{' '}
+              <span data-tone={tone(m.change)}>
+                {m.change > 0 ? 'up' : m.change < 0 ? 'down' : 'flat'} {number(Math.abs(m.change))}%
+              </span>{' '}
+              in 24 hours
+            </>
+          )}
+          {m.change != null &&
+            m.volume != null &&
+            m.volume > 0 &&
+            ' on ' + compact(m.volume) + (tokenized ? ' in token volume' : ' in spot volume')}
+          .
           {m.mark > 0
-            ? ' Phoenix perps are trading ' +
+            ? ' The Phoenix perpetual mark is ' +
               number(Math.abs(m.mark / m.price - 1) * 100, 2) +
               '% ' +
               (m.mark >= m.price ? 'above' : 'below') +
-              ' spot.'
+              (tokenized ? ' the reference.' : ' spot.')
             : ''}
         </p>
-        <div className="range">
-          <i
-            data-tone={tone(m.change)}
-            style={{
-              left: Math.max(0, Math.min(100, ((m.price - m.low) / (m.high - m.low || 1)) * 100)) + '%',
-            }}
-          />
-        </div>
-        <div className="flex rangeLabel">
-          <span>{price(m.low)}</span>24H RANGE<span>{price(m.high)}</span>
-        </div>
+        {m.low != null && m.high != null && m.high >= m.low && (
+          <>
+            <div className="range">
+              <i
+                data-tone={tone(m.change ?? 0)}
+                style={{
+                  left: Math.max(0, Math.min(100, ((m.price - m.low) / (m.high - m.low || 1)) * 100)) + '%',
+                }}
+              />
+            </div>
+            <div className="flex rangeLabel">
+              <span>{price(m.low)}</span>24H RANGE<span>{price(m.high)}</span>
+            </div>
+          </>
+        )}
       </div>
       <div className="tape">
         <div className="sectionTitle">
@@ -1584,7 +1689,7 @@ function App() {
     <>
       {intro && <Intro />}
       <header>
-        <button onClick={() => select('SOL')} aria-label="Trigger home">
+        <button onClick={() => select('SOL', 'Strategies', 'All')} aria-label="Trigger home">
           <Logo word />
         </button>
         <nav>
@@ -1659,19 +1764,29 @@ function App() {
               <Star fill={favOnly ? 'white' : 'none'} />
             </button>
           </div>
+          <MarketFilters value={category} change={switchCategory} />
           <div className="columnNames">
             <span>Asset</span>
             <span>Price / 24h</span>
           </div>
-          <div className="scroll marketList">
-            {list(markets.filter((i) => !favOnly || saved.includes(i.symbol)))}
-            {favOnly && !saved.length && <Empty>Star a market to save it here.</Empty>}
+          <div className="scroll marketList" ref={marketList}>
+            {list(visibleMarkets)}
+            {!visibleMarkets.length &&
+              (favOnly ? (
+                <Empty>
+                  {saved.length ? 'No saved markets in this category.' : 'Star a market to save it here.'}
+                </Empty>
+              ) : markets.length ? (
+                <Empty>No quotes available in this category.</Empty>
+              ) : (
+                listStatus
+              ))}
           </div>
         </aside>
         <div className="center scroll" ref={col}>
           {room && m ? (
             <div key={symbol} className="enter">
-              {(offline || room.stale) && (
+              {!fresh && (
                 <div className="note">
                   Showing cached market data. Trading is paused. <button onClick={refresh}>Retry</button>
                 </div>
@@ -1691,6 +1806,7 @@ function App() {
                 <Chart
                   series={room.chart}
                   market={m}
+                  stale={!fresh}
                   range={displayedRange}
                   setRange={period}
                   expand={expanded}
@@ -1743,7 +1859,7 @@ function App() {
                       {waitingPlans.map((s) => strategy(s))}
                     </div>
                   ) : (
-                    <Empty>Waiting for more spot history.</Empty>
+                    <Empty>Waiting for more price history.</Empty>
                   ))}
                 {tab === 'Positions' && (
                   <>
@@ -1806,7 +1922,7 @@ function App() {
       <footer>
         <span className="live">
           <i />
-          {offline || room?.stale ? 'Cached' : m?.mark ? 'Phoenix connected' : 'Connecting to Phoenix'}
+          {offline || (room && !fresh) ? 'Cached' : m?.mark ? 'Phoenix connected' : 'Connecting to Phoenix'}
         </span>
         <span className="footerText">Solana mainnet</span>
         <a className="link" href="/demo" target="_blank" rel="noreferrer">
