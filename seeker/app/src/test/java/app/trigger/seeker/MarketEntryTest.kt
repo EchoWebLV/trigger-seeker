@@ -1,5 +1,8 @@
 package app.trigger.seeker
 
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
@@ -58,6 +61,120 @@ class MarketEntryTest {
         assertEquals(order.sizing, choice?.sizing)
         draft.amount = "4"
         assertNull(draft.guideChoice(current, monitor.limits, plan.entry, funded, address, now))
+    }
+
+    @Test fun addUsesASeparateSmallMarketDraftAndRejectsOppositeMissingOrResizedHoldings() {
+        for (lots in listOf(250L, -250L)) {
+            val position = WalletPosition("SOL", lots, 2.50, 53.0, entryUsd = 50.0)
+            val snapshot = PhoenixAccount(address, now, true, 0.0, .1, 200.0, 100.0,
+                100.0, 0.0, listOf(position), 0)
+            val route = Page.Trade(null)
+            val draft = TicketDraft(route, "SOL", quote, addingTo = position.identity)
+            draft.chooseVenue("Paper", quote)
+            draft.chooseExecution("Limit")
+            draft.chooseMode("Dollar risk")
+            draft.chooseSide(if (lots > 0) "Short" else "Long")
+            assertTrue(draft.isMarket)
+            assertEquals(position.side, draft.side)
+            assertEquals("10", draft.amount)
+            assertEquals("1", draft.leverage)
+            assertFalse(draft.byRisk)
+            assertFalse(draft.additionMatches(null))
+            assertTrue(draft.additionMatches(snapshot))
+            assertFalse(draft.additionMatches(snapshot.copy(positions = emptyList())))
+            fun updated(holding: WalletPosition) = draft.additionMatches(snapshot.copy(positions = listOf(holding)))
+            assertTrue(updated(position.copy(mark = 53.3)))
+            assertFalse(updated(position.copy(entryUsd = 50.1)))
+            assertFalse(updated(position.copy(entryUsd = null)))
+            assertFalse(updated(position.copy(lots = -lots)))
+            assertFalse(updated(position.copy(lots = lots + 1)))
+            assertFalse(updated(position.copy(symbol = "BTC")))
+            draft.seedExits(quote.copy(mark = 100.0), now)
+            assertEquals(if (lots > 0) "104" else "96", draft.target)
+            assertEquals(if (lots > 0) "98" else "102", draft.stop)
+        }
+        rejected { TicketDraft(Page.Trade(setup), "SOL", quote, addingTo = HoldingKey("SOL", 1L, 50.0)) }
+        rejected { TicketDraft(Page.Trade(null), "SOL", quote, addingTo = HoldingKey("SOL", 0L, 50.0)) }
+        rejected { TicketDraft(Page.Trade(null, startPhoenix = false), "SOL", quote, addingTo = HoldingKey("SOL", -1L, 50.0)) }
+    }
+
+    @Test fun regularMarketAndCloseHoldTheDisplayedSignedLotsAndCostBasisThroughAccountRefresh() {
+        val position = WalletPosition("SOL", 43L, .43, 53.0, entryUsd = 51.2)
+        val snapshot = PhoenixAccount(address, now, true, 0.0, .1, 200.0, 100.0,
+            100.0, 0.0, listOf(position), 0)
+        val displayed = ticket.copy(reviewedHolding = position.identity)
+        val close = position.closeRequest()
+        val changedPrice = snapshot.copy(positions = listOf(position.copy(mark = 53.1, unrealizedPnlUsd = .35)))
+        displayed.requireMarketHolding(changedPrice)
+        close.check(changedPrice, address, now)
+        rejected { close.check(snapshot.copy(positions = listOf(position.copy(mark = 53.265))), address, now) }
+        for (replacement in listOf(position.copy(entryUsd = 51.3), position.copy(entryUsd = null),
+            position.copy(lots = -43L), position.copy(lots = 44L), null)) {
+            val after = snapshot.copy(positions = listOfNotNull(replacement))
+            rejected { displayed.requireMarketHolding(after) }
+            rejected { close.check(after, address, now) }
+        }
+        ticket.requireMarketHolding(snapshot.copy(positions = emptyList()))
+        rejected { ticket.requireMarketHolding(snapshot) }
+        assertEquals(ticket.fields().toList(), displayed.fields().toList())
+        assertTrue(close.fields().none { it.first in setOf("reviewed", "entryUsd", "unrealizedPnlUsd") })
+    }
+
+    @Test fun addedSizeStaysPinnedAcrossReceiptCheckAndClearsOnSeparateNewOrder() {
+        val visit = TicketVisit()
+        val route = Page.Trade(null)
+        val previous = Attempt("BTC", "Long", now, market = true)
+        visit.open(route, "SOL", quote, reopening = true, addingTo = HoldingKey("SOL", -25L, 50.0))
+        val initial = requireNotNull(visit.current(route, "SOL"))
+        visit.restart(initial, previous, quote, automatic = true)
+        val addition = requireNotNull(visit.current(route, "SOL"))
+        assertEquals(HoldingKey("SOL", -25L, 50.0), addition.addingTo)
+        assertEquals("Short", addition.side)
+        assertEquals("1", addition.leverage)
+        visit.restart(addition, previous, quote, automatic = false)
+        val next = requireNotNull(visit.current(route, "SOL"))
+        assertNull(next.addingTo)
+        assertEquals("", next.amount)
+    }
+
+    @Test fun protectedSummaryUsesTheSameRoundedExitsAndUnitsAsTheOrder() {
+        val prices = requireNotNull(marketEntry("SOL", "Long", quote.mark))
+        val market = requireNotNull(phoenixMarkets["SOL"])
+        val plan = levels.copy(stop = 51.123456, target = 55.654321)
+        val amount = 25.0
+        val estimate = requireNotNull(prices.estimate("SOL", amount, plan))
+        fun rounded(price: Double) = market.price(market.ticks(price, java.math.RoundingMode.HALF_UP))
+        assertEquals(rounded(plan.stop), estimate.stop)
+        assertEquals(rounded(plan.target), estimate.target)
+        assertEquals(market.units(prices.lots(amount)), estimate.units)
+        assertEquals(estimate.units * prices.reference, estimate.notional)
+        assertEquals(estimate.units * (prices.reference - rounded(plan.stop)), estimate.exposure?.loss)
+        assertNull(prices.estimate("SOL", 0.0, plan))
+    }
+
+    @Test fun pausedOrdersAndClosesCannotReopenTheWalletWhenTheAppResumes() = runBlocking {
+        val owner = object : LifecycleOwner {
+            override val lifecycle = LifecycleRegistry.createUnsafe(this)
+        }
+        val loop = owner.lifecycle
+        loop.currentState = Lifecycle.State.RESUMED
+        var wallets = 0
+        loop.withForegroundApproval("Interrupted") { check ->
+            check()
+            loop.currentState = Lifecycle.State.STARTED
+            loop.currentState = Lifecycle.State.RESUMED
+            rejected { check(); wallets++ }
+        }
+        assertEquals(0, wallets)
+        assertEquals(0, loop.observerCount)
+        loop.withForegroundApproval("Interrupted") { check ->
+            check()
+            wallets++
+            // Foreground loss after the wallet handoff is expected.
+            loop.currentState = Lifecycle.State.STARTED
+        }
+        assertEquals(1, wallets)
+        assertEquals(0, loop.observerCount)
     }
 
     @Test fun marketDraftSeedsEditableExitsOnceAndNeverChangesSizeOnRefreshOrFunding() {

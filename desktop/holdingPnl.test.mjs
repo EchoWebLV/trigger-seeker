@@ -29,7 +29,7 @@ async function viewer(t, positions) {
 }
 
 test('profit shows signed sub-cent dollars, entry and percent of entry value, independent of direction', async (t) => {
-  const { page, button, calls } = await viewer(t, [short, sol])
+  const { page, button, calls, responses } = await viewer(t, [short, sol])
   const list = page.locator('.myPhoenix')
   const rows = list.locator('.myPhoenixRow')
   const long = rows.filter({ hasText: 'SOL' })
@@ -52,6 +52,7 @@ test('profit shows signed sub-cent dollars, entry and percent of entry value, in
   await page.locator('.accountLink').click()
   await page.locator('.holding').first().waitFor()
   assert.match(await page.locator('.fundsPanel').innerText(), /−\$0\.012/)
+  responses['phoenix-intent'] = {} // An invalid review cannot suppress a known P&L.
   await button('Close SOL position').click()
   await button('Review close').waitFor()
   assert.match(await page.locator('.fundsPanel').innerText(), /\+\$0\.0043/)

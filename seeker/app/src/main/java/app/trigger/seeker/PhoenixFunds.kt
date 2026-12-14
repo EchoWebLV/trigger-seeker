@@ -36,6 +36,10 @@ private fun Double.decimal() = BigDecimal.valueOf(this)
 private fun BigDecimal.positiveAmount(rounding: RoundingMode) =
     setScale(6, rounding).takeIf { it.signum() > 0 }?.stripTrailingZeros()?.toPlainString().orEmpty()
 
+// Keep only the reviewed identity in memory. Mark and P&L can move independently,
+// while a different entry can reveal replacement even when lot count is identical.
+internal data class HoldingKey(val symbol: String, val lots: Long, val entryUsd: Double?)
+
 internal data class WalletPosition(
     val symbol: String, val lots: Long, val size: Double, val mark: Double,
     val entryUsd: Double? = null, val unrealizedPnlUsd: Double? = null,
@@ -43,8 +47,10 @@ internal data class WalletPosition(
     val market get() = phoenixMarkets[symbol]?.takeIf { it.liveEnabled }
     val units get() = market?.units(abs(lots))?.stripTrailingZeros()?.toPlainString() ?: priceInput(size)
     val side get() = if (lots > 0) "Long" else "Short"
+    val identity get() = HoldingKey(symbol, lots, entryUsd)
 
-    fun closeRequest() = FundsRequest(FundsAction.Close, position = copy(entryUsd = null, unrealizedPnlUsd = null))
+    fun closeRequest() = FundsRequest(FundsAction.Close, position = copy(entryUsd = null, unrealizedPnlUsd = null),
+        reviewed = identity)
 
     fun entryText() = entryUsd?.let { displayUsd(it.decimal()) } ?: "Unavailable"
     fun valueText() = displayUsd(mark.decimal() * size.decimal())
@@ -70,6 +76,7 @@ internal data class PhoenixAccount(
     val positions: List<WalletPosition>, val openOrders: Long,
 ) {
     fun current(wallet: String, now: Long) = address == wallet && asOf > 0 && now in (asOf - 5_000) until (asOf + 20_000)
+    fun holding(symbol: String) = positions.singleOrNull { it.symbol == symbol }?.identity
     fun shortfall(sizingUsd: Double?) = sizingUsd?.takeIf { validAmount(it, false) }?.let {
         (it.decimal() - availableUsd.decimal()).positiveAmount(RoundingMode.CEILING)
     }.orEmpty()
@@ -139,6 +146,7 @@ internal fun FundsPanel.transfer(action: FundsAction, input: String?, account: P
 internal data class FundsRequest(
     val action: FundsAction, val amount: Double? = null, val position: WalletPosition? = null,
     private val suggestion: SuggestedDeposit? = null,
+    private val reviewed: HoldingKey? = position?.identity,
 ) {
     init {
         require(suggestion == null || action == FundsAction.Deposit)
@@ -172,7 +180,9 @@ internal data class FundsRequest(
             FundsAction.Close -> {
                 val expected = requireNotNull(position)
                 val latest = account.positions.singleOrNull { it.symbol == expected.symbol }
-                require(latest?.lots == expected.lots && abs(latest.mark / expected.mark - 1) <= .01) {
+                // Match server preflight drift. The 1% execution cap is a separate wire limit.
+                require(latest?.lots == expected.lots && latest.identity == reviewed &&
+                    abs(latest.mark / expected.mark - 1) <= .0025) {
                     "Position or mark changed. Review the current position."
                 }
             }

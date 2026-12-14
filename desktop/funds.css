@@ -238,6 +238,47 @@ dialog .sheet:has(.ticketAction) {
   margin-right: 12px;
   gap: 6px;
 }
+.fundsPanel[data-close='true'] .fundHeader {
+  margin-bottom: 10px;
+}
+.fundsPanel[data-close='true'] .fundDetails {
+  margin: 10px 0;
+  padding: 12px 14px;
+  border-radius: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.fundsPanel[data-close='true'] .fundDetails > div + div {
+  margin-top: 5px;
+}
+.fundsPanel .closeQuote > div:first-child {
+  font-size: 15px;
+  color: #eee;
+}
+.closeQuote > .inlinePnl {
+  justify-content: space-between;
+  border-bottom: 1px solid #383838;
+  padding-bottom: 9px;
+  margin-bottom: 9px;
+}
+.closeQuote .pnlLabel {
+  font-size: 13px;
+}
+.fundsPanel .closeTerms {
+  line-height: 1.5;
+}
+.closeTerms strong {
+  color: #eee;
+}
+.fundsPanel[data-close='true'] .accept {
+  margin: 0;
+  padding-block: 8px;
+  min-height: 44px;
+  cursor: pointer;
+}
+.fundsPanel[data-close='true'] .wide {
+  margin-top: 5px;
+  min-height: 44px;
+}
 .settlement h3 {
   margin-bottom: 6px;
 }

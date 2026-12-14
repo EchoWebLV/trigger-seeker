@@ -45,3 +45,14 @@
 .orderPosition .wide {
   margin: 10px 0 6px;
 }
+.receiptActions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr));
+  gap: 8px;
+  margin-top: 12px;
+}
+.receiptActions button {
+  min-height: 42px;
+  font-size: 13px;
+  padding-inline: 8px;
+}

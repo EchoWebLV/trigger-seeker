@@ -69,7 +69,21 @@ internal fun chartChange(range: String, dailyChange: Double, chart: List<Point>,
 data class Comment(val id: String, val author: User, val text: String, val created: Long)
 data class Reaction(val emoji: String, val count: Int, val mine: Boolean)
 data class Discussion(val id: String, val comments: List<Comment>, val reactions: List<Reaction>)
-data class Score(val trades: Int, val winRate: Double?, val mean: Double?, val drawdown: Double?)
+data class Score(
+    val trades: Int, val winRate: Double?, val mean: Double?, val drawdown: Double?, val losses: Int? = null,
+) {
+    val smallSample get() = trades in 1..9
+    val negativeAverage get() = trades > 0 && mean != null && mean < 0
+    val sampleLabel get() = when (trades) {
+        0 -> "No completed trades"
+        1 -> "1 trade"
+        else -> "$trades trades"
+    } + when {
+        trades == 0 || losses == null -> ""
+        losses == 1 -> " · 1 loss"
+        else -> " · $losses losses"
+    }
+}
 data class Indicators(
     val rsi: Double?, val ema9: Double?, val ema21: Double?, val volumeRatio: Double?,
     val volatility: Double?, val support: Double?, val resistance: Double?,
@@ -208,9 +222,16 @@ private fun JSONObject.discussion() = Discussion(
 )
 private fun JSONObject.finite(key: String) = optDouble(key).takeIf { it.isFinite() }
 private fun JSONObject.optionalId(key: String) = if (isNull(key)) "" else optString(key)
-private fun JSONObject.score() = optJSONObject("score")?.let {
-    val count = it.getInt("trades")
-    if (count < 1) Score(0, null, null, null) else Score(count, it.finite("winRate"), it.finite("mean"), it.finite("drawdown"))
+private fun JSONObject.score() = optJSONObject("score")?.run {
+    fun metric(name: String) = (opt(name) as? Number)?.toDouble()?.takeIf { it.isFinite() }
+    fun count(name: String, max: Int) = metric(name)?.let { n ->
+        n.toInt().takeIf { it in 0..max && n == it.toDouble() }
+    }
+    val trades = count("trades", Int.MAX_VALUE) ?: return@run null
+    if (trades == 0) Score(0, null, null, null) else Score(
+        trades, metric("winRate")?.takeIf { it in 0.0..100.0 }, metric("mean"),
+        metric("drawdown")?.takeIf { it in 0.0..100.0 }, count("losses", trades),
+    )
 }
 private fun JSONObject.setup() = Setup(
     discussion(), getString("name"), getString("side"), getDouble("entry"), getDouble("stop"),

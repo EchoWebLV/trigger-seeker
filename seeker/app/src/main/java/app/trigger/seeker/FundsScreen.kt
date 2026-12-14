@@ -220,7 +220,10 @@ internal fun PrivatePositions(model: TriggerModel, featured: String) {
             Gap(10.dp)
             MissingBalance(model, session)
         } else {
-            LivePositionRows(account, featured, !model.busy && !session.pending) { model.reviewClose(session, it) }
+            LivePositionRows(account, featured, !model.busy && !session.pending,
+                add = if (model.canAddPosition) ({ model.addPosition(session, it) }) else null) {
+                model.reviewClose(session, it)
+            }
         }
         LinkRow("Phoenix account", if (session.pending) "Check your pending transaction"
             else "Manage balances and withdrawals", IconArt.Wallet) { model.openFunds() }
@@ -241,11 +244,24 @@ private fun ColumnScope.HoldingPerformance(position: WalletPosition) {
 }
 
 @Composable
-internal fun TicketHolding(account: PhoenixAccount, position: WalletPosition) {
+internal fun TicketHolding(
+    account: PhoenixAccount, position: WalletPosition, active: Boolean, close: () -> Unit,
+) {
     Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(16.dp)).padding(14.dp)) {
-        Label("Private · ${timeLabel(account.asOf, "HH:mm:ss")}")
-        Heading("My ${position.side.lowercase()} · ${position.units} ${position.symbol}", 17)
-        HoldingPerformance(position)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.weight(1f)) {
+                Label("Private · ${timeLabel(account.asOf, "HH:mm:ss")}")
+                Heading("My ${position.side.lowercase()} · ${position.units} ${position.symbol}", 17)
+            }
+            if (position.market != null) key(position.identity) {
+                Action("Close", enabled = active, onClick = close)
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Label("Unrealized P&L")
+            Heading(position.pnlText(), 19, color = position.unrealizedPnlUsd?.let(::changeColor) ?: Muted)
+        }
+        position.pnlPercent()?.let { Label("$it of entry value") }
         Gap(6.dp)
         Body("Entry ${position.entryText()} · Mark ${exactUsd(position.mark)}")
     }
@@ -253,14 +269,15 @@ internal fun TicketHolding(account: PhoenixAccount, position: WalletPosition) {
 
 @Composable
 private fun ColumnScope.LivePositionRows(
-    account: PhoenixAccount, featured: String, active: Boolean, close: (WalletPosition) -> Unit,
+    account: PhoenixAccount, featured: String, active: Boolean, add: ((WalletPosition) -> Unit)? = null,
+    close: (WalletPosition) -> Unit,
 ) {
     val context = LocalContext.current
     if (account.positions.isEmpty()) {
         Gap(12.dp)
         Body("No open cross positions in this snapshot.", PaperWhite)
     }
-    for (position in account.positions.sortedBy { it.symbol != featured }) key(position.symbol, position.lots) {
+    for (position in account.positions.sortedBy { it.symbol != featured }) key(position.identity) {
         Gap()
         Row(verticalAlignment = Alignment.CenterVertically) {
             AssetMark(position.symbol)
@@ -270,13 +287,18 @@ private fun ColumnScope.LivePositionRows(
         }
         HoldingPerformance(position)
         Gap(4.dp)
-        PairRow("Size", "${position.units} ${position.symbol}")
-        PairRow("Entry", position.entryText())
-        PairRow("Mark", exactUsd(position.mark))
-        PairRow("Position value", position.valueText())
+        Body("${position.units} ${position.symbol} · ${position.valueText()} value")
+        Body("Entry ${position.entryText()} · Mark ${exactUsd(position.mark)}")
+        Gap(10.dp)
         if (position.market != null) {
-            Action("Close ${position.symbol} ${position.side.lowercase()}", Modifier.fillMaxWidth(), enabled = active) {
-                close(position)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (add != null) Action("Add", Modifier.background(Line, RoundedCornerShape(28.dp)),
+                    bright = false, enabled = active, icon = IconArt.Plus) {
+                    add(position)
+                }
+                Action("Close ${position.symbol} ${position.side.lowercase()}", Modifier.weight(1f), enabled = active) {
+                    close(position)
+                }
             }
         } else LinkRow("Manage on Phoenix", art = IconArt.UpRight) { context.browse(phoenixUrl(position.symbol)) }
     }
@@ -310,7 +332,9 @@ private fun AccountBody(
             Gap()
             Heading("My live positions", 21)
             Label("Private · ${timeLabel(account.asOf, "HH:mm:ss")}")
-            LivePositionRows(account, model.symbol, active) { preview(it.closeRequest()) }
+            LivePositionRows(account, model.symbol, active,
+                add = if (model.canAddPosition && model.page !is Page.Trade)
+                    ({ model.addPosition(session, it, panel) }) else null) { preview(it.closeRequest()) }
             Gap()
             Rule()
         }
@@ -470,7 +494,7 @@ private fun FundsReview(
             }
             FundsAction.Close -> {
                 val p = requireNotNull(request.position)
-                account?.positions?.singleOrNull { it.symbol == p.symbol && it.lots == p.lots }?.let {
+                account?.positions?.singleOrNull { problem == null && it.symbol == p.symbol && it.lots == p.lots }?.let {
                     HoldingPerformance(it)
                     PairRow("Entry", it.entryText())
                     PairRow("Current mark", exactUsd(it.mark))

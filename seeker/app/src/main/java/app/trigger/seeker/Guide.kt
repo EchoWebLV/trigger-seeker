@@ -89,7 +89,7 @@ internal fun Opportunities.guideFor(item: Opportunity, market: Market?, now: Lon
 // Candidate validation uses the same individual tier check as a typed value.
 internal data class GuideChoice(
     val setup: Setup, val guide: LeverageGuide, val sizing: LeveragedSize, val paper: Boolean,
-    val marketMark: Double? = null,
+    val marketMark: Double? = null, val replay: Score? = setup.score,
 )
 
 internal fun TicketDraft.guideChoice(
@@ -119,7 +119,7 @@ internal fun TicketDraft.guideChoice(
     }
     if (!isMarket) {
         if (sizing.limitIssue(limits.config, limits.account, symbol, side, paper, entry, now) != null) return null
-        return GuideChoice(setup, guide, sizing, paper)
+        return GuideChoice(setup, guide, sizing, paper, replay = latest.score)
     }
     if (Levels(entry, setup.stop, setup.target).marketIssue(symbol, side, quote, now) != null ||
         marketSizingIssue(limits.config, limits.account, symbol, side, base, now) != null ||
@@ -130,7 +130,7 @@ internal fun TicketDraft.guideChoice(
     if (multiple * stopPct > 6.0 + 1e-10 ||
         requireNotNull(limits.config).marketLotIssue(prices, sizing.usd, multiple, side,
             requireNotNull(limits.account).netBaseLots) != null) return null
-    return GuideChoice(setup, guide.copy(stopPct = stopPct), sizing, false, entry)
+    return GuideChoice(setup, guide.copy(stopPct = stopPct), sizing, false, entry, latest.score)
 }
 
 internal fun TicketDraft.useGuide(displayed: GuideChoice, current: GuideChoice?) {

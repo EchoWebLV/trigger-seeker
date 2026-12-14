@@ -49,7 +49,10 @@ internal data class Exposure(val loss: BigDecimal, val gain: BigDecimal) {
 private fun exposure(units: BigDecimal, entry: BigDecimal, stop: BigDecimal, target: BigDecimal) =
     Exposure(units * (entry - stop).abs(), units * (target - entry).abs())
 
-internal data class MarketEstimate(val units: BigDecimal, val notional: BigDecimal, val exposure: Exposure?)
+internal data class MarketEstimate(
+    val units: BigDecimal, val notional: BigDecimal, val exposure: Exposure?,
+    val target: BigDecimal?, val stop: BigDecimal?,
+)
 
 // The sizing amount remains the user's input. Estimates reflect only the whole
 // lots that fit at the reference price and the same tick-rounded exits as the order.
@@ -58,8 +61,10 @@ internal fun MarketEntry.estimate(symbol: String, usd: Double, levels: Levels?):
     val count = lots(usd).takeIf { it > 0 } ?: return null
     val units = market.units(count)
     fun rounded(value: Double) = BigDecimal.valueOf(value).divide(market.tick, 0, RoundingMode.HALF_UP) * market.tick
-    val exits = levels?.let { exposure(units, reference, rounded(it.stop), rounded(it.target)) }
-    return MarketEstimate(units, units * reference, exits)
+    val stop = levels?.let { rounded(it.stop) }
+    val target = levels?.let { rounded(it.target) }
+    val exits = if (stop != null && target != null) exposure(units, reference, stop, target) else null
+    return MarketEstimate(units, units * reference, exits, target, stop)
 }
 
 internal fun Order.exposure() = exposure(
@@ -100,13 +105,14 @@ internal data class Ticket(
     val symbol: String, val side: String, val usd: Double, val paper: Boolean,
     val original: Setup?, val levels: Levels?, val riskUsd: Double?, val source: CopySource? = null,
     val sizing: LeveragedSize? = null, val manualLive: Boolean = false,
-    val tappedMarkTime: Long? = null,
+    val tappedMarkTime: Long? = null, val reviewedHolding: HoldingKey? = null,
 ) {
     val market get() = tappedMarkTime != null
     val execution get() = if (market) "market" else null
     val requiresExposure get() = market || sizing != null
 
     init {
+        require(reviewedHolding == null || market && reviewedHolding.symbol == symbol)
         require(!market || (!paper && riskUsd == null && positionValue(usd, 1) == usd))
         require(validAmount(usd, paper) && side in listOf("Long", "Short"))
         require(paper || phoenixMarkets[symbol]?.liveEnabled == true) { "Live orders are unavailable for $symbol." }
@@ -130,6 +136,10 @@ internal data class Ticket(
             else if (!market) require(levels.entry == original.limit)
         }
         if (riskUsd != null) require(levels?.riskSize(riskUsd) == usd)
+    }
+
+    fun requireMarketHolding(account: PhoenixAccount) {
+        require(market && reviewedHolding == account.holding(symbol)) { HOLDING_CHANGED }
     }
 
     // A later poll can invalidate the displayed mark, but cannot extend its deadline.

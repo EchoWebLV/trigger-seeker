@@ -41,7 +41,8 @@ fun ReplayScreen(model: TriggerModel, setup: Setup) {
                 Gap(20.dp)
                 Rule()
                 Gap(14.dp)
-                Scorecard(result.score ?: Score(result.trades.size, result.positive, result.mean, null))
+                Scorecard(result.score ?: Score(result.trades.size, result.positive, result.mean, null,
+                    result.trades.count { it.net < 0 }))
                 Gap(14.dp)
                 Rule()
                 if (result.trades.isNotEmpty()) {

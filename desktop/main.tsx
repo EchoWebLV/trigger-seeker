@@ -105,6 +105,7 @@ import './homeNav.css'
 
 type TradeModal = {
   type: 'trade'
+  increase?: { address: string; holding: Holding }
   strategy?: Setup
   side?: Side
   copy?: CopyItem
@@ -371,6 +372,25 @@ function App() {
         current={symbol}
         available={markets.map(m => m.symbol)}
         visit={s => select(s)}
+        increase={(holding) => {
+          if (!sameSession(session, activeSession())) return
+          reviewRoom(holding.symbol, (next, nextRange) => {
+            if (!sameSession(session, activeSession())) return
+            const reason = liveRestriction(next.market)
+            if (reason || next.stale || !currentSpot(next.market) || !currentMark(next.market) ||
+                !navigator.onLine || next.market.liveEnabled !== true) {
+              const message = reason || 'Waiting for fresh ' + holding.symbol + ' prices. Try again shortly.'
+              return modal ? warn(message) : notify(message)
+            }
+            showReviewedMarket(next, nextRange)
+            show({
+              type: 'trade',
+              increase: { address: session.user.address, holding },
+              side: holding.netBaseLots > 0 ? 'Long' : 'Short',
+              initialMode: 'phoenix',
+            })
+          })
+        }}
         manage={holding => {
           if (!sameSession(session, activeSession())) return
           show({ type: 'funds', position: holding ? { holding, owner: session } : undefined })
@@ -924,7 +944,6 @@ function App() {
             the reference entry. Levels can change with the reference price.
           </small>
           <Indicators s={s} />
-          <h3>30d hypothetical replay</h3>
           <Scorecard stats={s.score} />
           <div className="setupBar">
             {tools(s, true)}
@@ -974,7 +993,7 @@ function App() {
             {launch}
           </span>
           <span className="ta">
-            <span>TA</span> {s.ta}
+            <span>Indicators</span> {s.ta}
           </span>
           {levels(s)}
           <Scorecard stats={s.score} short />
@@ -1725,8 +1744,9 @@ function App() {
           modal.item.name + ' · 30d replay',
           <>
             <p>
-              CoinGecko hourly {tokenized ? 'tokenized reference' : 'spot'} samples. Enter on a trigger, exit
-              on the first sampled stop, target or 12 hours. One position at a time.
+              This replay includes both long and short triggers for this strategy. It uses hourly CoinGecko{' '}
+              {tokenized ? 'tokenized reference' : 'spot'} prices, one position at a time. Each trade exits
+              at the first sampled stop or target, or after 12 hours.
             </p>
             <small>
               Hypothetical returns include 0.055% per side for assumed fees and slippage. No leverage, funding
@@ -1738,7 +1758,7 @@ function App() {
               <>
                 {backtest && <Scorecard stats={backtest.score} />}
                 <small>
-                  Max DD is peak-to-trough drawdown on compounded closed trades. The model requires a full
+                  Max drawdown is the largest drop from a peak in compounded closed returns. The model requires a full
                   12-hour window for each entry.
                 </small>
                 <Returns trades={replay} />
@@ -1760,7 +1780,7 @@ function App() {
         )
       case 'trade':
         return display(
-          (modal.copy ? 'Copy ' : 'Trade ') + symbol,
+          (modal.increase ? 'Add to ' : modal.copy ? 'Copy ' : 'Trade ') + symbol,
           room ? (
             <Trade
               key={
@@ -1778,6 +1798,7 @@ function App() {
               series={room.chart}
               stale={!fresh}
               copy={modal.copy}
+              increase={modal.increase}
               strategy={modal.strategy}
               latest={room.strategies.find((s) => s.id === modal.strategy?.id)}
               updateSetup={(s, initialMode, side, initialUsd) =>
@@ -1792,6 +1813,12 @@ function App() {
               onWallet={(draft) =>
                 show({ type: 'wallet', returnTo: { ...modal, initialMode: 'phoenix', draft } })
               }
+              onPositions={() => {
+                show(null)
+                enlarge(false)
+                setTab('Positions')
+                lower.current?.scrollIntoView({ block: 'start' })
+              }}
               onDone={() => {
                 show(null)
                 setTab('Positions')

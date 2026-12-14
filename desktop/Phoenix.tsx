@@ -148,7 +148,7 @@ function Overview({ a, go, reconnect }: { a: PhoenixAccount; go: (p: Page) => vo
           </div>
           {!a.positions.length && <div className="emptyHoldings">No open cross positions</div>}
           {a.positions.map((p) => (
-            <div className="holding" key={p.symbol}>
+            <div className="holding" key={[p.symbol, p.netBaseLots, p.entryUsd].join(':')}>
               <div>
                 <b>
                   {p.symbol}{' '}
@@ -204,20 +204,23 @@ function ActionDetails({
       </p>
     )
   if (request.action === 'close') {
-    const p = a.positions.find((row) => row.symbol === request.symbol)
+    const p = a.positions.find(
+      (row) => row.symbol === request.symbol && row.netBaseLots === request.netBaseLots,
+    )
     const sell = request.netBaseLots > 0
     return (
       <>
-        <div className="fundDetails">
+        <div className="fundDetails closeQuote">
           <div>
             Full {sell ? 'long' : 'short'}
-            <b>
-              {sell ? 'Sell' : 'Buy'}{' '}
-              {p?.netBaseLots === request.netBaseLots
-                ? decimal(p.size) + ' ' + request.symbol
-                : 'unavailable'}
-            </b>
+            <b>{p ? (sell ? 'Sell ' : 'Buy ') + decimal(p.size) + ' ' + request.symbol : 'Unavailable'}</b>
           </div>
+          {p && <HoldingPnl holding={p} inline />}
+          {p && (
+            <div>
+              Entry<b>{entryPrice(p)}</b>
+            </div>
+          )}
           <div>
             Reference mark<b>${decimal(request.mark)}</b>
           </div>
@@ -228,12 +231,17 @@ function ActionDetails({
             </div>
           )}
         </div>
-        {p?.netBaseLots === request.netBaseLots && <HoldingPnl holding={p} inline />}
-        <p>
-          Reduce only. This order must fill in full immediately within 1% of the reference mark or cancel. The
-          fee estimate uses the standard market rate. Resting orders can still fill. Proceeds stay on Phoenix
-          until you withdraw.
-        </p>
+        <small className="closeTerms">
+          Reduce only. Phoenix must fill the full size immediately within 1% of the reference mark or cancel.{' '}
+          Funds stay on Phoenix.{' '}
+          {a.openOrders ? (
+            <strong>
+              {a.openOrders} resting {a.openOrders === 1 ? 'order' : 'orders'} can still fill.
+            </strong>
+          ) : (
+            'Resting orders can still fill.'
+          )}
+        </small>
       </>
     )
   }
@@ -267,13 +275,14 @@ type SettlementProps = {
   state: AccountState
   session: Session
   busy: boolean
-  done: () => void
+  done: (next?: 'withdraw') => void
 }
 function Settlement({ state, session, busy, done }: SettlementProps) {
   const pending = state.pending!
   const { state: outcome, retry } = useReceipt(session, busy ? undefined : pending.signature)
   const [verified, verify] = useState(false)
   const [error, warn] = useState('')
+  const clearing = useRef(false)
   const [requiredRead, setRequiredRead] = useState<number>()
   const terminal = outcome === 'confirmed' || outcome === 'failed'
   const { account, refreshAfterReceipt, snapshotId } = state
@@ -283,6 +292,27 @@ function Settlement({ state, session, busy, done }: SettlementProps) {
   const refreshed = !!account && requiredRead !== undefined && snapshotId >= requiredRead
   const checking = !!pending.signature && (outcome === 'checking' || outcome === 'pending')
   const allowCheck = !checking && !busy && Date.now() >= pending.started + 90_000
+  const canContinue = !busy && !!account && (terminal ? refreshed : allowCheck && verified)
+  const showClose = pending.action === 'close' && outcome === 'confirmed' && refreshed
+  const canWithdraw =
+    showClose &&
+    account.registered &&
+    !account.positions.length &&
+    !account.openOrders &&
+    maxWithdrawal(account) > 0 &&
+    walletConnected(account.address)
+  async function finish(next?: 'withdraw') {
+    if (clearing.current || !canContinue || (next && !canWithdraw)) return
+    clearing.current = true
+    try {
+      await acknowledge(session, pending)
+      done(next)
+    } catch (e) {
+      warn((e as Error).message)
+    } finally {
+      clearing.current = false
+    }
+  }
   return (
     <div className="settlement">
       <h3 role="status">
@@ -303,8 +333,10 @@ function Settlement({ state, session, busy, done }: SettlementProps) {
           : terminal && !refreshed
             ? 'Waiting for a fresh account balance.'
             : outcome === 'confirmed'
-              ? pending.action === 'close'
-                ? 'Check your remaining positions and resting orders. Only a fill changes your position. Funds stay on Phoenix.'
+              ? showClose
+                ? account.positions.length
+                  ? 'Check the positions still open below. Funds stay on Phoenix.'
+                  : 'No open cross positions. Funds stay on Phoenix until you withdraw.'
                 : 'Check the updated balances below. Allow time for settlement before another transaction.'
               : outcome === 'failed'
                 ? 'Check the latest balances and any network fees before continuing.'
@@ -325,7 +357,9 @@ function Settlement({ state, session, busy, done }: SettlementProps) {
           <Balances a={account} />
           <small>
             {account.registered ? 'Registered' : 'Registration not yet visible'} · {account.positions.length}{' '}
-            open positions · {account.openOrders} resting orders
+            open {account.positions.length === 1 ? 'position' : 'positions'} · {account.openOrders} resting{' '}
+            {account.openOrders === 1 ? 'order' : 'orders'}
+            {showClose && account.openOrders > 0 ? ' can still fill' : ''}
           </small>
           {pending.action === 'close' &&
             account.positions.map((p) => (
@@ -354,20 +388,18 @@ function Settlement({ state, session, busy, done }: SettlementProps) {
         </>
       )}
       {(terminal || allowCheck) && (
-        <button
-          className="primary wide"
-          type="button"
-          disabled={busy || !account || (terminal ? !refreshed : !verified)}
-          onClick={async () => {
-            try {
-              await acknowledge(session, pending)
-              done()
-            } catch (e) {
-              warn((e as Error).message)
-            }
-          }}
-        >
+        <button className="primary wide" type="button" disabled={!canContinue} onClick={() => void finish()}>
           {terminal ? 'Continue' : 'Clear checked request'} <ChevronRight />
+        </button>
+      )}
+      {canWithdraw && (
+        <button
+          type="button"
+          className="secondary wide"
+          disabled={!canContinue}
+          onClick={() => void finish('withdraw')}
+        >
+          Withdraw USDC <ArrowUpRight />
         </button>
       )}
       {error && (
@@ -410,6 +442,10 @@ export function PhoenixPanel({
   const lock = useRef(false)
   const panel = useRef<HTMLElement>(null)
   const live = useRef({ account, review, accepted, session })
+  const closeEpoch = useRef(0)
+  // Only an explicit Close or Refresh close price opens a holding page.
+  // Consume the intent once, even on failure. Polls must never retry it.
+  const closeIntent = useRef(typeof initial === 'object' ? initial : undefined)
   const action = typeof page === 'string' ? page : 'close'
   const draft: FundsRequest | undefined =
     page === 'overview'
@@ -420,13 +456,55 @@ export function PhoenixPanel({
           ? { action: 'register' }
           : { action: page, amountUsd: transferAmount(amount) }
   const request = review?.request ?? draft
-  const issue = request && account ? accountIssue(account, request, review?.preview, target) : ''
+  function reviewIssue(a: PhoenixAccount, r: FundsRequest, preview?: FundsPreview) {
+    // The same number of lots can belong to a replacement position.
+    if (
+      r.action === 'close' &&
+      typeof page === 'object' &&
+      a.positions.find((p) => p.symbol === r.symbol)?.entryUsd !== page.entryUsd
+    )
+      return 'Your position changed. Review it again in your Phoenix account.'
+    return accountIssue(a, r, preview, target)
+  }
+  const issue = request && account ? reviewIssue(account, request, review?.preview) : ''
   const remaining = review ? Math.max(0, Math.floor((review.preview.expires - Date.now()) / 1000)) : 0
   const canApprove = !!(review && account && remaining && !issue && !pending && walletConnected(address))
+  const latestHolding =
+    request?.action === 'close'
+      ? account?.positions.find((p) => p.symbol === request.symbol && p.netBaseLots === request.netBaseLots)
+      : undefined
+  const reprice =
+    request?.action === 'close' &&
+    account &&
+    latestHolding &&
+    latestHolding.mark !== request.mark &&
+    (issue || !remaining) &&
+    !reviewIssue(account, { ...request, mark: latestHolding.mark }, review?.preview)
   useLayoutEffect(() => {
     live.current = { account, review, accepted: accepted && canApprove, session }
     if (!canApprove && accepted) accept(false)
   }, [account, review, accepted, canApprove, session])
+  useLayoutEffect(() => {
+    if (action !== 'close' || pending) return
+    // Revoke the current approval synchronously, including while its final
+    // balance read is in flight. A tab becoming visible cannot revive it.
+    const revoke = () => {
+      closeEpoch.current++
+      live.current.accepted = false
+      accept(false)
+    }
+    const hide = () => {
+      if (document.hidden) revoke()
+    }
+    document.addEventListener('visibilitychange', hide)
+    window.addEventListener('pagehide', revoke)
+    window.addEventListener('offline', revoke)
+    return () => {
+      document.removeEventListener('visibilitychange', hide)
+      window.removeEventListener('pagehide', revoke)
+      window.removeEventListener('offline', revoke)
+    }
+  }, [action, pending])
   useLayoutEffect(() => {
     if (pending || !account || !target || review?.request.action !== 'deposit') return
     if (review.request.amountUsd !== suggested) {
@@ -440,20 +518,31 @@ export function PhoenixPanel({
     if (sheet) sheet.scrollTop = 0
     panel.current?.focus({ preventScroll: true })
   }, [page, review, pending?.id])
+  useLayoutEffect(() => {
+    if (typeof page !== 'object' || closeIntent.current !== page) return
+    if (!pending && !account && loading) return
+    closeIntent.current = undefined
+    if (!account || pending || review || issue || !walletConnected(address) || document.hidden) return
+    void submit()
+  })
   function go(next: Page) {
+    closeIntent.current = typeof next === 'object' ? next : undefined
     change(next)
     setReview(undefined)
     accept(false)
     warn('')
     edit(undefined)
   }
-  async function submit() {
+  // Without an explicit, current approval this can only request a preview.
+  async function submit(signing?: Approval) {
     if (!request || !account || lock.current || issue || pending) return
-    const signing = review && remaining
-    if (signing && (!accepted || !canApprove)) return
+    if (signing && (signing !== review || !accepted || !canApprove)) return
+    const epoch = closeEpoch.current
     function guard() {
       assertSession(session)
       const now = live.current
+      if (signing?.request.action === 'close' && (document.hidden || epoch !== closeEpoch.current))
+        throw Error('This close was interrupted. Review it again.')
       if (
         !panel.current ||
         now.session !== session ||
@@ -463,9 +552,9 @@ export function PhoenixPanel({
         !currentAccount(now.account, address)
       )
         throw Error('Your account changed or became unavailable. Review it again.')
-      if (signing && (!now.accepted || now.review !== review || review!.preview.expires <= Date.now()))
+      if (signing && (!now.accepted || now.review !== signing || signing.preview.expires <= Date.now()))
         throw Error('This review expired or changed. Review it again.')
-      const reason = accountIssue(now.account, request!, signing ? review!.preview : undefined, target)
+      const reason = reviewIssue(now.account, request!, signing?.preview)
       if (reason) throw Error(reason)
     }
     lock.current = true
@@ -476,10 +565,10 @@ export function PhoenixPanel({
       if (signing) {
         const a = await refresh()
         if (!a) throw Error('Could not verify the current account. Refresh and review it again.')
-        const reason = accountIssue(a, request, review.preview, target)
+        const reason = reviewIssue(a, request, signing.preview)
         if (reason) throw Error(reason)
         guard()
-        await dispatch(review.preview, request, session, guard)
+        await dispatch(signing.preview, request, session, guard)
       } else {
         const preview = await api<FundsPreview>('phoenix-intent', session, request)
         const { checkedFunds } = await import('./fundsWire')
@@ -510,7 +599,13 @@ export function PhoenixPanel({
             ? 'Close ' + page.symbol
             : 'Phoenix account'
   return (
-    <section className="fundsPanel" ref={panel} tabIndex={-1} aria-label="Phoenix account">
+    <section
+      className="fundsPanel"
+      data-close={action === 'close' && !pending}
+      ref={panel}
+      tabIndex={-1}
+      aria-label={action === 'close' && !pending ? heading : 'Phoenix account'}
+    >
       <div className="fundHeader">
         <div>
           <b>{pending ? 'Phoenix account' : heading}</b>
@@ -540,9 +635,9 @@ export function PhoenixPanel({
           session={session}
           state={state}
           busy={busy}
-          done={() => {
-            go('overview')
-            if (back) back()
+          done={(next) => {
+            go(next ?? 'overview')
+            if (!next && back) back()
           }}
         />
       ) : (
@@ -606,7 +701,8 @@ export function PhoenixPanel({
                     Account rent · Est.<b>{decimal(review.preview.rentLamports / 1e9)} SOL</b>
                   </div>
                   <div>
-                    Phoenix fee · Est.<b>{decimal(review.preview.feeUsd)} USDC</b>
+                    {action === 'close' ? 'Phoenix standard fee' : 'Phoenix fee'} · Est.
+                    <b>{decimal(review.preview.feeUsd)} USDC</b>
                   </div>
                   <div>
                     Wallet SOL<b>{decimal(account.walletSol)} SOL</b>
@@ -619,7 +715,11 @@ export function PhoenixPanel({
                     checked={accepted && canApprove}
                     onChange={(e) => accept(e.target.checked)}
                   />
-                  I reviewed this {actionNames[request.action].toLowerCase()} and the estimated costs.
+                  {action === 'close'
+                    ? 'I reviewed the full close and estimated fees.'
+                    : 'I reviewed this ' +
+                      actionNames[request.action].toLowerCase() +
+                      ' and the estimated costs.'}
                 </label>
               </>
             )}
@@ -632,16 +732,27 @@ export function PhoenixPanel({
               <button type="button" className="primary wide" disabled={busy} onClick={reconnect}>
                 Reconnect wallet
               </button>
+            ) : reprice ? (
+              <button
+                type="button"
+                className="primary wide"
+                disabled={busy}
+                onClick={() => go(latestHolding)}
+              >
+                Refresh close price <RefreshCw />
+              </button>
             ) : (
               <button
                 type="button"
                 key={review ? 'sign' : 'review'}
                 className="primary wide"
                 disabled={busy || !!issue || (!!review && !!remaining && (!accepted || !canApprove))}
-                onClick={submit}
+                onClick={() => void submit(remaining ? review : undefined)}
               >
                 {busy
-                  ? 'Please wait…'
+                  ? action === 'close' && !review
+                    ? 'Checking close price…'
+                    : 'Please wait…'
                   : review
                     ? remaining
                       ? 'Approve in wallet · ' + remaining + 's'
@@ -650,7 +761,7 @@ export function PhoenixPanel({
                 <ShieldCheck />
               </button>
             )}
-            {review && (
+            {review && action !== 'close' && (
               <button
                 type="button"
                 className="secondary wide"

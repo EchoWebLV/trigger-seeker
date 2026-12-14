@@ -248,10 +248,15 @@ test('rank follows user watches then recency. Scanner excludes stale rooms and d
 })
 test('scorecard includes losses and compounds drawdown. A continuous trigger is never counted repeatedly.', () => {
   const s = scorecard([10, -10, -20, 1].map((net) => ({ net })))
+  assert.equal(s.losses, 2)
   assert.equal(s.winRate, 50)
   assert.equal(s.mean, -4.75)
   assert.ok(Math.abs(s.drawdown - 28) < 1e-8)
   assert.equal(scorecard([]).trades, 0)
+  assert.equal(scorecard([]).losses, 0)
+  const withFlat = scorecard([{ net: -1 }, { net: 0 }, { net: 0 }, { net: 1 }])
+  assert.equal(withFlat.losses, 1)
+  assert.equal(withFlat.winRate, 25)
   const xs = Array.from({ length: 80 }, (_, i) => [i * 3600000, 100 + i, 100 * 1.01 ** i])
   const report = backtest('SOL', xs)['SOL-breakout']
   assert.equal(report.score.trades, 1)

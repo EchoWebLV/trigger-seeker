@@ -15,6 +15,7 @@ type Props = {
   funds: AccountState
   busy: boolean
   clearing: boolean
+  onPositions: () => void
   open: (page: 'overview' | Holding) => void
 }
 
@@ -126,14 +127,21 @@ export function OrderStatus(props: Props) {
           </>
         )}
       </div>
-      <button
-        type="button"
-        className="secondary wide"
-        disabled={busy || clearing}
-        onClick={() => open('overview')}
-      >
-        My Phoenix account
-      </button>
+      <div className="receiptActions">
+        {!props.unsaved && (
+          <button type="button" className="primary" disabled={busy || clearing} onClick={props.onPositions}>
+            View positions
+          </button>
+        )}
+        <button
+          type="button"
+          className="secondary"
+          disabled={busy || clearing}
+          onClick={() => open('overview')}
+        >
+          My Phoenix account
+        </button>
+      </div>
     </section>
   )
 }

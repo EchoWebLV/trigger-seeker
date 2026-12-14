@@ -14,9 +14,10 @@ type Props = {
   available: string[]
   visit: (symbol: string) => void
   manage: (holding?: Holding) => void
+  increase?: (holding: Holding) => void
 }
 
-export function LivePositions({ session, portfolio, current, available, visit, manage }: Props) {
+export function LivePositions({ session, portfolio, current, available, visit, manage, increase }: Props) {
   const state = usePhoenixAccount(session)
   const { account, pending, loading, refresh } = state
   const positions = account?.positions
@@ -78,7 +79,7 @@ export function LivePositions({ session, portfolio, current, available, visit, m
               </>
             )
             return (
-              <div className="myPhoenixRow" key={p.symbol}>
+              <div className="myPhoenixRow" key={[p.symbol, p.netBaseLots, p.entryUsd].join(':')}>
                 {available.includes(p.symbol) ? (
                   <button
                     type="button"
@@ -108,15 +109,28 @@ export function LivePositions({ session, portfolio, current, available, visit, m
                 </div>
                 <HoldingPnl holding={p} />
                 {canClose(p) ? (
-                  <button
-                    type="button"
-                    className="myClose"
-                    aria-label={'Close ' + p.symbol + ' position'}
-                    disabled={!!pending}
-                    onClick={() => manage(p)}
-                  >
-                    Close
-                  </button>
+                  <div className="myActions">
+                    {increase && available.includes(p.symbol) && (
+                      <button
+                        type="button"
+                        className="myAdd"
+                        aria-label={'Add to ' + p.symbol + ' ' + side.toLowerCase()}
+                        disabled={!!pending}
+                        onClick={() => increase(p)}
+                      >
+                        Add
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="myClose"
+                      aria-label={'Close ' + p.symbol + ' position'}
+                      disabled={!!pending}
+                      onClick={() => manage(p)}
+                    >
+                      Close
+                    </button>
+                  </div>
                 ) : (
                   <span className="myNotice">Read only</span>
                 )}

@@ -6,13 +6,11 @@ import {
   currency,
   levelPrice,
   number,
-  percent,
   stamp,
   type Scan,
   type Market,
   type Session,
   type Setup,
-  type Score,
   type Profile,
   type Signal,
 } from './model'
@@ -22,32 +20,8 @@ import { currentSpot } from './copy'
 import { liveRestriction } from './markets'
 import { readGuide } from './guide'
 import { LeverageSuggestion } from './LeverageSuggestion'
-export function Scorecard({ stats, short = false }: { stats: Score; short?: boolean }) {
-  if (!stats.trades) return <span className="sub">No completed replay trades</span>
-  return (
-    <span className={'scoreRow ' + (short ? 'compactScore' : 'levels')}>
-      <span>
-        <small>{short ? '30d sim' : 'Trades'}</small>
-        <b>
-          {stats.trades}
-          {short ? ' trades' : ''}
-        </b>
-      </span>
-      <span>
-        <small>Win rate</small>
-        <b>{number(stats.winRate, 1)}%</b>
-      </span>
-      <span>
-        <small>Mean</small>
-        <b data-tone={tone(stats.mean)}>{percent(stats.mean)}</b>
-      </span>
-      <span>
-        <small title="Maximum drawdown on compounded closed trades">Max DD</small>
-        <b data-tone={tone(-stats.drawdown)}>{number(stats.drawdown)}%</b>
-      </span>
-    </span>
-  )
-}
+import { Scorecard } from './Scorecard'
+export { Scorecard }
 export function Participation({ s }: { s: Setup }) {
   return (
     <span className="participation">
@@ -258,13 +232,12 @@ export function Opportunities({ session, markets, watching, busy, visit, ticket 
         ))}
       </div>
       <small>
-        Watched setups first, then newest signals. Rank reflects relevance. All replay results are
-        hypothetical.
+        Watched first, then newest. Replays test long and short setups at 1× after estimated fees and
+        slippage.
       </small>
       {rows.some(({ guide }) => guide?.leverage) && (
         <small className="guideBasis">
-          Leverage suggestions assume $10 with no open position. Your size and account can lower the limit.
-          Losses can exceed estimates.
+          Suggestions assume $10 with no open position. Your limit may be lower and losses higher.
         </small>
       )}
       {loading && !scan && (
@@ -302,9 +275,12 @@ export function Opportunities({ session, markets, watching, busy, visit, ticket 
               <span data-tone="gain">TP {levelPrice(s.target)}</span>
               <span data-tone="loss">SL {levelPrice(s.stop)}</span>
             </div>
-            {guide && <LeverageSuggestion guide={guide} />}
+            {guide ? (
+              <LeverageSuggestion guide={guide} score={s.score} />
+            ) : (
+              <Scorecard stats={s.score} short />
+            )}
             {restriction && <small className="guideUnavailable">{restriction}</small>}
-            <Scorecard stats={s.score} short />
             <Participation s={s} />
             <PerpReview
               market={market}

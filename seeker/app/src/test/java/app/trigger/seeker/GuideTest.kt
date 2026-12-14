@@ -33,6 +33,67 @@ class GuideTest {
         next: Room = initial, caps: TicketLimits = limits, account: PhoenixAccount? = balance, at: Long = now,
     ) = guideChoice(next, caps, market.price, account, "wallet", at)
 
+    @Test fun replayShowsObservedLossesAndWarningsIndependentlyOfTechnicalAlignment() {
+        val raw = setup(guide().put("strength", "Very strong").put("leverage", 10).put("stopPct", 0.5))
+            .put("stop", 99.5)
+        val result = JSONObject("""{"trades":8,"losses":5,"winRate":25,"mean":-0.1,"drawdown":4}""")
+        val snapshot = feed(raw.put("score", result))
+        val item = snapshot.items.single()
+        val score = requireNotNull(item.setup.score)
+        assertEquals("Very strong", snapshot.guideFor(item, market, now)?.strength)
+        assertEquals("8 trades · 5 losses", score.sampleLabel) // two wins and one flat
+        assertEquals(25.0, score.winRate!!, 0.0)
+        assertEquals(-0.1, score.mean!!, 0.0)
+        assertEquals(4.0, score.drawdown!!, 0.0)
+        assertTrue(score.negativeAverage)
+        assertTrue(score.smallSample)
+        assertTrue(score.copy(trades = 9).smallSample)
+        assertFalse(score.copy(trades = 10).smallSample)
+        assertFalse(score.copy(mean = 0.0).negativeAverage)
+        assertEquals("1 trade · 1 loss", score.copy(trades = 1, losses = 1).sampleLabel)
+    }
+
+    @Test fun missingOrMalformedScoresNeverCreateFictitiousResultsOrBreakSetup() {
+        val result = JSONObject("""{"trades":3,"winRate":33.33,"mean":0.1}""")
+        fun current() = feed(setup().put("score", result)).items.single().setup.score
+        assertEquals("3 trades", current()?.sampleLabel)
+        for (invalid in listOf("1", 1.5, 4, -1)) {
+            result.put("losses", invalid)
+            assertNull(current()?.losses)
+        }
+        result.put("trades", 0)
+        val zero = requireNotNull(current())
+        assertFalse(zero.smallSample)
+        assertFalse(zero.negativeAverage)
+        assertNull(zero.winRate)
+        assertEquals("No completed trades", zero.sampleLabel)
+        result.put("trades", -2)
+        assertNull(current())
+        result.remove("trades")
+        assertNull(current())
+    }
+
+    @Test fun ticketUsesReplayFromTheLatestGuideAndRejectsHeldTapAfterReplayChange() {
+        val draft = draft()
+        val old = draft.choice()!!
+        val latest = room(setup().put("score", JSONObject("""{"trades":12,"losses":7,"mean":-0.1}""")))
+        val shown = requireNotNull(draft.choice(latest))
+        assertEquals(latest.strategies.single().score, shown.replay)
+        assertTrue(shown.replay!!.negativeAverage)
+        draft.useGuide(old, shown)
+        assertEquals("1", draft.leverage)
+        draft.useGuide(shown, draft.choice(latest))
+        assertEquals("5", draft.leverage)
+    }
+
+    @Test fun verySmallReplayResultsKeepADirectionAndAvoidRoundingToZero() {
+        assertEquals("-0.0004%", replayPercent(-0.0004, true))
+        assertEquals("+0.003%", replayPercent(0.003, true))
+        assertEquals("0.001%", replayPercent(0.001))
+        assertEquals("0.00%", replayPercent(0.0))
+        assertEquals("N/A", replayPercent(null))
+    }
+
     @Test fun independentRefreshPreservesSetupIdentityAndNeverSelectsLeverage() {
         val scan = feed()
         val guide = scan.guideFor(scan.items.single(), market, now)!!

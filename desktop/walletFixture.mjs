@@ -245,7 +245,8 @@ export async function setup(
     assert.deepEqual(await calls(), ['login'])
   }
   async function approve(action) {
-    await button('Review ' + action).click()
+    // Close requests an unsigned review as soon as the user picks a position.
+    if (action !== 'close') await button('Review ' + action).click()
     await consent.waitFor()
     assert.ok(await sign.isDisabled())
     assert.match(await page.locator('.fundDetails').last().innerText(), /Network fee.*Est\./)

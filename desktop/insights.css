@@ -40,12 +40,44 @@
   margin-left: auto;
   color: #999;
 }
-.scoreRow,
-.sheet .scoreRow.levels {
+.replayScore {
   display: grid;
-  grid-template-columns: repeat(4, auto);
-  justify-content: space-between;
+  text-align: left;
   gap: 5px;
+  color: var(--ink);
+  margin-block: 16px;
+}
+.replayHeading,
+.replayFlags {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  font-size: 12px;
+  gap: 2px 8px;
+}
+.replayHeading {
+  justify-content: space-between;
+}
+.replayHeading > span {
+  color: #bfbfbf;
+  font-variant-numeric: tabular-nums;
+}
+.replayFlags > span {
+  color: #eee;
+  font-size: 11px;
+  background: #ffffff10;
+  padding: 1px 6px;
+  border-radius: 5px;
+}
+.replayFlags > [data-tone='loss'] {
+  color: #ff858c;
+  background: #ff666f16;
+}
+.scoreRow {
+  display: grid;
+  grid-template-columns: repeat(3, auto);
+  justify-content: space-between;
+  gap: 4px;
   text-align: left;
 }
 .scoreRow > span:last-child {
@@ -71,14 +103,19 @@
 }
 .compactScore {
   border-top: 1px solid #ffffff13;
+  margin-block: 0;
   padding-top: 10px;
-  line-height: 1.55;
+  line-height: 1.45;
 }
-.compactScore small {
-  font-size: 10px;
+.compactScore .replayHeading {
+  font-size: 11.5px;
 }
 .compactScore b {
   font-size: 12px;
+}
+.idea .ideaBody > .levels {
+  order: 0;
+  margin: 0;
 }
 .sheet .setup.full {
   display: block;
@@ -469,10 +506,6 @@ dialog:has(.tradeForm) {
   .recordRow div:first-of-type {
     grid-column: span 2;
   }
-  .compactScore b,
-  .compactScore small {
-    font-size: 10px;
-  }
   .projection {
     font-size: 11px;
   }
@@ -487,16 +520,13 @@ dialog:has(.tradeForm) {
   justify-content: flex-start;
   display: flex;
 }
-.waitingScore .scoreRow {
+.waitingScore .replayScore {
   width: 100%;
   border: 0;
   padding: 0;
 }
 .waitingScore .scoreRow b {
   font-size: 11.5px;
-}
-.waitingScore .scoreRow small {
-  font-size: 10px;
 }
 .waitingScore:hover small {
   color: white;
@@ -511,7 +541,7 @@ dialog:has(.tradeForm) {
     width: 100%;
     display: block;
   }
-  .waitingScore .scoreRow {
+  .waitingScore .replayScore {
     width: 100%;
     margin: 5px 0 0;
     text-align: left;

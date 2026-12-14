@@ -10,7 +10,7 @@ const now = 1765000000000
 
 async function opportunities(
   t,
-  { liveEnabled = true, lifetime = 30_000, connected = false, mark = 100 } = {},
+  { liveEnabled = true, lifetime = 30_000, connected = false, mark = 100, score = { trades: 0 } } = {},
 ) {
   const browser = await chromium.launch({ channel: 'chrome' })
   t.after(() => browser.close())
@@ -49,7 +49,7 @@ async function opportunities(
     stop: 99,
     target: 102,
     ta: 'Price broke above resistance on rising volume.',
-    score: { trades: 0 },
+    score,
     conviction: { phoenix: 0, paper: 0 },
     reactions: [],
     comments: [],
@@ -64,6 +64,7 @@ async function opportunities(
   }
   const blocked = {
     ...plan,
+    score: { trades: 10, winRate: 60, mean: 0.19, drawdown: 2 },
     id: 'SOL-pullback',
     name: 'Pullback',
     signalId: 'SOL-signal-2',
@@ -198,6 +199,58 @@ async function opportunities(
   }
 }
 
+test('strong technical alignment stays distinct from a losing replay on the card and the ticket', async (t) => {
+  const score = { trades: 8, losses: 5, winRate: 37.5, mean: -0.21, drawdown: 3.5 }
+  const { page, first, slider, use } = await opportunities(t, { score })
+  async function check(container) {
+    const strength = container.locator('.guideEvidence')
+    assert.match(await strength.innerText(), /Indicator alignment\s+Strong/)
+    const replay = container.locator('.replayScore')
+    const text = await replay.innerText()
+    assert.match(text, /30d hypothetical replay/)
+    assert.match(text, /8 trades · 5 losses/)
+    assert.match(text, /Win rate\s+37.5%/)
+    assert.match(text, /Avg net \/ trade\s+-0.21%/)
+    assert.match(text, /Max drawdown\s+3.50%/)
+    assert.match(text, /Negative average/)
+    assert.match(text, /Small sample/)
+    assert.doesNotMatch(text, /Strong/)
+    for (const width of [320, 390, 840, 1440]) {
+      await page.setViewportSize({ width, height: 900 })
+      assert.ok(await container.evaluate((el) => el.scrollWidth <= el.clientWidth + 1))
+      assert.ok(await replay.evaluate((el) => el.scrollWidth <= el.clientWidth + 1))
+    }
+  }
+  await check(first)
+  // An older server provides the rate but no loss count. A flat trade
+  // does not count towards wins or losses.
+  const legacy = await page.locator('.scanCard .replayScore').last().innerText()
+  assert.match(legacy, /10 trades/)
+  assert.match(legacy, /\+0.19%/)
+  assert.doesNotMatch(legacy, /loss|Negative average|Small sample/i)
+  await first.locator('.phoenixReview').click()
+  await use.waitFor()
+  await check(page.locator('.tradeForm .leverageGuide'))
+  assert.equal(await slider.inputValue(), '1')
+})
+
+test('no history or incomplete history never displays an invented win rate', async (t) => {
+  const { page, first, plan, button } = await opportunities(t)
+  const replay = first.locator('.replayScore')
+  assert.match(await replay.innerText(), /No completed replay trades/)
+  assert.equal(await replay.locator('.scoreRow').count(), 0)
+  plan.score = { trades: 3, winRate: 50, mean: null }
+  await button('Refresh opportunities').click()
+  await replay.getByText('Replay data unavailable').waitFor()
+  assert.equal(await replay.locator('.scoreRow').count(), 0)
+  assert.equal(await page.locator('.scanCard .guideEvidence').count(), 2)
+  plan.score = { trades: 1, losses: 1, winRate: 0, mean: -0.003, drawdown: 0.003 }
+  await button('Refresh opportunities').click()
+  await replay.getByText('1 trade · 1 loss').waitFor()
+  assert.match(await replay.innerText(), /-0.003%/)
+  assert.doesNotMatch(await replay.innerText(), /-0.00%/)
+})
+
 test('a Phoenix opportunity starts at 1× and applying a suggestion leaves higher manual leverage available', async (t) => {
   const { page, button, first, use, slider, plan } = await opportunities(t)
   const card = first.locator('.leverageGuide')
@@ -236,6 +289,21 @@ test('a Phoenix opportunity starts at 1× and applying a suggestion leaves highe
   await button('Limit').click()
   await use.waitFor({ state: 'detached' })
   assert.equal(await slider.inputValue(), '7')
+})
+
+test('a held Use button cannot adopt a higher multiplier after a signal refresh at the same mark', async (t) => {
+  const { page, first, plan, button, slider, use } = await opportunities(t)
+  Object.assign(plan.leverageGuide, { strength: 'Base', cap: null, leverage: 4 })
+  await first.locator('.phoenixReview').click()
+  await button('Use 4×').hover()
+  await page.mouse.down()
+  Object.assign(plan.leverageGuide, { strength: 'Moderate', leverage: 6 })
+  await page.clock.fastForward(15_100)
+  await use.waitFor()
+  await page.mouse.up()
+  assert.equal(await slider.inputValue(), '1')
+  await use.click()
+  assert.equal(await slider.inputValue(), '6')
 })
 
 test('a passive suggestion cannot exceed the stop budget at the displayed market price', async (t) => {

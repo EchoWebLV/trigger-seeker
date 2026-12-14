@@ -1,7 +1,9 @@
 package app.trigger.seeker
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.LinearProgressIndicator
@@ -13,6 +15,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import java.math.BigDecimal
+import java.math.MathContext
 import java.util.Locale
 
 internal fun ageLabel(now: Long, then: Long): String {
@@ -98,44 +102,75 @@ private fun SetupFeed(model: TriggerModel) {
 internal fun percent(value: Double?, digits: Int = 1): String =
     value?.let { String.format(Locale.US, "%.${digits}f%%", it) } ?: "N/A"
 
+internal fun replayPercent(value: Double?, showSign: Boolean = false): String {
+    if (value == null || !value.isFinite()) return "N/A"
+    if (value != 0.0 && kotlin.math.abs(value) < .005) {
+        val sign = if (showSign && value > 0) "+" else ""
+        return sign + BigDecimal.valueOf(value).round(MathContext(1)).toString() + "%"
+    }
+    return if (showSign) signed(value) else percent(value, 2)
+}
+
 @Composable
-internal fun ColumnScope.GuideSummary(guide: LeverageGuide, onUse: (() -> Unit)? = null) {
+internal fun ColumnScope.GuideSummary(
+    guide: LeverageGuide, score: Score?, selected: Int? = null, onUse: (() -> Unit)? = null,
+) {
     val multiple = guide.leverage
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Column(Modifier.weight(1f)) {
-            Label("Signal strength · ${guide.strength}")
-            Heading(if (multiple == null) "No suggestion" else "Suggestion · ${multiple}×", 18)
+    Label("Indicator alignment")
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        val bars = listOf("Base", "Moderate", "Strong", "Very strong").indexOf(guide.strength) + 1
+        Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+            repeat(4) { i -> Box(Modifier.size(12.dp, 5.dp).background(if (i < bars) PaperWhite else Line, CircleShape)) }
         }
-        if (multiple != null && onUse != null) Action("Use ${multiple}×", bright = false, onClick = onUse)
+        Heading(guide.strength, 18)
     }
     Gap(4.dp)
-    Text(guide.reason, color = PaperWhite, fontSize = 13.sp, lineHeight = 18.sp)
+    if (multiple != null) Text(guide.reason, color = PaperWhite, fontSize = 13.sp, lineHeight = 18.sp)
+    Text("Current indicators do not predict wins.", color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
+    Gap(12.dp)
+    Rule()
+    Gap(10.dp)
+    Scorecard(score)
+    Gap(12.dp)
+    Rule()
+    Gap(10.dp)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Heading(if (multiple == null) "No suggestion" else "Suggestion · ${multiple}×", 17, Modifier.weight(1f))
+        if (multiple != null && onUse != null)
+            Action(if (multiple == selected) "${multiple}× selected" else "Use ${multiple}×", bright = false,
+                enabled = multiple != selected, onClick = onUse)
+    }
     if (multiple != null) {
-        guide.capText?.let { Text(it, color = PaperWhite, fontSize = 13.sp, lineHeight = 18.sp) }
+        guide.capText?.let { Text(it, color = Muted, fontSize = 13.sp, lineHeight = 18.sp) }
         Gap(4.dp)
         Text("${guide.lossText} Losses can be higher.", color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
         Text("Based on $10 with no position. Your account or size may lower limits.",
             color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
-    }
+    } else Text(guide.reason, color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
 }
 
 @Composable
 internal fun Scorecard(score: Score?) {
     Column(Modifier.fillMaxWidth()) {
-        val n = score?.trades ?: 0
-        Label("30d hypothetical · " + when {
-            score == null -> "Replay unavailable"
-            n == 0 -> "No completed trades"
-            n == 1 -> "1 trade"
-            else -> "$n trades"
-        })
-        if (score != null && n > 0) {
+        Label("30d hypothetical replay")
+        Body(score?.sampleLabel ?: "Replay unavailable", PaperWhite)
+        if (score != null && score.trades > 0) {
             Gap(6.dp)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Stat("Win rate", percent(score.winRate))
-                Stat("Mean net", score.mean?.let { signed(it) } ?: "N/A", score.mean?.let(::changeColor) ?: Muted)
-                Stat("Max drawdown", percent(score.drawdown, 2))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Box(Modifier.weight(1f)) { Stat("Win rate", percent(score.winRate)) }
+                Box(Modifier.weight(1f)) {
+                    Stat("Avg net / trade", replayPercent(score.mean, true), score.mean?.let(::changeColor) ?: Muted)
+                }
+                Box(Modifier.weight(1.3f)) {
+                    Stat("Max drawdown", replayPercent(score.drawdown), score.drawdown?.let { changeColor(-it) } ?: Muted)
+                }
+            }
+            if (score.smallSample || score.negativeAverage) {
+                Gap(6.dp)
+                val warnings = listOfNotNull("Negative average".takeIf { score.negativeAverage },
+                    "Small sample".takeIf { score.smallSample })
+                Text(warnings.joinToString(" · "), fontWeight = Strong, fontSize = 13.sp,
+                    color = if (score.negativeAverage) Down else EventAmber)
             }
         }
     }

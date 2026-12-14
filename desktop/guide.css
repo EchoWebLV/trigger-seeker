@@ -5,7 +5,7 @@
 .scanCard .ta {
   flex: 0 0 auto;
 }
-.scanCard > :is(.compactScore, .sub) {
+.scanCard > .participation {
   margin-top: auto;
 }
 .scanGrid .scanCard > .perpReview {
@@ -33,7 +33,11 @@
 .tradeForm .leverageGuide {
   background: #191919;
   margin-bottom: 12px;
+  padding: 9px 10px;
+  gap: 2px;
+  line-height: 1.3;
 }
+.guideEvidence,
 .guideTitle,
 .guideTitle strong,
 .guideStrength {
@@ -41,11 +45,27 @@
   align-items: center;
   gap: 7px;
 }
+.guideEvidence,
 .guideTitle {
   justify-content: space-between;
   flex-wrap: wrap;
+  row-gap: 3px;
+}
+.scanCard .guideTitle > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 3px 8px;
+  width: 100%;
+}
+.guideTitle {
+  border-top: 1px solid #ffffff17;
+  margin-top: 4px;
+  padding-top: 8px;
   margin-bottom: 2px;
 }
+.guideEvidence strong,
 .guideTitle strong {
   color: var(--ink);
   font-size: 13px;
@@ -58,10 +78,24 @@
   font: 600 14px/1.35 var(--mono);
 }
 .guideStrength,
-.guideLimit,
-.leverageGuide b {
+.leverageGuide > span > b {
   color: #ebebeb;
   font-weight: 540;
+}
+.guideLimit {
+  font-size: 11px;
+}
+.leverageGuide .compactScore {
+  margin-top: 3px;
+  padding-top: 6px;
+  gap: 3px;
+  line-height: 1.35;
+}
+.tradeForm .leverageGuide .scoreRow small {
+  line-height: 1.35;
+}
+.tradeForm .leverageGuide .guideTitle {
+  padding-top: 5px;
 }
 .guideStrength > span {
   display: inline-flex;
@@ -105,9 +139,4 @@
   color: #c9c9c9;
   border-color: #444;
   background: transparent;
-}
-@media (max-width: 355px) {
-  .guideTitle button {
-    width: 100%;
-  }
 }

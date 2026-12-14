@@ -81,6 +81,13 @@ internal fun OrderStatus(model: TriggerModel, attempt: Attempt, newOrder: () -> 
                 Gap(12.dp)
             }
             PrivatePositions(model, attempt.symbol)
+            if (state != ReceiptState.Pending) {
+                Gap(12.dp)
+                Action("View positions", Modifier.fillMaxWidth(), icon = IconArt.Positions, enabled = !model.busy) {
+                    if (model.attempt === attempt && attempt.receipt == state && model.fundsPanel == null && !model.busy)
+                        model.chooseMarket(attempt.symbol, Tab.Positions)
+                }
+            }
             if (state == ReceiptState.Pending) {
                 Gap(8.dp)
                 Body("A position can include earlier trades. It can’t confirm this order.")

@@ -124,16 +124,18 @@ export function scorecard(trades) {
     equity = 1,
     drawdown = 0,
     wins = 0,
+    losses = 0,
     sum = 0
   for (const { net } of trades) {
     equity *= Math.max(0, 1 + net / 100)
     peak = Math.max(peak, equity)
     drawdown = Math.max(drawdown, 100 * (1 - equity / peak))
     if (net > 0) wins++
+    if (net < 0) losses++
     sum += net
   }
   const n = trades.length
-  return { trades: n, winRate: n ? (100 * wins) / n : 0, mean: n ? sum / n : 0, drawdown }
+  return { trades: n, losses, winRate: n ? (100 * wins) / n : 0, mean: n ? sum / n : 0, drawdown }
 }
 // Walk forward once for all strategies. Only a fresh activation or direction
 // change starts a trade. Existing trades remain open until an exit or hour 12.

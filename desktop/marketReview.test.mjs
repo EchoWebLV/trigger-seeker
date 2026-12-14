@@ -271,7 +271,7 @@ async function changedReceipt(t, { noSlot = false, throws = false, ...options } 
 }
 
 test('a wallet change on an older server retains the unverified ID and opens a fresh close review', async (t) => {
-  const { page, open, calls, button, account, close, dialog, release, lookups, writes, marker } =
+  const { page, open, calls, button, account, close, dialog, release, lookups, writes, marker, responses } =
     await changedReceipt(t, { noSlot: true })
   account.positions = [position]
   await release()
@@ -289,8 +289,10 @@ test('a wallet change on an older server retains the unverified ID and opens a f
   assert.match(await dialog.innerText(), /Mark \$53\.21/)
   assert.equal(await dialog.getByText(/filled in full|No entry filled|Could not match/).count(), 0)
   assert.ok(await button(acknowledge).isDisabled())
+  responses['phoenix-intent'] = {} // A malformed close review must never prompt the wallet.
   await close.click()
   await button('Review close').waitFor()
+  await dialog.getByText(/does not match your review/).waitFor()
   assert.match(await dialog.innerText(), /Sell 3\.75 SOL/)
   assert.equal(await dialog.locator('.accept').count(), 0)
   await button('Back to ticket').click()
@@ -307,8 +309,9 @@ test('a wallet change on an older server retains the unverified ID and opens a f
   assert.deepEqual(lookups, [])
   assert.deepEqual(
     writes.map(({ key }) => key),
-    ['challenge', 'login', 'preview'],
+    ['challenge', 'login', 'preview', 'phoenix-intent'],
   )
+  assert.deepEqual(writes.at(-1).body, { action: 'close', symbol: 'SOL', netBaseLots: 375, mark: 53.21 })
   assert.deepEqual(await calls(), ['login', 'send'])
 })
 
@@ -349,6 +352,7 @@ test('a storage quota failure retains the wallet link in this ticket and the ori
   assert.deepEqual(ui.writes.slice(3), [
     { key: checkRoute, body: { signature, receiptSlot, transaction: responses.preview.transaction } },
   ])
+  responses['phoenix-intent'] = {}
   await close.click()
   await button('Review close').waitFor()
   await button('Back to ticket').click()

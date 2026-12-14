@@ -2,6 +2,7 @@ package app.trigger.seeker
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
@@ -95,7 +96,7 @@ internal class FundsSession(
     private var lastTime = 0L
     private var lastRead: Long? = null
     private var submitting = false
-    private var seenMarket: Attempt? = null
+    private var seenMarket by mutableStateOf<Attempt?>(null, referentialEqualityPolicy())
 
     fun current(now: Long = clock()) = account?.takeIf { it.current(address, now) }
 

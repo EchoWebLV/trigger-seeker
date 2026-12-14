@@ -389,7 +389,12 @@ class PhoenixFundsTest {
             assertTrue(session.canReopen(marker))
             assertFalse(first.reopening)
             assertFalse(session().canReopen(marker))
-            assertFalse(session.canReopen(marker.copy().also { it.checkReceipt { outcome } }))
+            val replacement = marker.copy().also { it.checkReceipt { outcome } }
+            assertFalse(session.canReopen(replacement))
+            session.markOutcomeSeen(replacement)
+            assertTrue(session.canReopen(replacement))
+            assertFalse(session.canReopen(marker))
+            session.markOutcomeSeen(marker)
             assertFalse(session.canReopen(Attempt.decode(marker.encode())))
             visit.open(Page.Home(Tab.Positions), "SOL", null)
             visit.open(page, "SOL", null, session.canReopen(marker))

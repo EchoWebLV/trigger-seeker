@@ -237,7 +237,6 @@ test('a changed position or an expired quote revokes consent before the wallet h
   await connect()
   await page.locator('.accountLink').click()
   await button('Close SOL position').click()
-  await button('Review close').click()
   await consent.check()
   account.positions = []
   await sign.click()

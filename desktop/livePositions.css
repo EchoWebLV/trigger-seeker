@@ -73,7 +73,7 @@ button.myInstrument:hover b {
   border-top: 1px solid var(--edge);
   padding: 11px 0;
   display: grid;
-  grid-template-columns: minmax(90px, 1.15fr) 0.8fr 1fr 1fr 1fr 1.75fr auto;
+  grid-template-columns: minmax(90px, 1.15fr) 0.8fr 1fr 1fr 1fr 1.75fr 120px;
   align-items: center;
   gap: 10px;
 }
@@ -101,21 +101,32 @@ button.myInstrument:hover b {
   font: 13px/1.5 var(--mono);
   font-variant-numeric: tabular-nums;
 }
+.myActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.myAdd,
 .myClose {
   border: 1px solid #474747;
   font-weight: 550;
   background: #1d1d1d;
   min-height: 36px;
-  padding: 6px 15px;
+  padding: 6px 12px;
   border-radius: 9px;
 }
+.myAdd {
+  background: transparent;
+  border-color: #363636;
+}
+.myAdd:hover:enabled,
 .myClose:hover:enabled {
   color: #101010;
   background: white;
 }
-@container personal (max-width: 615px) {
+@container personal (max-width: 675px) {
   .myPhoenixRow {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(124px, 1fr);
     gap: 12px 8px;
   }
   .myInstrument {
@@ -132,7 +143,7 @@ button.myInstrument:hover b {
     grid-column: 4;
     justify-self: end;
   }
-  .myClose {
+  .myActions button {
     min-height: 40px;
   }
   .myMetric {
@@ -176,18 +187,38 @@ button.myInstrument:hover b {
     width: 23px;
     height: 23px;
   }
-  .myClose {
-    padding-inline: 10px;
+  .myPhoenixRow:has(.myAdd) {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .myPhoenixRow:has(.myAdd) .myInstrument {
+    grid-column: 1 / 3;
+  }
+  .myPhoenixRow:has(.myAdd) .holdingPnl {
+    grid-column: 3 / 5;
+    justify-items: end;
+  }
+  .myPhoenixRow:has(.myAdd) .myActions {
+    grid-column: 1 / -1;
+    grid-row: 3;
+    justify-self: stretch;
+  }
+  .myActions button {
+    flex: 1;
+    padding-inline: 8px;
+    min-height: 44px;
   }
 }
 @container personal (max-width: 340px) {
+  .myPhoenixRow:has(.myAdd) .myActions {
+    grid-row: 4;
+  }
   .myMetric {
     grid-column: span 2;
   }
   .myPhoenixRow {
     column-gap: 4px;
   }
-  .myInstrument .coin {
+  .myPhoenixRow:not(:has(.myAdd)) .myInstrument .coin {
     display: none;
   }
   .myPhoenixHead b {

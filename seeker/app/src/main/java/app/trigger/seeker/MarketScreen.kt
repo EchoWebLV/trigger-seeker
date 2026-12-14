@@ -234,18 +234,11 @@ internal fun SetupCard(model: TriggerModel, setup: Setup, opportunity: Opportuni
         val symbol = opportunity?.symbol ?: model.symbol
         val room = model.room?.takeIf { it.market.symbol == symbol }
         val quote = room?.market ?: model.markets.singleOrNull { it.symbol == symbol }
-        if (opportunity != null && available) {
-            model.opportunities?.guideFor(opportunity, quote, now)?.let { guide ->
-                Gap(12.dp)
-                Rule()
-                Gap(10.dp)
-                GuideSummary(guide)
-            }
-        }
+        val guide = if (opportunity != null && available) model.opportunities?.guideFor(opportunity, quote, now) else null
         Gap(12.dp)
         Rule()
         Gap(10.dp)
-        Scorecard(setup.score)
+        if (guide == null) Scorecard(setup.score) else GuideSummary(guide, setup.score)
         val timestamp = maxOf(now, positionTime(room?.positions.orEmpty()))
         val scanTime = model.opportunities?.updated?.takeIf { opportunity != null && model.feedError == null }
         setup.currentCounts(room, symbol, timestamp, scanTime)?.let { counts ->

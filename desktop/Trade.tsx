@@ -28,10 +28,12 @@ import {
 } from './leverage'
 import { CrossEstimate, LeverageControl, StopWarning, useTicketData } from './leverageControls'
 import { LeverageSuggestion } from './LeverageSuggestion'
+import { Scorecard } from './Scorecard'
 import { allowsGuide, readGuide } from './guide'
 import { AccountLink, PhoenixPanel } from './Phoenix'
 import { pendingFunds, usePhoenixAccount, useReceipt, withWalletLock } from './phoenixAccount'
-import { currentAccount, shortfall, type Holding, type PhoenixAccount } from './funds'
+import { canClose, currentAccount, shortfall, type Holding, type PhoenixAccount } from './funds'
+import { HoldingPnl } from './HoldingPnl'
 import { orderLookup, readOrderReceipt, type OrderReceipt } from './marketReceipt'
 import { OrderStatus } from './OrderStatus'
 import './leverage.css'
@@ -72,6 +74,7 @@ type Props = {
   market: Market
   stale: boolean
   copy?: CopyItem
+  increase?: { address: string; holding: Holding }
   strategy?: Setup
   latest?: Setup
   updateSetup: (s: Setup | undefined, mode: 'paper' | 'phoenix', side: Side, amount: string) => void
@@ -82,6 +85,7 @@ type Props = {
   session: Session | null
   send: <T>(path: string, body: object, guard?: () => void) => Promise<T>
   onWallet: (draft: TradeDraft) => void
+  onPositions: () => void
   onDone: () => void
 }
 type Approval = { preview: Preview; exposure?: Exposure; revoked?: boolean }
@@ -120,6 +124,7 @@ export function Trade({
   series,
   stale,
   copy,
+  increase,
   strategy,
   latest,
   updateSetup,
@@ -130,6 +135,7 @@ export function Trade({
   session,
   send,
   onWallet,
+  onPositions,
   onDone,
 }: Props) {
   const mounted = useRef(false)
@@ -148,7 +154,7 @@ export function Trade({
   const restriction = liveRestriction(m)
   const [setupRejected, rejectSetup] = useState(false)
   const changed = !!strategy && (setupRejected || !matchesSetup(strategy, latest))
-  const [mode, choose] = useState(restriction && !draft ? 'paper' : initialMode)
+  const [mode, choose] = useState(restriction && !draft && !increase ? 'paper' : initialMode)
   const [execution, setExecution] = useState(draft?.execution ?? 'market')
   const live = mode === 'phoenix'
   const marketOrder = live && execution === 'market'
@@ -165,9 +171,13 @@ export function Trade({
   const [busy, setBusy] = useState(false)
   const sending = useRef(false)
   const [lockedMark, lockMark] = useState<number>()
-  const marketIntent = useRef<{ draft: string; revoked: boolean; market: Market; exposure: Exposure } | null>(
-    null,
-  )
+  const marketIntent = useRef<{
+    draft: string
+    revoked: boolean
+    market: Market
+    exposure: Exposure
+    entryUsd?: number
+  } | null>(null)
   const [approval, accept] = useState<Approval>()
   const [error, warn] = useState('')
   const receiptKey = 'pending:' + user?.address + ':' + m.symbol
@@ -226,6 +236,32 @@ export function Trade({
     sent && (!readVersion || orderRead?.version !== readVersion || snapshotId < orderRead.id)
   const funds = awaitingRead ? { ...snapshot, loading: true, account: undefined } : snapshot
   const { account, pending } = funds
+  const holding = account?.positions.find((p) => p.symbol === m.symbol)
+  const holdingSide = holding && (holding.netBaseLots > 0 ? 'Long' : 'Short')
+  const opposite = marketOrder && !!holdingSide && holdingSide !== side
+  // An Add ticket is scoped to the original wallet, instrument and signed size.
+  // An empty account must never turn this into an order to open a new position.
+  function sameHolding(a: PhoenixAccount) {
+    if (!increase) return true
+    const expected = increase.holding
+    const item = a.positions.find((p) => p.symbol === expected.symbol)
+    return (
+      marketOrder &&
+      a.address === increase.address &&
+      expected.symbol === m.symbol &&
+      !!item &&
+      canClose(item) &&
+      item.netBaseLots === expected.netBaseLots &&
+      item.entryUsd === expected.entryUsd &&
+      side === (item.netBaseLots > 0 ? 'Long' : 'Short')
+    )
+  }
+  const [addExpired, expireAdd] = useState(false)
+  const changedHolding =
+    !!increase && (addExpired || increase.address !== user?.address || (!!account && !sameHolding(account)))
+  useLayoutEffect(() => {
+    if (changedHolding) expireAdd(true)
+  }, [changedHolding])
   const wait = Math.max(0, Math.ceil((started + 90_000 - Date.now()) / 1000))
   const canVerify = uncertain && !unavailable && !!account && wait === 0
   const canClear =
@@ -343,6 +379,7 @@ export function Trade({
     if (pending) return 'Check previous transaction'
     if (!connected) return 'Reconnect wallet'
     if (!account) return funds.loading ? 'Checking Phoenix…' : 'Refresh Phoenix account'
+    if (opposite) return ''
     if (!account.registered) return 'Set up Phoenix'
     if (needsDeposit(account)) return 'Deposit ' + (suggested ? suggested + ' ' : '') + 'USDC'
     return !account.walletSol ? 'Check wallet SOL' : ''
@@ -362,8 +399,18 @@ export function Trade({
       needsDeposit(a)
     )
       throw Error('Your Phoenix account changed. Check available funds and review again.')
-    if (marketOrder && accountPosition(a) !== marketIntent.current?.exposure.netBaseLots)
-      throw Error('Your open position changed. Check your Phoenix account again.')
+    if (marketOrder) {
+      const currentHolding = a.positions.find((p) => p.symbol === m.symbol)
+      const intent = marketIntent.current
+      if (
+        !intent ||
+        (currentHolding?.netBaseLots ?? 0) !== intent.exposure.netBaseLots ||
+        currentHolding?.entryUsd !== intent.entryUsd
+      )
+        throw Error('Your open position changed. Check your Phoenix account again.')
+    }
+    if (changedHolding || !sameHolding(a))
+      throw Error('Your position changed. Return to Positions and start again.')
   }
   function openPanel(page: Panel) {
     set(undefined)
@@ -414,6 +461,7 @@ export function Trade({
     target: +target,
   }
   const issue =
+    (opposite ? 'Close the opposite position before opening this side.' : '') ||
     sizingIssue(request, config, live, exposure) ||
     (marketOrder && exposure && account && accountPosition(account) !== exposure.netBaseLots
       ? 'Waiting for your latest Phoenix position.'
@@ -539,6 +587,7 @@ export function Trade({
     if (!intent || intent.revoked) return
     if (
       intent.draft !== draftKey ||
+      changedHolding ||
       !marketOrder ||
       sent ||
       panel ||
@@ -795,7 +844,13 @@ export function Trade({
       } else if (user?.address) {
         if (marketOrder) {
           if (!exposure) throw Error('Waiting for fresh Phoenix positions.')
-          marketIntent.current = { draft: draftKey, revoked: false, market: m, exposure }
+          marketIntent.current = {
+            draft: draftKey,
+            revoked: false,
+            market: m,
+            exposure,
+            entryUsd: holding?.entryUsd,
+          }
           lockMark(reference)
           const quote = await getQuote()
           await openLive(user.address, quote)
@@ -855,6 +910,7 @@ export function Trade({
           return
         recordOrder(null)
         seenOrders.get(session)?.delete(receiptKey)
+        if (increase && !automatic && settled && unsaved) return onPositions()
         setLastOrder(marketReceipt && settled ? { session, outcome: settled } : undefined)
         if (!automatic) setLeverage(1)
       })
@@ -883,6 +939,7 @@ export function Trade({
       <>
         <OrderStatus
           symbol={m.symbol}
+          onPositions={onPositions}
           marker={marker}
           unsaved={unsaved}
           lookup={lookup}
@@ -922,7 +979,7 @@ export function Trade({
             {error}
           </p>
         )}
-        {(!marketReceipt || settled || uncertain) && (
+        {(!increase || !marketReceipt || !settled || unsaved) && (!marketReceipt || settled || uncertain) && (
           <button
             key={JSON.stringify([orderVersion, receiptStatus.state, canClear])}
             type="button"
@@ -933,13 +990,26 @@ export function Trade({
             {clearing
               ? 'Checking Phoenix…'
               : settled
-                ? 'New order'
+                ? increase && unsaved
+                  ? 'Finish and view positions'
+                  : 'New order'
                 : marketReceipt
                   ? 'I checked my wallet · New ticket'
                   : 'Clear checked order'}
           </button>
         )}
       </>
+    )
+  if (changedHolding || (increase && restriction))
+    return (
+      <div className="note">
+        <p role="status">
+          {restriction || 'Your position or wallet changed. Check Positions before adding.'}
+        </p>
+        <button type="button" className="primary wide" onClick={onPositions}>
+          View positions
+        </button>
+      </div>
     )
   function actionLabel() {
     if (busy) return marketOrder ? 'Checking Phoenix…' : 'Please wait…'
@@ -949,12 +1019,12 @@ export function Trade({
     if (copyExpired) return 'Review expired'
     if (priceStale) return 'Waiting for fresh prices'
     if (!live) return 'Open paper ' + side.toLowerCase()
-    if (marketOrder) return 'Open ' + side.toLowerCase() + ' on Phoenix'
+    if (marketOrder) return (increase ? 'Add to ' : 'Open ') + side.toLowerCase() + ' on Phoenix'
     if (!preview) return 'Review limit order'
     return remaining ? 'Review in wallet · ' + remaining + 's' : 'Refresh preview'
   }
   return (
-    <form className="tradeForm" onSubmit={(e) => e.preventDefault()}>
+    <form className="tradeForm" data-market={marketOrder} onSubmit={(e) => e.preventDefault()}>
       {lastOrder && lastOrder.session === session && (
         <small className="tradeGuide" role="status">
           Last {m.symbol} market order{' '}
@@ -1029,320 +1099,431 @@ export function Trade({
       )}
       {!preview ? (
         <fieldset disabled={busy} onChange={() => warn('')}>
-          <div className="pills large tradeMode" role="group" aria-label="Trade mode">
-            <button
-              type="button"
-              aria-pressed={live}
-              disabled={!!restriction}
-              aria-describedby={restriction ? 'liveRestriction' : undefined}
-              onClick={() => {
-                if (!live) {
-                  setLeverage(1)
-                  setRiskMode(false)
-                }
-                choose('phoenix')
-                warn('')
-              }}
-            >
-              Phoenix · Live
-            </button>
-            <button
-              type="button"
-              aria-pressed={!live}
-              onClick={() => {
-                if (live) {
-                  setLeverage(1)
-                  setRiskMode(false)
-                }
-                choose('paper')
-                warn('')
-              }}
-            >
-              Paper trade
-            </button>
-          </div>
-          {live &&
-            !restriction &&
-            (wallet ? (
-              <AccountLink state={funds} open={() => openPanel('overview')} />
-            ) : (
-              <small className="tradeGuide">Trade real USDC. Approve each order in your wallet.</small>
-            ))}
-          {live && !restriction && (
-            <div className="orderType">
-              <div className="pills" role="group" aria-label="Order type">
-                {(['market', 'limit'] as const).map((kind) => (
+          <div className="ticketGrid">
+            <div className="ticketSizing">
+              {increase ? (
+                <div className="addHeading">
+                  <span className={'side ' + side}>{side}</span>
+                  <span>Phoenix · Live · Market</span>
+                </div>
+              ) : (
+                <div className="pills large tradeMode" role="group" aria-label="Trade mode">
                   <button
                     type="button"
-                    key={kind}
-                    aria-pressed={kind === execution}
+                    aria-pressed={live}
+                    disabled={!!restriction}
+                    aria-describedby={restriction ? 'liveRestriction' : undefined}
                     onClick={() => {
-                      if (kind === execution) return
-                      setExecution(kind)
-                      setRiskMode(false)
+                      if (!live) {
+                        setLeverage(1)
+                        setRiskMode(false)
+                      }
+                      choose('phoenix')
                       warn('')
                     }}
                   >
-                    {kind === 'market' ? 'Market' : 'Limit'}
+                    Phoenix · Live
                   </button>
-                ))}
-              </div>
-              <div className="right">
-                <small>Phoenix mark</small>
-                <strong>{currentMark(m) ? '$' + (marketOrder ? reference : m.mark) : 'Unavailable'}</strong>
-              </div>
-            </div>
-          )}
-          {strategy ? (
-            <div className="orderSetup">
-              <h3>
-                {strategy.name} · <span className={'side ' + strategy.side}>{strategy.side}</span>
-              </h3>
-              <p>{strategy.ta}</p>
-            </div>
-          ) : (
-            !copy && (
-              <div className="sides">
-                {(['Long', 'Short'] as const).map((s) => (
-                  <button type="button" key={s} onClick={() => switchSide(s)} aria-pressed={s === side}>
-                    {s}
+                  <button
+                    type="button"
+                    aria-pressed={!live}
+                    onClick={() => {
+                      if (live) {
+                        setLeverage(1)
+                        setRiskMode(false)
+                      }
+                      choose('paper')
+                      warn('')
+                    }}
+                  >
+                    Paper trade
                   </button>
-                ))}
-              </div>
-            )
-          )}
-          {exits && !marketOrder && (
-            <div className="pills riskSwitch">
-              <button type="button" aria-pressed={!risk} onClick={() => setRiskMode(false)}>
-                Order value
-              </button>
-              <button
-                type="button"
-                aria-pressed={risk}
-                onClick={() => {
-                  setLeverage(1)
-                  setRiskMode(true)
-                }}
-              >
-                Dollar risk
-              </button>
-            </div>
-          )}
-          <div className="budgetRow">
-            <label>
-              {risk
-                ? 'Risk at stop (USD)'
-                : marketOrder
-                  ? 'Amount (USD)'
-                  : leverage > 1
-                    ? 'Sizing amount (USD)'
-                    : 'Order value (USD)'}
-              <input
-                type="number"
-                inputMode="decimal"
-                step="0.01"
-                min={risk ? 0.01 : 1}
-                required
-                max={risk || live ? 100000 : 1000000}
-                value={risk ? budget : order}
-                onChange={(e) => (risk ? setBudget : amount)(e.target.value)}
-              />
-            </label>
-            {!oversized && reference > 0 && (
-              <div className={marketOrder ? 'right ticketEstimates' : 'right'}>
-                <small>{risk ? 'Order value' : marketOrder ? 'Requested value' : 'Estimated size'}</small>
-                <b>{risk || marketOrder ? '$' + number(usd) : number(usd / reference, 5) + ' ' + m.symbol}</b>
-              </div>
-            )}
-          </div>
-          {estimate ? (
-            <small className="roundedOrder" data-size={estimate.size} data-value={estimate.usd}>
-              <span>After lot rounding</span>
-              <strong>
-                {estimate.size.toLocaleString('en-US', { maximumFractionDigits: 8 })} {m.symbol} ≈ $
-                {number(estimate.usd)}
-              </strong>
-            </small>
-          ) : (
-            !oversized && prices && <small data-tone="loss">Below one Phoenix lot.</small>
-          )}
-          {oversized && (
-            <small data-tone="loss">
-              {!risk && usd === 0 ? (
-                'Enter an amount of at least $1 with up to two decimal places.'
-              ) : (
-                <>
-                  Choose an order value of $1 to {live ? '$100,000' : '$1,000,000'}
-                  {risk ? ' by adjusting risk or stop distance' : ''}.
-                </>
-              )}
-            </small>
-          )}
-          <LeverageControl
-            value={leverage}
-            maximum={maximum}
-            risk={risk}
-            change={(n) => {
-              setLeverage(n)
-              warn('')
-            }}
-            notice={leverageNotice()}
-          />
-          {guide && (
-            <LeverageSuggestion
-              key={marketOrder ? reference : undefined}
-              guide={stopPct > guide.stopPct ? { ...guide, stopPct } : guide}
-              selected={leverage}
-              apply={() => {
-                if (!guide.leverage || guide !== ticketGuide() || !sameSession(session, activeSession()))
-                  return
-                setLeverage(guide.leverage)
-                warn('')
-              }}
-            />
-          )}
-          {exits && (
-            <>
-              <div className={marketOrder ? 'tradeInputs marketExits' : 'tradeInputs'}>
-                {!marketOrder && (
-                  <label>
-                    {live ? 'Limit' : tokenized ? 'Reference' : 'Spot'} ($)
-                    <input
-                      type="number"
-                      inputMode="decimal"
-                      step="any"
-                      min={0}
-                      required
-                      readOnly={!live || !!strategy}
-                      value={live ? entry : Number(m.price.toPrecision(7))}
-                      onChange={(e) => limit(e.target.value)}
-                    />
-                  </label>
-                )}
-                <label className="Stop">
-                  {marketOrder ? 'Stop loss ($)' : 'Stop ($)'}
-                  <input
-                    type="number"
-                    inputMode="decimal"
-                    min={0}
-                    required
-                    step="any"
-                    value={stop}
-                    onChange={(e) => cut(e.target.value)}
-                  />
-                </label>
-                <label className="Target">
-                  {marketOrder ? 'Take profit ($)' : 'Target ($)'}
-                  <input
-                    type="number"
-                    inputMode="decimal"
-                    min={0}
-                    required
-                    step="any"
-                    value={target}
-                    onChange={(e) => take(e.target.value)}
-                  />
-                </label>
-              </div>
-              {invalid && !priceStale && (
-                <small data-tone="loss">
-                  Place the stop {side === 'Long' ? 'below' : 'above'} {marketOrder ? 'the mark' : 'entry'}{' '}
-                  and the target {side === 'Long' ? 'above' : 'below'}{' '}
-                  {marketOrder ? 'the worst entry price after rounding' : 'entry'}. All prices must be
-                  positive.
-                </small>
-              )}
-            </>
-          )}
-          {!invalid && !oversized && reference > 0 && projection && (
-            <div className="ticketEstimates" aria-live="polite">
-              {!risk && !marketOrder && (
-                <div>
-                  <small>Position value</small>
-                  <b>${number(usd)}</b>
                 </div>
               )}
-              {exits ? (
-                <Projection {...projection} />
+              {live &&
+                !restriction &&
+                (wallet ? (
+                  <AccountLink state={funds} open={() => openPanel('overview')} />
+                ) : (
+                  <small className="tradeGuide">Trade real USDC. Approve each order in your wallet.</small>
+                ))}
+              {live && !restriction && (
+                <div className="orderType">
+                  {increase ? (
+                    <strong>Additional size</strong>
+                  ) : (
+                    <div className="pills" role="group" aria-label="Order type">
+                      {(['market', 'limit'] as const).map((kind) => (
+                        <button
+                          type="button"
+                          key={kind}
+                          aria-pressed={kind === execution}
+                          onClick={() => {
+                            if (kind === execution) return
+                            setExecution(kind)
+                            setRiskMode(false)
+                            warn('')
+                          }}
+                        >
+                          {kind === 'market' ? 'Market' : 'Limit'}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  <div className="right">
+                    <small>Phoenix mark</small>
+                    <strong>
+                      {currentMark(m) ? '$' + (marketOrder ? reference : m.mark) : 'Unavailable'}
+                    </strong>
+                  </div>
+                </div>
+              )}
+              {marketOrder && holding && (
+                <div className="ticketHolding">
+                  <div>
+                    <b>
+                      <span className={'side ' + holdingSide}>{holdingSide}</span>{' '}
+                      {holding.size.toLocaleString('en-US', { maximumFractionDigits: 12 })} {m.symbol}
+                    </b>
+                    <HoldingPnl holding={holding} inline />
+                  </div>
+                  {increase ? (
+                    <button type="button" className="link" onClick={onPositions}>
+                      View positions
+                    </button>
+                  ) : (
+                    canClose(holding) && (
+                      <button
+                        type="button"
+                        key={holding.netBaseLots}
+                        aria-label={'Close ' + m.symbol + ' position'}
+                        className="secondary"
+                        disabled={!!pending}
+                        onClick={() => openPanel(holding)}
+                      >
+                        Close
+                      </button>
+                    )
+                  )}
+                </div>
+              )}
+              {strategy ? (
+                <div className="orderSetup">
+                  <h3>
+                    {strategy.name} · <span className={'side ' + strategy.side}>{strategy.side}</span>
+                  </h3>
+                  <p>{strategy.ta}</p>
+                </div>
               ) : (
-                <>
-                  <div>
-                    <small>1% adverse move</small>
-                    <b data-tone="loss">{currency(-usd / 100)}</b>
+                !copy &&
+                !increase && (
+                  <div className="sides">
+                    {(['Long', 'Short'] as const).map((s) => (
+                      <button type="button" key={s} onClick={() => switchSide(s)} aria-pressed={s === side}>
+                        {s}
+                      </button>
+                    ))}
                   </div>
-                  <div>
-                    <small>Exit</small>
-                    <b>Manual close</b>
+                )
+              )}
+              {exits && !marketOrder && (
+                <div className="pills riskSwitch">
+                  <button type="button" aria-pressed={!risk} onClick={() => setRiskMode(false)}>
+                    Order value
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={risk}
+                    onClick={() => {
+                      setLeverage(1)
+                      setRiskMode(true)
+                    }}
+                  >
+                    Dollar risk
+                  </button>
+                </div>
+              )}
+              <div className="budgetRow">
+                <label>
+                  {risk
+                    ? 'Risk at stop (USD)'
+                    : marketOrder
+                      ? 'Amount (USD)'
+                      : leverage > 1
+                        ? 'Sizing amount (USD)'
+                        : 'Order value (USD)'}
+                  <input
+                    type="number"
+                    inputMode="decimal"
+                    step="0.01"
+                    min={risk ? 0.01 : 1}
+                    required
+                    max={risk || live ? 100000 : 1000000}
+                    value={risk ? budget : order}
+                    onChange={(e) => (risk ? setBudget : amount)(e.target.value)}
+                  />
+                </label>
+                {!oversized && reference > 0 && (
+                  <div className={marketOrder ? 'right ticketEstimates' : 'right'}>
+                    <small>
+                      {risk
+                        ? 'Order value'
+                        : marketOrder
+                          ? 'Requested value · ' + leverage + '×'
+                          : 'Estimated size'}
+                    </small>
+                    <b>
+                      {risk || marketOrder ? '$' + number(usd) : number(usd / reference, 5) + ' ' + m.symbol}
+                    </b>
                   </div>
-                </>
+                )}
+              </div>
+              {marketOrder && (
+                <div className="ticketAmounts" role="group" aria-label="Amount presets">
+                  {[10, 25, 50, 100].map((value) => (
+                    <button
+                      key={value}
+                      type="button"
+                      aria-pressed={+order === value}
+                      onClick={() => {
+                        amount(String(value))
+                        warn('')
+                      }}
+                    >
+                      ${value}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {estimate ? (
+                <small className="roundedOrder" data-size={estimate.size} data-value={estimate.usd}>
+                  <span>After lot rounding</span>
+                  <strong>
+                    {estimate.size.toLocaleString('en-US', { maximumFractionDigits: 8 })} {m.symbol} ≈ $
+                    {number(estimate.usd)}
+                  </strong>
+                </small>
+              ) : (
+                !oversized && prices && <small data-tone="loss">Below one Phoenix lot.</small>
+              )}
+              {estimate && holding && holdingSide === side && !blocked && !invalid && (
+                <small className="combinedSize">
+                  <b>
+                    After fill ·{' '}
+                    {(holding.size + estimate.size).toLocaleString('en-US', { maximumFractionDigits: 12 })}{' '}
+                    {m.symbol}
+                  </b>
+                  Exit orders and estimated profit or loss cover only the added size.
+                </small>
+              )}
+              {oversized && (
+                <small data-tone="loss">
+                  {!risk && usd === 0 ? (
+                    'Enter an amount of at least $1 with up to two decimal places.'
+                  ) : (
+                    <>
+                      Choose an order value of $1 to {live ? '$100,000' : '$1,000,000'}
+                      {risk ? ' by adjusting risk or stop distance' : ''}.
+                    </>
+                  )}
+                </small>
+              )}
+              <LeverageControl
+                value={leverage}
+                maximum={maximum}
+                risk={risk}
+                change={(n) => {
+                  setLeverage(n)
+                  warn('')
+                }}
+                notice={leverageNotice()}
+              />
+              {guide ? (
+                <LeverageSuggestion
+                  key={JSON.stringify([
+                    marketOrder ? reference : null,
+                    side,
+                    guide.leverage,
+                    guide.strength,
+                    guide.reason,
+                    guide.cap,
+                    latest?.score,
+                  ])}
+                  guide={stopPct > guide.stopPct ? { ...guide, stopPct } : guide}
+                  score={latest?.score}
+                  selected={leverage}
+                  apply={() => {
+                    if (!guide.leverage || guide !== ticketGuide() || !sameSession(session, activeSession()))
+                      return
+                    setLeverage(guide.leverage)
+                    warn('')
+                  }}
+                />
+              ) : (
+                strategy &&
+                !changed &&
+                latest && (
+                  <div className="ticketReplay">
+                    <Scorecard stats={latest.score} short />
+                    <small>Strategy history at 1×, across both directions. Custom exits are excluded.</small>
+                  </div>
+                )
               )}
             </div>
-          )}
-          {exits && !invalid && !oversized && projection && (
-            <StopWarning
-              loss={Math.abs(projection.entry - projection.stop) * projection.size}
-              sizingUsd={sizing.sizingUsd}
-            />
-          )}
-          {marketOrder && prices && (
-            <div className="marketTerms">
-              <strong>
-                Full fill or cancel · {side === 'Long' ? 'Max' : 'Min'} entry {exact(prices.limit)}
-              </strong>
-              <small>
-                Up to 0.30% against the rounded mark of {exact(prices.entry)}. Size and fill can vary with
-                rounding and price.
-              </small>
-              <small>
-                Take profit uses a limit. Stop loss allows 1% slippage. Both use the Phoenix mark and can fail
-                to fill. Trading and network fees apply.
-              </small>
-            </div>
-          )}
-          {exits && (
-            <ExitChart
-              series={series}
-              side={side}
-              entry={reference}
-              target={+target}
-              stop={+stop}
-              move={(k, n) => (k === 'TP' ? take : cut)(String(n))}
-              reset={() => {
-                const base = strategy?.limit || m.mark || m.price
-                const levels = defaultExits(base, side)
-                limit(String(base))
-                cut(String(strategy?.stop || levels.stop))
-                take(String(strategy?.target || levels.target))
-              }}
-            />
-          )}
-          {live ? (
-            <>
-              {account?.registered && account.collateralUsd > 0 && (
+            <div className="ticketOutcome">
+              {exits && (
+                <>
+                  <div className={marketOrder ? 'tradeInputs marketExits' : 'tradeInputs'}>
+                    {!marketOrder && (
+                      <label>
+                        {live ? 'Limit' : tokenized ? 'Reference' : 'Spot'} ($)
+                        <input
+                          type="number"
+                          inputMode="decimal"
+                          step="any"
+                          min={0}
+                          required
+                          readOnly={!live || !!strategy}
+                          value={live ? entry : Number(m.price.toPrecision(7))}
+                          onChange={(e) => limit(e.target.value)}
+                        />
+                      </label>
+                    )}
+                    <label className="Stop">
+                      {marketOrder ? 'Stop loss ($)' : 'Stop ($)'}
+                      <input
+                        type="number"
+                        inputMode="decimal"
+                        min={0}
+                        required
+                        step="any"
+                        value={stop}
+                        onChange={(e) => cut(e.target.value)}
+                      />
+                    </label>
+                    <label className="Target">
+                      {marketOrder ? 'Take profit ($)' : 'Target ($)'}
+                      <input
+                        type="number"
+                        inputMode="decimal"
+                        min={0}
+                        required
+                        step="any"
+                        value={target}
+                        onChange={(e) => take(e.target.value)}
+                      />
+                    </label>
+                  </div>
+                  {invalid && !priceStale && (
+                    <small data-tone="loss">
+                      Place the stop {side === 'Long' ? 'below' : 'above'}{' '}
+                      {marketOrder ? 'the mark' : 'entry'} and the target{' '}
+                      {side === 'Long' ? 'above' : 'below'}{' '}
+                      {marketOrder ? 'the worst entry price after rounding' : 'entry'}. All prices must be
+                      positive.
+                    </small>
+                  )}
+                </>
+              )}
+              {!invalid && !oversized && reference > 0 && projection && (
+                <div className="ticketEstimates" aria-live="polite">
+                  {!risk && !marketOrder && (
+                    <div>
+                      <small>Position value</small>
+                      <b>${number(usd)}</b>
+                    </div>
+                  )}
+                  {exits ? (
+                    <Projection {...projection} />
+                  ) : (
+                    <>
+                      <div>
+                        <small>1% adverse move</small>
+                        <b data-tone="loss">{currency(-usd / 100)}</b>
+                      </div>
+                      <div>
+                        <small>Exit</small>
+                        <b>Manual close</b>
+                      </div>
+                    </>
+                  )}
+                </div>
+              )}
+              {exits && !invalid && !oversized && projection && (
+                <StopWarning
+                  loss={Math.abs(projection.entry - projection.stop) * projection.size}
+                  sizingUsd={sizing.sizingUsd}
+                />
+              )}
+              {marketOrder && account?.registered && account.collateralUsd > 0 && (
                 <CrossEstimate
                   exposure={exposure}
                   side={side}
-                  usd={!oversized && !invalid ? (marketOrder ? estimate?.usd : usd) : undefined}
+                  usd={!oversized && !invalid ? estimate?.usd : undefined}
                   wallet={wallet}
                   unavailable={exposureStatus}
                 />
               )}
-              <small>
-                {marketOrder
-                  ? 'Estimates use whole lots and the rounded Phoenix mark.'
-                  : 'A passive limit can rest without filling. Stops can fail.'}{' '}
-                Your full cross collateral is at risk. Estimates exclude fees, funding, gaps and slippage.
-              </small>
-            </>
-          ) : (
-            <small>
-              Public simulation at {tokenized ? 'the tokenized reference price' : 'CoinGecko spot'}. Simulated
-              sizing only. No funds, liquidation, fees or funding.{' '}
-              {strategy
-                ? 'Closes at the first observed price past an exit. Gaps or delays can exceed the risk estimate.'
-                : 'Close manually in Positions.'}
-            </small>
-          )}
+              {marketOrder && prices && (
+                <div className="marketTerms">
+                  <strong>
+                    Full fill or cancel · {side === 'Long' ? 'Max' : 'Min'} entry {exact(prices.limit)}
+                  </strong>
+                  <small>
+                    Up to 0.30% from the rounded mark of {exact(prices.entry)}. Estimates use whole lots and
+                    exclude fees, funding, gaps and slippage.
+                  </small>
+                  <small>
+                    Phoenix mark triggers both exits. Take profit uses a limit. Stop loss allows 1% slippage.
+                    Either can fail to fill.
+                  </small>
+                </div>
+              )}
+              {exits && (
+                <ExitChart
+                  series={series}
+                  side={side}
+                  entry={reference}
+                  target={+target}
+                  stop={+stop}
+                  move={(k, n) => (k === 'TP' ? take : cut)(String(n))}
+                  reset={() => {
+                    const base = strategy?.limit || m.mark || m.price
+                    const levels = defaultExits(base, side)
+                    limit(String(base))
+                    cut(String(strategy?.stop || levels.stop))
+                    take(String(strategy?.target || levels.target))
+                  }}
+                />
+              )}
+              {!marketOrder &&
+                (live ? (
+                  <>
+                    {account?.registered && account.collateralUsd > 0 && (
+                      <CrossEstimate
+                        exposure={exposure}
+                        side={side}
+                        usd={!oversized && !invalid ? usd : undefined}
+                        wallet={wallet}
+                        unavailable={exposureStatus}
+                      />
+                    )}
+                    <small>
+                      A passive limit can rest without filling. Stops can fail. Your full cross collateral is
+                      at risk. Estimates exclude fees, funding, gaps and slippage.
+                    </small>
+                  </>
+                ) : (
+                  <small>
+                    Public simulation at {tokenized ? 'the tokenized reference price' : 'CoinGecko spot'}.
+                    Simulated sizing only. No funds, liquidation, fees or funding.{' '}
+                    {strategy
+                      ? 'Closes at the first observed price past an exit. Gaps or delays can exceed the risk estimate.'
+                      : 'Close manually in Positions.'}
+                  </small>
+                ))}
+            </div>
+          </div>
         </fieldset>
       ) : (
         <>
@@ -1448,6 +1629,7 @@ export function Trade({
           ) : !account.walletSol ? (
             <small>Add SOL to your wallet for network fees.</small>
           ) : (
+            !opposite &&
             needsDeposit(account) && (
               <small>Wallet · {account.walletUsd} USDC. Review a deposit separately before trading.</small>
             )
@@ -1457,20 +1639,29 @@ export function Trade({
             {error}
           </p>
         )}
-        {blocked && !step && !oversized && !invalid && (preview || !overCollateral) && (
+        {blocked && !step && (opposite || (!oversized && !invalid && (preview || !overCollateral))) && (
           <small className="sizingWarning" role="status" data-tone="loss">
             {issue}
           </small>
         )}
         {marketOrder && !changed && !priceStale && !copyExpired && !restriction && !step && (
           <small className="liveWarning">
-            {prices && !blocked && !invalid && !oversized && (
-              <b>
-                Full fill or cancel · {side === 'Long' ? 'Max' : 'Min'} {exact(prices.limit)} · 0.30% cap
+            {prices && estimate && !blocked && !invalid && !oversized && (
+              <b className="liveSummary">
+                <span>
+                  {holdingSide === side && 'Add '}
+                  {estimate.size} {m.symbol} · {leverage}×
+                </span>
+                <span>
+                  {side === 'Long' ? 'Max' : 'Min'} entry {exact(prices.limit)}
+                </span>
+                <span data-tone="loss">
+                  At stop {currency(-Math.abs(estimate.stop - estimate.entry) * estimate.size)}
+                </span>
               </b>
             )}
-            <strong>Real money</strong> · All cross collateral is at risk. Fees, funding and account rent may
-            apply. Approve in wallet.
+            <strong>Real money</strong> · All cross collateral is at risk. Fees, funding and rent may apply.
+            Approve in wallet.
           </small>
         )}
         <button
@@ -1478,6 +1669,8 @@ export function Trade({
             mode,
             execution,
             side,
+            marketOrder ? holding?.netBaseLots : null,
+            marketOrder ? holding?.entryUsd : null,
             step,
             preview ? (remaining ? 'approve' : 'refresh') : 'open',
             marketOrder ? draftKey : null,

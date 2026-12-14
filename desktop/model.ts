@@ -44,7 +44,7 @@ export type Thread = {
   reactions: { emoji: string; count: number; mine: boolean }[]
   comments: { id: string; author: User; text: string; created: number }[]
 }
-export type Score = { trades: number; winRate: number; mean: number; drawdown: number }
+export type Score = { trades: number; losses?: number; winRate: number; mean: number; drawdown: number }
 export type Signal = {
   id: string
   setupId: string

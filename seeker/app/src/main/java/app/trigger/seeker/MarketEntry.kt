@@ -6,6 +6,7 @@ import java.math.RoundingMode
 internal const val STALE_MARK = "Refresh the Phoenix mark before opening an order."
 internal const val MOVED_MARK = "The market moved beyond the price protection. Review the latest mark."
 internal const val MARKET_EXITS = "Widen the exits to cover the mark and worst fill after tick rounding."
+internal const val HOLDING_CHANGED = "Your holding changed. Check Positions before trading."
 internal const val OPPOSITE_POSITION = "You have an opposite position. Check your private Phoenix positions before opening this side."
 
 internal fun freshMarkTime(markTime: Long, now: Long) = markTime > 0 && now - markTime in -5_000L until 20_000L

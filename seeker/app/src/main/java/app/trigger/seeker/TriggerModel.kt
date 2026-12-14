@@ -230,10 +230,11 @@ class TriggerModel(application: Application) : AndroidViewModel(application) {
 
     private fun viewedMarket() = attempt?.takeIf { funds?.canReopen(it) == true }
 
-    private fun navigate(pages: List<Page>, sessionChanged: Boolean = false) {
+    private fun navigate(pages: List<Page>, sessionChanged: Boolean = false, addingTo: HoldingKey? = null) {
         history = pages
         if (fundsPanel?.inTicket == true) fundsPanel = null
-        ticketVisit.open(page, symbol, room?.market, reopening = !sessionChanged && viewedMarket() != null)
+        ticketVisit.open(page, symbol, room?.market, reopening = !sessionChanged && viewedMarket() != null,
+            addingTo = addingTo)
     }
 
     val canBack get() = history.size > 1 || page != Page.Home(Tab.Home)
@@ -1075,6 +1076,33 @@ class TriggerModel(application: Application) : AndroidViewModel(application) {
             panel === fundsPanel && store.matches(api)) { "Wallet session changed." }
     }
 
+    internal val canAddPosition get() = attempt == null || viewedMarket() != null
+
+    // Fetch a fresh room before displaying a manual same-side market ticket. This
+    // navigation never starts an order and never copies a trader's existing size.
+    internal fun addPosition(session: FundsSession, position: WalletPosition, panel: FundsPanel? = null) {
+        val source = page
+        val marker = attempt
+        fun current() = funds === session && session.address == user?.address && !session.pending &&
+            fundsPanel === panel && panel?.review == null && panel?.inTicket != true && page === source &&
+            attempt === marker && canAddPosition && (source !is Page.Trade || marker != null)
+        if (busy || position.market == null || !current()) return
+        notificationNavigation.cancel()
+        runAction { api ->
+            val doc = api.get("room/${segment(position.symbol)}?range=1D")
+            val next = doc.room()
+            if (api !== service || !current() || !store.matches(api)) return@runAction
+            require(session.current()?.holding(position.symbol) == position.identity) {
+                HOLDING_CHANGED
+            }
+            val now = System.currentTimeMillis()
+            require(next.hasFreshQuote(now) && next.market.freshMark(position.symbol, now)) { STALE_MARK }
+            selectResolvedRoom(doc, next)
+            fundsPanel = null
+            navigate(listOf(Page.Home(Tab.Positions), Page.Trade(null)), addingTo = position.identity)
+        }
+    }
+
     internal fun reviewClose(session: FundsSession, position: WalletPosition) {
         if (busy || fundsPanel != null || funds !== session || session.pending || position.market == null) return
         openFunds()
@@ -1096,6 +1124,17 @@ class TriggerModel(application: Application) : AndroidViewModel(application) {
 
     internal fun submitFunds(host: ComponentActivity, session: FundsSession, panel: FundsPanel,
                              preview: FundsPreview) = runAction(host.lifecycleScope) { api ->
+        if (preview.request.action == FundsAction.Close) {
+            host.lifecycle.withForegroundApproval("Close interrupted. Review the position again.") { checkForeground ->
+                sendFunds(host, api, session, panel, preview, checkForeground)
+            }
+        } else sendFunds(host, api, session, panel, preview) {}
+    }
+
+    private suspend fun sendFunds(
+        host: ComponentActivity, api: Api, session: FundsSession, panel: FundsPanel,
+        preview: FundsPreview, checkForeground: () -> Unit,
+    ) {
         checkFundsSession(api, session, panel)
         require(preview.address == session.address) { FUNDS_CHANGED }
         preview.claim()
@@ -1109,12 +1148,16 @@ class TriggerModel(application: Application) : AndroidViewModel(application) {
             preview.check(fresh, System.currentTimeMillis())
         }
         checkHandoff()
+        checkForeground()
         val registration = preview.request.action == FundsAction.Register
         awaitingWallet = true
         try {
             session.dispatch(preview.request.action) { gate ->
                 host.lifecycle.withResumed { }
-                gate.check { checkHandoff() }
+                gate.check {
+                    checkHandoff()
+                    checkForeground()
+                }
                 val result = wallet.transact(host) { auth ->
                     gate.check(signing = true) {
                         checkHandoff()
@@ -1168,6 +1211,8 @@ class TriggerModel(application: Application) : AndroidViewModel(application) {
             require(fundsPanel == null && ticketDraft(active)?.matchesMarket(ticket) == true) {
                 "The market order changed. Review the current ticket."
             }
+            require(ticketDraft(active)?.additionMatches(balances) == true) { HOLDING_CHANGED }
+            ticket.requireMarketHolding(balances)
             balances.marketPositionIssue(symbol, ticket.side, monitor.limits.account)?.let {
                 throw IllegalArgumentException(it)
             }
@@ -1191,20 +1236,9 @@ class TriggerModel(application: Application) : AndroidViewModel(application) {
     internal fun openMarket(host: ComponentActivity, ticket: Ticket, monitor: TicketMonitor) =
         runAction(host.lifecycleScope) { api ->
             require(ticket.market)
-            var interrupted = host.lifecycle.currentState != Lifecycle.State.RESUMED
-            val observer = LifecycleEventObserver { _, event ->
-                if (event == Lifecycle.Event.ON_PAUSE) interrupted = true
-            }
-            host.lifecycle.addObserver(observer)
-            try {
+            host.lifecycle.withForegroundApproval("Market order interrupted. Review it again before opening your wallet.") { check ->
                 val preview = prepareOrder(api, ticket, monitor)
-                approveOrder(host, api, preview, monitor) {
-                    require(!interrupted && host.lifecycle.currentState == Lifecycle.State.RESUMED) {
-                        "Market order interrupted. Review it again before opening your wallet."
-                    }
-                }
-            } finally {
-                host.lifecycle.removeObserver(observer)
+                approveOrder(host, api, preview, monitor, check)
             }
         }
 
@@ -1349,5 +1383,19 @@ class TriggerModel(application: Application) : AndroidViewModel(application) {
             notice(if (ticket.market) "Submitted. Checking market order confirmation."
                 else "Submitted. Check fills on Phoenix before choosing to share.")
         }
+    }
+}
+
+// Only check before wallet.transact. Pausing because the wallet opened is expected.
+internal suspend fun Lifecycle.withForegroundApproval(reason: String, action: suspend (() -> Unit) -> Unit) {
+    var interrupted = currentState != Lifecycle.State.RESUMED
+    val observer = LifecycleEventObserver { _, event ->
+        if (event == Lifecycle.Event.ON_PAUSE) interrupted = true
+    }
+    addObserver(observer)
+    try {
+        action { require(!interrupted && currentState == Lifecycle.State.RESUMED) { reason } }
+    } finally {
+        removeObserver(observer)
     }
 }
