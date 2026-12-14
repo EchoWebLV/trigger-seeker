@@ -35,7 +35,7 @@ export function sendRelease(path, root, req, res) {
   if (!existsSync(file)) {
     res
       .writeHead(302, {
-        Location: 'https://github.com/EchoWebLV/trigger-seeker/releases/download/v1.4.0' + path,
+        Location: 'https://github.com/EchoWebLV/trigger-seeker/releases/download/v1.5.0' + path,
       })
       .end()
     return true

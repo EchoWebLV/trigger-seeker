@@ -71,6 +71,10 @@ internal fun Page.profileToRefresh(symbol: String, viewer: String?): String? = w
 internal fun Page.keepGuestInputs(before: User?, after: User?, sameOrigin: Boolean) =
     this is Page.Trade && sameOrigin && before == null && after?.wallet == false
 
+// Market prices are public, but only within the server that supplied them.
+internal fun List<Market>.forServer(origin: String, nextOrigin: String): List<Market> =
+    if (origin == nextOrigin) this else emptyList()
+
 internal fun interruptedWalletLogin(e: Exception) = when (e) {
     is ServerError -> false
     is IOException, is TimeoutException -> true
@@ -116,6 +120,10 @@ class TriggerModel(application: Application) : AndroidViewModel(application) {
         private set
     internal var news by mutableStateOf(NewsReader(origin, viewModelScope))
         private set
+    internal var bookmarks by mutableStateOf(store.bookmarks())
+        private set
+    private var newsScanAfter = 0L
+    private var marketJob: Job? = null
     var room by mutableStateOf(store.lastChart())
         private set
     var markets by mutableStateOf(emptyList<Market>())
@@ -236,8 +244,93 @@ class TriggerModel(application: Application) : AndroidViewModel(application) {
     internal fun openNews(market: String? = null, calendar: Boolean = false) {
         if (busy) return
         news.section = if (calendar) NewsSection.Calendar else NewsSection.Latest
+        news.readyOnly = false
+        news.assets.clear()
         news.select(market)
         open(Page.News)
+    }
+
+    // One foreground scan serves all stories and scopes. Switching filters or
+    // resuming the activity cannot start another scan inside this interval.
+    internal fun refreshNews(force: Boolean = false): Long {
+        if (page != Page.News || busy && force) return 30_000L
+        if (force) news.current.refresh(force = true)
+        if (news.section == NewsSection.Calendar) return 30_000L
+        val now = SystemClock.elapsedRealtime()
+        if (!force && now < newsScanAfter) return newsScanAfter - now
+        newsScanAfter = now + 30_000L
+        fetchOpportunities()
+        fetchMarkets()
+        return 30_000L
+    }
+
+    internal fun bookmark(story: Story, generation: Int) {
+        if (busy || page != Page.News || generation != screenGeneration) return
+        if (bookmarks.any { it.id == story.id }) {
+            bookmarks = bookmarks.filterNot { it.id == story.id }
+            notice("Removed from Saved")
+        } else {
+            bookmarks = listOf(story.copy(cached = true, expiresAt = null)) + bookmarks
+            notice("Saved on this device")
+        }
+        store.saveBookmarks(bookmarks)
+    }
+
+    private fun onNewsScreen(card: NewsCard, generation: Int) = page == Page.News &&
+        generation == screenGeneration && news.section == card.section && news.selected == card.scope &&
+        (news.readyOnly && news.section != NewsSection.Saved) == card.readyOnly
+
+    private fun currentCard(card: NewsCard, generation: Int): Boolean {
+        if (busy || !onNewsScreen(card, generation)) return false
+        val scan = opportunities.takeIf { feedError == null }
+        if (card in news.cards(newsQuotes(markets, room), scan, System.currentTimeMillis(), bookmarks)) return true
+        notice("This card changed. Check the latest story and setup.")
+        return false
+    }
+
+    internal fun reviewNews(card: NewsCard, generation: Int) {
+        val item = card.opportunity ?: return
+        if (currentCard(card, generation)) resolve(item.destination(), details = true)
+    }
+
+    internal fun paperNews(card: NewsCard, generation: Int) {
+        val item = card.opportunity ?: return
+        if (!currentCard(card, generation)) return
+        if (attempt != null) {
+            open(Page.Trade(null))
+            return notice("Check the previous order before trading again.")
+        }
+        // Sign-in never resumes a submission. The reader must tap the refreshed
+        // card from the new session, even when continuing as a guest.
+        signedIn {
+            runAction { api ->
+                val response = try {
+                    api.post("paper", *card.paperFields())
+                } catch (e: ServerError) {
+                    throw e
+                } catch (e: IOException) {
+                    if (api == service && onNewsScreen(card, generation))
+                        notice("Couldn’t confirm the trade. Check ${item.symbol} Positions before retrying.")
+                    return@runAction
+                }
+                if (api != service || !onNewsScreen(card, generation)) return@runAction
+                require(response.optString("id").isNotBlank()) { "Check Positions before retrying." }
+                busy = false
+                chooseMarket(item.symbol, Tab.Positions)
+                notice("Public ${item.symbol} paper ${item.setup.side.lowercase()} opened in Positions")
+            }
+        }
+    }
+
+    internal fun watchNews(card: NewsCard, generation: Int) {
+        val thread = card.watchId ?: return
+        if (!currentCard(card, generation) || thread in room?.watching.orEmpty()) return
+        write("watch", "thread" to thread, "enabled" to true) {
+            if (onNewsScreen(card, generation)) {
+                room = room?.copy(watching = room?.watching.orEmpty() + thread)
+                notice("Watching ${card.symbol} Breakout. Alerts appear in your inbox.")
+            }
+        }
     }
 
     fun selectMarket(next: String) {
@@ -474,8 +567,9 @@ class TriggerModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun fetchMarkets() {
+        if (marketJob?.isActive == true) return
         val api = service
-        viewModelScope.launch {
+        marketJob = viewModelScope.launch {
             try {
                 val result = api.get("markets").markets()
                 if (api == service) markets = result
@@ -595,6 +689,10 @@ class TriggerModel(application: Application) : AndroidViewModel(application) {
             context.scheduleAlerts(false)
             feedJob?.cancel()
             feedJob = null
+            marketJob?.cancel()
+            marketJob = null
+            markets = markets.forServer(origin, url)
+            newsScanAfter = 0L
             scanning = false
             opportunities = null
             feedError = null
@@ -609,6 +707,7 @@ class TriggerModel(application: Application) : AndroidViewModel(application) {
             if (attempt?.let { it.signature == null } == true || history.any { it is Page.Exit }) history = initialPages()
         }
         store.setSession(next, url)
+        if (changed) bookmarks = store.bookmarks()
         session = next
         if (url != origin) news = NewsReader(url, viewModelScope)
         origin = url
@@ -622,7 +721,6 @@ class TriggerModel(application: Application) : AndroidViewModel(application) {
         if (busy) return
         val next = normalizeOrigin(value, BuildConfig.DEBUG) ?: return
         if (next != origin) {
-            markets = emptyList()
             failure = null
             home(Tab.Market)
             replaceSession(null, next)

@@ -7,6 +7,7 @@ import { createCopySources } from './copy-sources.js'
 import { sendRelease } from './downloads.js'
 import { discovery } from './discovery.js'
 import { createNews } from './news.js'
+import { newsForSetups, paperFromNews } from './news-orders.js'
 import { createCallouts } from './callouts.js'
 import { scanner } from './signals.js'
 import { Social, check, validSymbol, setupId, requirePlan } from './social.js'
@@ -96,7 +97,15 @@ async function route(req, url) {
       check(selected.length <= 1, 'Choose one market.')
       const symbol = selected[0]
       if (symbol !== undefined) validSymbol(symbol)
-      const [coverage, social] = await Promise.all([news.list(symbol), callouts(symbol)])
+      const expanded = url.searchParams.getAll('setups')
+      check(
+        !expanded.length || (expanded.length === 1 && expanded[0] === '1' && !symbol),
+        'Choose one news filter.',
+      )
+      const [coverage, social] = await Promise.all([
+        expanded.length ? newsForSetups(news, opportunities) : news.list(symbol),
+        callouts(symbol),
+      ])
       return { ...coverage, ...social }
     }
     if (a === 'markets') return feed.list()
@@ -150,6 +159,11 @@ async function route(req, url) {
   }
   check(viewer, 'Reconnect to Trigger', 401)
   limit(viewer.id, 60)
+  if (body.newsStoryId !== undefined || body.newsScope !== undefined) {
+    check(a === 'paper', 'News cards are for paper trades only.')
+    limit('news-tickets:' + ip, 20)
+    return paperFromNews({ news, selected, store, viewer, token }, body)
+  }
   if (a === 'copy-watch') return copy.watch(viewer, body)
   const copying = body.copyId !== undefined
   if (copying) {
@@ -235,6 +249,10 @@ const server = createServer(async (req, res) => {
       'Unexpected origin',
       403,
     )
+    if (url.pathname === '/news-preview.html') {
+      res.writeHead(308, { Location: '/news' }).end()
+      return
+    }
     if (['/copy/', '/stocks/', '/news/'].includes(url.pathname)) {
       res.writeHead(308, { Location: url.pathname.slice(0, -1) }).end()
       return

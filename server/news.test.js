@@ -92,8 +92,21 @@ test('global news and AI have separate sources, stable IDs, strict market IDs an
   assert.equal(ai.source, 'CoinGecko AI')
   assert.equal(ai.url, 'https://www.coingecko.com/en/coins/solana')
   assert.deepEqual(ai.labels, [])
+  assert.deepEqual(
+    ai.reads.map((row) => row.symbol),
+    ['SOL'],
+  )
   assert.deepEqual(news.symbols, ['SOL', 'BTC'])
+  assert.deepEqual(
+    news.reads.map(({ symbol, tone }) => [symbol, tone]),
+    [
+      ['SOL', 'Mixed'],
+      ['BTC', 'Mixed'],
+    ],
+  )
   assert.deepEqual(global.symbols, [])
+  assert.deepEqual(global.reads, [])
+  assert.ok(result.events.every((row) => !('reads' in row)))
   assert.deepEqual(new Set(news.labels), new Set(['Review', 'Security']))
   assert.equal(news.source, article.source_name)
   assert.equal(news.cached, false)
@@ -121,6 +134,47 @@ test('global news and AI have separate sources, stable IDs, strict market IDs an
     } else assert.equal(JSON.stringify(headers || {}).includes('private-test-key'), false)
   }
   assert.ok(gecko.slice(2).every(({ endpoint }) => endpoint.searchParams.get('coin_id') === 'solana'))
+})
+
+test('reads follow the headline for each exact coin across scopes, independent of AI detail', async () => {
+  const { feed, sources } = fixture()
+  sources.news[0] = { ...article, title: 'Bitcoin climbs as Solana falls 6%' }
+  sources.insights[0] = { ...insight, title: 'Solana update', description: 'SOL surges 12%.' }
+  const global = await feed.list()
+  const filtered = await feed.list('BTC')
+  const [ai, news] = global.items
+  assert.deepEqual(filtered.items, [news])
+  assert.deepEqual(
+    news.reads.map((row) => row.tone),
+    ['Bearish', 'Bullish'],
+  )
+  assert.equal(ai.reads[0].tone, 'Mixed')
+})
+
+test('news and insight expiries follow successful refreshes even on retries and older stories', async () => {
+  const { feed, sources, advance } = fixture()
+  sources.news[0] = { ...article, posted_at: new Date(start - 2 * day).toISOString() }
+  const [ai, news] = (await feed.list()).items
+  assert.equal(ai.expiresAt, start + 600000)
+  assert.equal(news.expiresAt, start + 300000)
+  advance(299999)
+  const pending = feed.list()
+  advance(1)
+  assert.deepEqual((await pending).items, [ai, { ...news, cached: true }])
+  sources.news = new Error('Try later')
+  assert.deepEqual((await feed.list()).items, [ai, { ...news, cached: true }])
+  advance(60000)
+  sources.news = [{ ...article, title: 'SOL rises' }]
+  const refreshed = (await feed.list()).items.find((row) => row.kind === 'news')
+  assert.equal(refreshed.expiresAt, start + 660000)
+  assert.equal(refreshed.cached, false)
+  assert.equal(refreshed.reads[0].tone, 'Bullish')
+  advance(240000)
+  sources.insights = undefined
+  assert.deepEqual(
+    (await feed.list()).items.find((row) => row.kind === 'insight'),
+    { ...ai, cached: true },
+  )
 })
 
 test('untrusted URLs, invalid dates, unknown types and partial coin matches never become market stories', async () => {
@@ -353,7 +407,10 @@ test('a future unlock cannot become a warning as its snapshot expires at UTC mid
   const calendar = readCalendar(await feed.events())
   const news = readNews({ ...(await feed.list()), calls: [] })
   assert.deepEqual(news.events, calendar.items)
-  assert.ok(news.items.every((row) => !('expiresAt' in row)))
+  assert.deepEqual(
+    news.items.map((row) => row.expiresAt),
+    [checked + 600000, checked + 300000],
+  )
   const unlockRow = calendar.items.find((row) => row.kind === 'unlock')
   assert.equal(unlockRow.expiresAt, midnight)
   assert.equal(nextCalendarDeadline(calendar, checked), midnight)

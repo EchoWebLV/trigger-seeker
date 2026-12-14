@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { universe } from './markets.js'
+import { headlineReads } from './news-cards.js'
 import assets from '../desktop/rwa-markets.json' with { type: 'json' }
 import pins from '../desktop/phoenix-markets.json' with { type: 'json' }
 
@@ -99,7 +100,10 @@ function headlines(rows, kind, symbol, now) {
       : articleLink(row.url)
     if (!title || !source || !url || (ai && !detail)) continue
     const labels = topics.filter(([, match]) => match.test(title)).map(([label]) => label)
-    result.push(story(kind, title, detail, source, url, symbols, at, labels))
+    result.push({
+      ...story(kind, title, detail, source, url, symbols, at, labels),
+      reads: headlineReads(title, symbols),
+    })
   }
   if (rows.length && !result.length) throw Error('Malformed news rows')
   return { rows: result.filter((item) => !symbol || item.symbols.includes(symbol)) }
@@ -307,8 +311,8 @@ export function createNews({ key, request = fetch, now = Date.now } = {}) {
         const { rows, expires = Infinity } = parse(await response.json(), now())
         record.success = now()
         record.refresh = Math.min(expires, record.success + ttl * minute)
-        // Keep the original deadline on calendar rows even if a failed retry moves refresh.
-        record.rows = paid ? rows : rows.map((row) => ({ ...row, expiresAt: record.refresh }))
+        // A failed retry moves refresh, but must never extend the original rows' deadline.
+        record.rows = rows.map((row) => ({ ...row, expiresAt: record.refresh }))
         record.failed = false
       } catch {
         record.failed = true

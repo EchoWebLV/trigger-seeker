@@ -33,6 +33,7 @@ import { Chart, Intro, Logo, Mini, Pattern, Token, Returns, tone } from './Art'
 import { Discovery } from './Discovery'
 import { Trade } from './Trade'
 import { EventCalendar, EventStrip, NewsPage, type NewsScope } from './News'
+import type { NewsActions } from './NewsCard'
 import { CopyTrade } from './CopyTrade'
 import { currentSpot, type CopyItem } from './copy'
 import { categories, categoryOf, matches, referenceAsset, type MarketFilter } from './markets'
@@ -253,11 +254,12 @@ function App() {
     save('session', s)
     applySession(s)
   }
-  const account = async () => {
+  const account = async (guard?: () => void) => {
     assertSession(session)
     if (session) return session
     const s = await api<Session>('guest', session, {})
     // A first guest action keeps the visible draft and ticket until the write succeeds.
+    guard?.()
     assertSession(session)
     save('session', s)
     setDrafts((all) => ({ ...all, [JSON.stringify([s.user.id, symbol])]: all[draftKey] || '' }))
@@ -266,7 +268,7 @@ function App() {
     return s
   }
   const send = async <T = any,>(action: string, payload: object, guard?: () => void): Promise<T> => {
-    const displayed = await account()
+    const displayed = await account(guard)
     guard?.()
     const r = await api<T>(action, displayed, payload)
     if (action === 'post') setDrafts((all) => ({ ...all, [JSON.stringify([displayed.user.id, symbol])]: '' }))
@@ -307,6 +309,7 @@ function App() {
   }
   function returnToMarket(route: string) {
     if (!news) return
+    scene.current++
     window.history.pushState(null, '', route)
     setNews(null)
   }
@@ -496,12 +499,33 @@ function App() {
     setSaved(a)
   }
   const openTrade = (strategy?: Setup, side?: Side) => show({ type: 'trade', strategy, side })
-  function visitSignal(asset: string, id: string, signalId: string) {
+  const newsPending = useRef(false)
+  const submitNews: NewsActions['submit'] = (action, body, current, done) => {
+    if (busy || newsPending.current || !news || modal) return
+    const from = scene.current
+    const guard = () => {
+      if (scene.current !== from || !current()) throw Error('This news card changed. Review it again.')
+    }
+    newsPending.current = true
+    void perform(async () => {
+      guard()
+      const result = await send<{ id?: string; ok?: boolean }>(action, body, guard)
+      if (scene.current !== from) return
+      if (action === 'paper' ? !result.id : result.ok !== true)
+        throw Error('Could not confirm. Check Portfolio or Notifications before trying again.')
+      const viewer = activeSession()?.user.id
+      if (viewer) done(viewer)
+    }).finally(() => {
+      newsPending.current = false
+    })
+  }
+  function visitSignal(asset: string, id: string, signalId: string, current?: () => boolean) {
     const from = scene.current
     perform(async () => {
       const nextRange = symbol === asset ? range : '1D'
       const next = await api<Room>('room/' + asset + '?range=' + nextRange, session)
       if (scene.current !== from) return
+      if (current && !current()) return notify('That news setup changed. Review the latest card.')
       const plan = next.strategies.find(
         (s) => s.id === id && s.signalId === signalId && s.status === 'Triggered' && s.expires > Date.now(),
       )
@@ -1977,6 +2001,15 @@ function App() {
           markets={markets}
           stale={listUnavailable}
           visit={select}
+          actions={{
+            viewer: user?.id,
+            watching: room?.watching ?? [],
+            busy,
+            review: visitSignal,
+            submit: submitNews,
+            positions: () => show({ type: 'portfolio' }),
+            notify,
+          }}
         />
       ) : (
         renderMarkets()

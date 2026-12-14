@@ -70,6 +70,12 @@ fun segment(value: String): String = URLEncoder.encode(value, StandardCharsets.U
 // Account state is private to this install. Neither wallet authorizations nor private keys are persisted.
 class Store(context: Context) {
     private val prefs = context.getSharedPreferences("trigger", Context.MODE_PRIVATE)
+    private val savedNews = context.getSharedPreferences("news_bookmarks", Context.MODE_PRIVATE)
+    private val bookmarkKey get() = origin + "/" + (session?.user?.id ?: "anonymous")
+    internal fun bookmarks() = decodeBookmarks(savedNews.getString(bookmarkKey, null) ?: "[]")
+    internal fun saveBookmarks(items: List<Story>) {
+        savedNews.edit { putString(bookmarkKey, items.encodeBookmarks()) }
+    }
     private val submissions = context.getSharedPreferences("trade_status", Context.MODE_PRIVATE)
     val origin: String get() = prefs.getString("origin", null)?.let { normalizeOrigin(it, BuildConfig.DEBUG) }
         ?: BuildConfig.TRIGGER_ORIGIN.ifBlank { if (BuildConfig.DEBUG) LOCAL else "" }

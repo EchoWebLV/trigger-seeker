@@ -14,7 +14,9 @@ import {
 import { Token, tone } from './Art'
 import { currentSpot } from './copy'
 import { categoryOf } from './markets'
-import { age, levelPrice, percent, price, stamp, type Market } from './model'
+import { age, levelPrice, percent, price, save, stamp, storage, type Market, type Scan } from './model'
+import { NewsCard, StoryTools, type NewsActions } from './NewsCard'
+import { readScan, scanReady, storyCards, type StoryFilter } from './newsCards'
 import {
   calendarLifetime,
   calendarRows,
@@ -25,6 +27,7 @@ import {
   nextEvent,
   readCalendar,
   readNews,
+  savedStories,
   secureLink,
   type CalendarFeed,
   type NewsFeed,
@@ -35,7 +38,12 @@ const utc = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', day: 'numeric', 
 const month = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'short' })
 
 // Public context runs independently of authenticated data. A failed request never invalidates a ticket.
-function usePublicFeed<T extends CalendarFeed>(path: string, read: (value: T) => T, active = true) {
+function usePublicFeed<T extends CalendarFeed | Scan>(
+  path: string,
+  read: (value: T) => T,
+  active = true,
+  interval = 60000,
+) {
   const [snapshot, set] = useState<{ path: string; data?: T }>()
   const [loading, pending] = useState(true)
   const [version, retry] = useState(0)
@@ -43,9 +51,11 @@ function usePublicFeed<T extends CalendarFeed>(path: string, read: (value: T) =>
   useEffect(() => {
     if (!active) return
     const scope = new AbortController()
-    let busy = false
+    let busy = false,
+      started = 0
     async function load() {
-      if (busy || document.hidden) return
+      if (busy || document.hidden || (path === 'opportunities' && Date.now() - started < interval)) return
+      started = Date.now()
       busy = true
       pending(true)
       try {
@@ -67,7 +77,7 @@ function usePublicFeed<T extends CalendarFeed>(path: string, read: (value: T) =>
       }
     }
     void load()
-    const timer = setInterval(load, 60000)
+    const timer = setInterval(load, interval)
     const offline = () => set({ path })
     document.addEventListener('visibilitychange', load)
     window.addEventListener('online', load)
@@ -79,11 +89,11 @@ function usePublicFeed<T extends CalendarFeed>(path: string, read: (value: T) =>
       window.removeEventListener('online', load)
       window.removeEventListener('offline', offline)
     }
-  }, [path, read, version, active])
-  const current = snapshot?.path === path ? snapshot : undefined
+  }, [path, read, version, active, interval])
+  const current = active && snapshot?.path === path ? snapshot : undefined
   const data = current?.data
   // Re-arm after each source deadline, including when a timer fires a little early.
-  const deadline = active && data && nextCalendarDeadline(data, Date.now())
+  const deadline = data && 'cached' in data && nextCalendarDeadline(data, Date.now())
   useEffect(() => {
     if (!deadline) return
     const timer = setTimeout(() => tick((n) => n + 1), Math.max(0, deadline - Date.now()))
@@ -236,59 +246,135 @@ function Headline({ item }: { item: Story }) {
   )
 }
 
-function Stories({ feed, scope, links }: { feed: NewsFeed; scope: string; links: MarketLinks }) {
-  const [filter, choose] = useState('Latest')
-  const rows = feed.items.filter(
-    (item) =>
-      (!scope || item.symbols.includes(scope)) &&
-      (filter === 'Latest' || item.kind === (filter === 'Headlines' ? 'news' : 'insight')),
-  )
+type StoryProps = {
+  links: MarketLinks
+  scope: string
+  feed: NewsFeed
+  extra?: NewsFeed
+  scan?: Scan
+  loading: boolean
+  actions: NewsActions
+  filter: StoryFilter
+  amount: number
+  selection: Record<string, string>
+  select: (id: string, symbol: string) => void
+}
+
+function Stories({
+  feed,
+  scope,
+  links,
+  actions,
+  scan,
+  extra,
+  loading,
+  filter,
+  amount,
+  selection,
+  select,
+}: StoryProps) {
+  const [saved, setSaved] = useState(() => savedStories(storage<Story[]>('savedNews', [])))
+  const [confirmed, setConfirmed] = useState<Record<string, string>>({})
+  const [clock, tick] = useState(0)
   const now = Date.now()
+  const { cards, deadline } = storyCards(
+    { feed, scope, saved, selection, filter, extra, scan, ...links },
+    now,
+  )
+
+  // Remove time-sensitive actions even between feed refreshes.
+  useEffect(() => {
+    if (!Number.isFinite(deadline)) return
+    const timer = setTimeout(() => tick((n) => n + 1), Math.max(0, deadline - Date.now()))
+    return () => clearTimeout(timer)
+  }, [deadline, clock])
+
+  function bookmark(item: Story, marked: boolean) {
+    const next = marked ? saved.filter((s) => s.id !== item.id) : [item, ...saved]
+    try {
+      save('savedNews', next)
+      setSaved(next)
+      actions.notify(marked ? 'Removed from Saved' : 'Saved on this device')
+    } catch {
+      actions.notify('Could not update saved stories on this device.')
+    }
+  }
+
   return (
     <section className="newsStories" aria-label="Market stories">
-      <div className="storyTools">
-        <div role="group" aria-label="Story type">
-          {['Latest', 'Headlines', 'AI insights'].map((name) => (
-            <button key={name} onClick={() => choose(name)} aria-pressed={name === filter}>
-              {name === 'AI insights' && <Sparkles />}
-              {name}
-            </button>
-          ))}
-        </div>
-        <small>Price / 24h</small>
-      </div>
-      {!rows.length && (
+      {!cards.length && (
         <div className="newsEmpty">
-          <Newspaper />
-          <b>{scope ? 'No matching stories for ' + scope : 'No matching stories'}</b>
-          <small>{scope ? 'Select All markets for the wider feed.' : 'Check back for more coverage.'}</small>
-          {scope && <Quotes symbols={[scope]} links={links} />}
+          {filter === 'Trade-ready' && loading ? (
+            <>
+              <LoaderCircle className="spinning" /> Finding matching setups…
+            </>
+          ) : (
+            <>
+              <Newspaper />
+              {filter === 'Trade-ready' ? (
+                <>
+                  <b>{scanReady(scan, now) ? 'No matching setups right now' : 'Setup scan unavailable'}</b>
+                  <small>
+                    Trade-ready stories need a fresh quote and an active signal in the same direction.
+                  </small>
+                </>
+              ) : filter === 'Saved' ? (
+                <>
+                  <b>{scope ? 'No saved stories for ' + scope : 'No saved stories yet'}</b>
+                  <small>Use the bookmark on a story to save it on this device.</small>
+                </>
+              ) : (
+                <>
+                  <b>{scope ? 'No matching stories for ' + scope : 'No matching stories'}</b>
+                  <small>
+                    {scope ? 'Select All markets for the wider feed.' : 'Check back for more coverage.'}
+                  </small>
+                </>
+              )}
+              {scope && <Quotes symbols={[scope]} links={links} />}
+            </>
+          )}
         </div>
       )}
-      {rows.map((item) => (
-        <article className="newsStory" key={item.id} data-kind={item.kind}>
-          <div className="newsMeta">
-            {item.kind === 'insight' ? (
-              <span className="aiLabel">
-                <Sparkles />
-                {item.source} · Summary
-              </span>
-            ) : (
-              <b>{item.source}</b>
-            )}
-            <Published at={item.at} />
-            {isCached(item, feed, now) && <span className="newsTag">Cached</span>}
-            {item.labels.map((label) => (
-              <span key={label} className="newsTag">
-                {label}
-              </span>
-            ))}
-          </div>
-          <Headline item={item} />
-          {item.detail && <p>{item.detail}</p>}
-          <Quotes symbols={item.symbols} links={links} />
-        </article>
-      ))}
+      {cards.map((card) => {
+        const { item, cached } = card
+        const marked = saved.some((s) => s.id === item.id)
+        return (
+          <NewsCard
+            key={filter + ':' + item.id}
+            card={card}
+            scope={scope}
+            actions={actions}
+            amount={amount}
+            saved={marked}
+            bookmark={() => bookmark(item, marked)}
+            choose={(value) => select(item.id, value)}
+            visit={links.visit}
+            confirmed={confirmed}
+            confirm={(key, user) => setConfirmed((old) => ({ ...old, [key]: user }))}
+          >
+            <div className="newsMeta">
+              {item.kind === 'insight' ? (
+                <span className="aiLabel">
+                  <Sparkles />
+                  {item.source} · Summary
+                </span>
+              ) : (
+                <b>{item.source}</b>
+              )}
+              <Published at={item.at} />
+              {cached && <span className="newsTag">Cached</span>}
+              {item.labels.map((label) => (
+                <span key={label} className="newsTag">
+                  {label}
+                </span>
+              ))}
+            </div>
+            <Headline item={item} />
+            {item.detail && <p>{item.detail}</p>}
+          </NewsCard>
+        )
+      })}
     </section>
   )
 }
@@ -414,20 +500,36 @@ function Calls({ feed, scope }: { feed?: NewsFeed; scope: string }) {
 }
 
 export type NewsScope = { market: string; focused: boolean }
-type Props = MarketLinks & { scope: NewsScope; changeScope: (scope: NewsScope) => void }
+type Props = MarketLinks & { scope: NewsScope; changeScope: (scope: NewsScope) => void; actions: NewsActions }
 
-export function NewsPage({ scope: { market, focused }, changeScope, ...links }: Props) {
+export function NewsPage({ scope: { market, focused }, changeScope, actions, ...links }: Props) {
   const scope = focused ? market : ''
-  const { data, loading, failed, refresh } = usePublicFeed(
-    'news' + (scope ? '?symbol=' + encodeURIComponent(scope) : ''),
-    readNews,
-  )
+  const [filter, choose] = useState<StoryFilter>('Latest')
+  const [amount, setAmount] = useState(25)
+  // Keep the user's global choices across reloads of the scoped feed.
+  const [selection, select] = useState<Record<string, string>>({})
+  const {
+    data,
+    loading,
+    failed,
+    refresh: refreshNews,
+  } = usePublicFeed('news' + (scope ? '?symbol=' + encodeURIComponent(scope) : ''), readNews)
+  const scan = usePublicFeed('opportunities', readScan, true, 30000)
+  const additional = !scope && filter === 'Trade-ready'
+  const extra = usePublicFeed('news?setups=1', readNews, additional)
+  function refresh() {
+    refreshNews()
+    scan.refresh()
+    if (additional) extra.refresh()
+  }
   const checked = data?.updated && age(data.updated)
   return (
     <main className="newsPage scroll">
       <div className="newsWrap">
         <div className="newsTop">
-          <h1>News</h1>
+          <h1>
+            <span>Market </span>news
+          </h1>
           <div className="pills coverage" role="group" aria-label="News coverage">
             <button aria-pressed={!focused} onClick={() => changeScope({ market, focused: false })}>
               All markets
@@ -470,9 +572,29 @@ export function NewsPage({ scope: { market, focused }, changeScope, ...links }: 
             {!!data.unavailable.length && <span>Unavailable · {data.unavailable.join(', ')}</span>}
           </div>
         )}
+        {data && <StoryTools filter={filter} choose={choose} amount={amount} setAmount={setAmount} />}
+        {data && filter === 'Trade-ready' && (extra.failed || scan.failed) && (
+          <div className="coverageNote" role="status">
+            {scan.failed
+              ? 'Setup scan unavailable. Refresh to retry.'
+              : 'Additional market coverage unavailable. Showing matches from the latest feed.'}
+          </div>
+        )}
         <div className="newsDesk">
           {data ? (
-            <Stories feed={data} scope={scope} links={links} />
+            <Stories
+              feed={data}
+              scope={scope}
+              links={links}
+              actions={actions}
+              amount={amount}
+              selection={selection}
+              select={(id, value) => select((old) => ({ ...old, [id]: value }))}
+              filter={filter}
+              scan={scan.data}
+              extra={extra.data}
+              loading={scan.loading || (additional && extra.loading)}
+            />
           ) : failed ? (
             <div className="newsEmpty" role="alert">
               <Newspaper />

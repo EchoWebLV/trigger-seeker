@@ -219,8 +219,13 @@ private fun JSONObject.setup() = Setup(
 )
 fun JSONObject.opportunities() = Opportunities(
     getJSONArray("items").list {
-        Opportunity(it.getString("symbol"), it.getDouble("price"), it.getInt("rank"), it.getJSONObject("setup").setup())
-    }, getLong("updated"), getInt("scanned"), getInt("total"),
+        val row = it.getJSONObject("setup")
+        val setup = row.setup().copy(
+            signalId = (row.opt("signalId") as? String).orEmpty(),
+            started = row.timestamp("started"), expires = row.timestamp("expires"),
+        )
+        Opportunity(it.getString("symbol"), it.getDouble("price"), it.getInt("rank"), setup)
+    }, if (optBoolean("stale")) 0L else timestamp("updated"), getInt("scanned"), getInt("total"),
 )
 // Reject missing, fractional and string timestamps. Only a genuinely omitted
 // fetchedAt may fall back to the room snapshot on older servers.

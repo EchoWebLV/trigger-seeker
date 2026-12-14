@@ -23,7 +23,6 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -36,16 +35,17 @@ internal val EventAmber = androidx.compose.ui.graphics.Color(0xFFFFBD66)
 // Run only while a reader is on screen. Recheck at UTC midnight even if the
 // minute poll would otherwise leave yesterday's date showing after rollover.
 @Composable
-internal fun NewsChannel.observeTime(quotes: Map<String, Market> = emptyMap()): Long {
+internal fun NewsChannel.observeTime(quotes: Map<String, Market> = emptyMap(), scan: Opportunities? = null): Long {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val snapshot = feed
-    var now by remember(this, snapshot, quotes) { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(this, lifecycle, snapshot, quotes) {
+    var now by remember(this, snapshot, quotes, scan) { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(this, lifecycle, snapshot, quotes, scan) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
                 refresh()
                 now = System.currentTimeMillis()
-                delay(newsTickDelay(now, snapshot?.updated ?: 0L, quotes.values, snapshot?.events.orEmpty()))
+                delay(newsTickDelay(now, snapshot?.updated ?: 0L, quotes.values, snapshot?.events.orEmpty(),
+                    snapshot?.items.orEmpty(), scan))
             }
         }
     }
@@ -61,30 +61,36 @@ internal fun NewsScreen(model: TriggerModel) {
     val section = reader.section
     val markets = model.markets
     val room = model.room
-    val quotes = remember(markets, room) {
-        markets.associateBy { it.symbol }.toMutableMap().apply {
-            if (room != null && !room.stale) {
-                val market = room.market
-                put(market.symbol, if (market.fetchedAt == null) market.copy(fetchedAt = room.updated) else market)
-            }
+    val quotes = remember(markets, room) { newsQuotes(markets, room) }
+    val stories = section != NewsSection.Calendar
+    val scan = model.opportunities.takeIf { stories && model.feedError == null }
+    val now = channel.observeTime(quotes, scan)
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(lifecycle, reader, stories) {
+        if (stories) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) delay(model.refreshNews())
         }
     }
-    val now = channel.observeTime(quotes)
+    val saved = section == NewsSection.Saved
+    val ready = reader.readyOnly && !saved && stories
+    val cards = reader.cards(quotes, scan, now, model.bookmarks)
     Column(Modifier.fillMaxSize()) {
-        NewsFilters(reader, model.symbol) { model.open(Page.Markets) }
+        NewsFilters(reader, model.symbol, enabled = !model.busy) { if (!model.busy) model.open(Page.Markets) }
         Box(Modifier.fillMaxWidth().height(2.dp)) {
             if (channel.loading) LinearProgressIndicator(Modifier.fillMaxSize(), color = PaperWhite, trackColor = Line)
         }
-        key(symbol, section) {
+        key(symbol, section, ready) {
             // A new visit from a warning starts at the top, even if a previous
             // visit scrolled deep into one of the event type filters.
             var filter by remember { mutableStateOf<StoryKind?>(null) }
             val list = remember(filter) { LazyListState() }
             LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(horizontal = Pad, vertical = 6.dp)) {
-                if (feed == null) {
+                if (feed != null) item { FeedStatus(feed) }
+                if (stories) item { StoryTools(reader, model.busy) }
+                if (feed == null && !saved) {
                     if (channel.failed && !channel.loading) item {
                         Empty("News unavailable", "Check your connection or try refreshing in a moment.", IconArt.News) {
-                            Action("Retry news", icon = IconArt.Refresh) { channel.refresh(force = true) }
+                            Action("Retry news", icon = IconArt.Refresh) { model.refreshNews(force = true) }
                         }
                     } else item {
                         Column(Modifier.fillMaxWidth().padding(vertical = 24.dp)) {
@@ -94,8 +100,7 @@ internal fun NewsScreen(model: TriggerModel) {
                     item { PerpSources(null) }
                     return@LazyColumn
                 }
-                item { FeedStatus(feed) }
-                if (section == NewsSection.Calendar) {
+                if (section == NewsSection.Calendar && feed != null) {
                     val events = feed.dates(symbol, filter, now)
                     val firstMacro = if (symbol != null && filter == null)
                         events.firstOrNull { it.kind == StoryKind.Macro } else null
@@ -126,44 +131,41 @@ internal fun NewsScreen(model: TriggerModel) {
                     item { PerpSources(feed) }
                 } else {
                     val aiOnly = section == NewsSection.AI
-                    val stories = feed.items.filter { it.kind == if (aiOnly) StoryKind.Insight else StoryKind.Article }
-                    item {
-                        Column(Modifier.padding(top = 8.dp, bottom = 12.dp)) {
-                            Heading(if (aiOnly) "CoinGecko AI" else "Latest headlines", 24)
-                            if (aiOnly) {
-                                Gap(4.dp)
-                                Body("AI summaries can miss context. Check the source before relying on them.")
-                            }
-                        }
-                        Rule()
-                    }
-                    if (stories.isEmpty()) item {
+                    if (cards.isEmpty()) item {
                         val tokenized = symbol != null && isTokenized(symbol)
                         Empty(when {
+                            saved -> "No saved stories"
                             tokenized -> "Calendar coverage only"
+                            ready && model.scanning -> "Checking setups"
+                            ready && model.feedError != null -> "Scan unavailable"
+                            ready -> "No matching setups"
                             aiOnly -> "No AI summaries"
                             else -> "No headlines"
                         }, when {
+                            saved -> "Use the bookmark on a headline or AI summary to save it on this device."
                             tokenized -> "CoinGecko’s crypto feed doesn’t cover $symbol. See the calendar for market events."
+                            ready && model.feedError != null -> "Refresh to check for active setups."
+                            ready -> "A recent story and an active setup must agree on direction for the same market."
                             symbol != null -> "Check all markets or see upcoming dates for $symbol."
                             else -> "Refresh to check for new coverage."
                         }, IconArt.News) {
-                            if (symbol != null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (ready && !tokenized) Action("All stories") { reader.readyOnly = false }
+                            else if (symbol != null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Action("All markets") { reader.select(null) }
                                 Action("Calendar", bright = false) { reader.section = NewsSection.Calendar }
                             }
                         }
                     }
-                    val split = minOf(stories.size, 2)
-                    items(stories.take(split), key = { it.id }) { story ->
-                        Headline(model, story, feed, now, quotes)
+                    val split = if (ready || saved) cards.size else minOf(cards.size, 2)
+                    items(cards.take(split), key = { it.key }) { card ->
+                        HeadlineCard(model, card, now)
                     }
-                    item { PerpSources(feed) }
-                    if (!aiOnly) items(feed.calls, key = { "call-${it.id}" }) { call ->
+                    if (!saved) item { PerpSources(feed) }
+                    if (!ready && !saved && !aiOnly) items(feed?.calls.orEmpty(), key = { "call-${it.id}" }) { call ->
                         SocialPost(call, now)
                     }
-                    items(stories.drop(split), key = { it.id }) { story ->
-                        Headline(model, story, feed, now, quotes)
+                    items(cards.drop(split), key = { it.key }) { card ->
+                        HeadlineCard(model, card, now)
                     }
                 }
                 item { Spacer(Modifier.height(20.dp)) }
@@ -173,7 +175,7 @@ internal fun NewsScreen(model: TriggerModel) {
 }
 
 @Composable
-private fun NewsFilters(reader: NewsReader, symbol: String, chooseMarket: () -> Unit) {
+private fun NewsFilters(reader: NewsReader, symbol: String, enabled: Boolean, chooseMarket: () -> Unit) {
     var last by rememberSaveable { mutableStateOf(symbol) }
     val selectedMarket = reader.selected ?: last
     Column(Modifier.padding(horizontal = Pad)) {
@@ -182,7 +184,7 @@ private fun NewsFilters(reader: NewsReader, symbol: String, chooseMarket: () -> 
                 val selected = reader.selected == scope
                 val tint = if (selected) CanvasBlack else Muted
                 Row(Modifier.weight(1f).clip(CircleShape).background(if (selected) PaperWhite else Panel)
-                    .selectable(selected, role = Role.Tab) {
+                    .selectable(selected, enabled = enabled, role = Role.Tab) {
                         last = selectedMarket
                         reader.select(scope)
                     }.heightIn(min = 40.dp).padding(horizontal = 4.dp, vertical = 6.dp),
@@ -197,7 +199,7 @@ private fun NewsFilters(reader: NewsReader, symbol: String, chooseMarket: () -> 
         Row(Modifier.fillMaxWidth().padding(top = 6.dp)) {
             NewsSection.entries.forEach { section ->
                 val active = reader.section == section
-                Column(Modifier.weight(1f).selectable(active, role = Role.Tab) { reader.section = section },
+                Column(Modifier.weight(1f).selectable(active, enabled = enabled, role = Role.Tab) { reader.section = section },
                     horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(section.name, color = if (active) PaperWhite else Muted, fontWeight = Strong,
                         fontSize = 15.sp, modifier = Modifier.padding(vertical = 13.dp))
@@ -247,42 +249,7 @@ private fun FeedStatus(feed: NewsFeed) {
     }
 }
 
-@Composable
-private fun Headline(model: TriggerModel, story: Story, feed: NewsFeed, now: Long, quotes: Map<String, Market>) {
-    val context = LocalContext.current
-    val ai = story.kind == StoryKind.Insight
-    val cached = story.cached || feed.updated <= 0L || now - feed.updated !in -5_000L until
-        (if (ai) 600_000L else 300_000L)
-    Column(Modifier.fillMaxWidth().padding(vertical = 16.dp)) {
-        Column(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Open source") {
-            context.browse(story.url)
-        }) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (ai) Pill("AI summary")
-                Text(story.source, Modifier.weight(1f), fontSize = 13.sp, color = Muted,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(articleAge(story.at, now), fontSize = 12.sp, color = Muted)
-                Glyph(IconArt.UpRight, 15.dp, Muted)
-            }
-            Gap(7.dp)
-            Heading(story.title, 19)
-            if (story.detail.isNotBlank()) {
-                Gap(6.dp)
-                Body(story.detail)
-            }
-            if (story.labels.isNotEmpty() || cached) {
-                Gap(8.dp)
-                Text(listOfNotNull("Cached".takeIf { cached },
-                    story.labels.takeIf { it.isNotEmpty() }?.joinToString(" · ", prefix = "Topics · ")
-                ).joinToString("   "), color = Muted, fontSize = 12.sp)
-            }
-        }
-        ChartLinks(model, story, quotes, now)
-    }
-    Rule()
-}
-
-private fun articleAge(at: Long, now: Long) =
+internal fun articleAge(at: Long, now: Long) =
     if (now - at < 3_600_000L) ageLabel(now, at) else timeLabel(at)
 
 @Composable
@@ -337,7 +304,7 @@ private fun ChartLinks(model: TriggerModel, story: Story, quotes: Map<String, Ma
                 Text(market.symbol, fontWeight = Strong, fontSize = 13.sp)
                 if (market.quoteLifetime(now) > 0) {
                     Text(money(market.price), color = Muted, fontSize = 13.sp, maxLines = 1)
-                    if (market.change.isFinite()) Text(signed(market.change), color = changeColor(market.change),
+                    if (market.change.isFinite()) Text(signed(market.change) + " 24h", color = changeColor(market.change),
                         fontSize = 13.sp, maxLines = 1)
                 }
                 Glyph(IconArt.Next, 13.dp, Muted)

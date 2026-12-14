@@ -231,9 +231,12 @@ private fun TopBar(model: TriggerModel) {
                 is Page.Trade -> if (page.source == null) "Trade ${model.symbol}" else "Copy ${model.symbol} · ${page.source.side}"
             }
             Text(title, Modifier.weight(1f), fontSize = 19.sp, fontWeight = Strong)
-            if (page == Page.News)
-                TappableIcon(IconArt.Refresh, "Refresh news", Muted) { model.news.current.refresh(force = true) }
-            else if (page != Page.Settings && page !is Page.Trade && page != Page.Write)
+            if (page == Page.News) {
+                TappableIcon(IconArt.Positions, "Positions", Muted) {
+                    if (!model.busy) model.chooseMarket(model.news.selected ?: model.symbol, Tab.Positions)
+                }
+                TappableIcon(IconArt.Refresh, "Refresh news", Muted) { model.refreshNews(force = true) }
+            } else if (page != Page.Settings && page !is Page.Trade && page != Page.Write)
                 TappableIcon(IconArt.Refresh, "Refresh", Muted) { model.refresh() }
         }
     }

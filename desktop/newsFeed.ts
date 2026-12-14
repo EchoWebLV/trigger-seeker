@@ -1,3 +1,5 @@
+export type StoryRead = { symbol: string; tone: 'Bullish' | 'Bearish' | 'Mixed'; why: string }
+
 export type Story = {
   id: string
   kind: 'news' | 'insight' | 'unlock' | 'supply' | 'vote' | 'macro' | 'earnings'
@@ -10,6 +12,7 @@ export type Story = {
   labels: string[]
   cached: boolean
   expiresAt?: number
+  reads?: StoryRead[]
 }
 
 export type CalendarFeed = {
@@ -76,6 +79,26 @@ function story(item: Story) {
 const event = (item: Story) =>
   story(item) && Object.hasOwn(eventKinds, item.kind) && item.at === todayUTC(item.at)
 
+const article = (item: Story) => story(item) && (item.kind === 'news' || item.kind === 'insight')
+
+// A local bookmark can outlive its source. Only an independently refreshed feed row can offer a trade.
+export function savedStories(value: Story[]): Story[] {
+  return Array.isArray(value) ? value.filter(article).map((item) => ({ ...item, cached: true })) : []
+}
+
+export function storyRead(item: Story, symbol: string) {
+  if (!item.symbols.includes(symbol) || !Array.isArray(item.reads)) return
+  const reads = item.reads.filter((r) => r?.symbol === symbol)
+  const read = reads[0]
+  if (
+    reads.length === 1 &&
+    ['Bullish', 'Bearish', 'Mixed'].includes(read.tone) &&
+    typeof read.why === 'string' &&
+    read.why.trim()
+  )
+    return read
+}
+
 // A malformed public response must never interrupt the market or review UI.
 export function readCalendar(data: CalendarFeed) {
   if (
@@ -95,7 +118,7 @@ export function readNews(data: NewsFeed) {
   return {
     ...data,
     events: readCalendar({ ...data, items: data.events }).items,
-    items: data.items.filter((item) => story(item) && (item.kind === 'news' || item.kind === 'insight')),
+    items: data.items.filter(article),
     calls: data.calls.filter(
       (call) =>
         call &&
@@ -111,7 +134,16 @@ export function isCached(item: Story, feed: CalendarFeed, now: number) {
   const age = now - feed.updated
   const ttl = item.kind === 'news' ? 5 * minute : item.kind === 'insight' ? 10 * minute : calendarLifetime
   if (item.cached || !feed.updated || age < -5000 || age >= ttl) return true
-  if (item.kind === 'news' || item.kind === 'insight') return false
+  if (item.kind === 'news' || item.kind === 'insight') {
+    const source = item.kind === 'news' ? 'CoinGecko news' : 'CoinGecko AI'
+    return (
+      feed.cached.includes(source) ||
+      feed.unavailable.includes(source) ||
+      item.expiresAt === undefined ||
+      !date(item.expiresAt) ||
+      now >= item.expiresAt
+    )
+  }
   // Older servers omitted the source deadline. Their rows cannot carry over to another UTC day.
   const expiry = item.expiresAt === undefined ? todayUTC(feed.updated) + day : item.expiresAt
   return !date(expiry) || now >= expiry

@@ -1,6 +1,8 @@
 package app.trigger.seeker
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CancellationException
@@ -30,12 +32,28 @@ internal fun calendarDate(at: Long): String = dateFormat.format(Instant.ofEpochM
 // One foreground clock wakes at each live source deadline. Skip expired rows to avoid a tight loop.
 internal fun newsTickDelay(
     now: Long, updated: Long, quotes: Collection<Market>, events: List<Story> = emptyList(),
+    stories: List<Story> = emptyList(), scan: Opportunities? = null,
 ): Long {
     val calendar = (updated + CALENDAR_TTL - now).takeIf { it > 0L } ?: Long.MAX_VALUE
     var delay = minOf(30_000L, UTC_DAY - now % UTC_DAY, calendar)
-    for (event in events) {
-        val expiry = event.expiresAt ?: continue
-        if (expiry > now) delay = minOf(delay, expiry - now)
+    fun wake(at: Long?) {
+        if (at != null && at > now) delay = minOf(delay, at - now)
+    }
+    wake(updated)
+    for (event in events) wake(event.expiresAt)
+    for (story in stories) {
+        wake(story.expiresAt)
+        wake(story.at)
+        wake(story.at + UTC_DAY)
+        wake(updated + story.kind.providerLifetime)
+    }
+    if (scan != null) {
+        wake(scan.updated)
+        wake(scan.updated + SCAN_WINDOW + 1L)
+        for (item in scan.items) {
+            wake(item.setup.started)
+            wake(item.setup.expires)
+        }
     }
     for (quote in quotes) {
         val remaining = quote.quoteLifetime(now)
@@ -44,7 +62,7 @@ internal fun newsTickDelay(
     return delay
 }
 
-internal enum class NewsSection { Latest, Calendar, AI }
+internal enum class NewsSection { Latest, Calendar, AI, Saved }
 
 internal enum class StoryKind(val wire: String, val label: String) {
     Article("news", "News"),
@@ -56,12 +74,17 @@ internal enum class StoryKind(val wire: String, val label: String) {
     Earnings("earnings", "Estimated earnings");
 
     val isEvent get() = this != Article && this != Insight
+    val providerLifetime get() = if (this == Insight) 600_000L else 300_000L
 }
+
+internal enum class NewsTone(val side: String?) { Bullish("Long"), Bearish("Short"), Mixed(null) }
+internal data class StoryRead(val symbol: String, val tone: NewsTone, val why: String)
 
 internal data class Story(
     val id: String, val kind: StoryKind, val title: String, val detail: String,
     val source: String, val url: String, val symbols: List<String>, val at: Long,
     val labels: List<String>, val cached: Boolean, val expiresAt: Long? = null,
+    val reads: List<StoryRead> = emptyList(),
 ) {
     val eventLabel get() = if (kind == StoryKind.Unlock && "Planned" in labels) "Planned unlock" else kind.label
     fun inWeek(now: Long) = at in utcDay(now) until utcDay(now) + 7 * UTC_DAY
@@ -132,7 +155,21 @@ private fun JSONObject.externalLink(pump: Boolean = false): String? {
     return raw
 }
 
-private fun JSONObject.story(symbol: String?, event: Boolean, now: Long): Story? {
+// A malformed or ambiguous interpretation never supplies a side. Keep the
+// article and source link available even when a provider omits this field.
+private fun JSONObject.storyReads(symbols: List<String>): List<StoryRead> {
+    val rows = optJSONArray("reads") ?: return emptyList()
+    if (rows.length() != symbols.size) return emptyList()
+    val reads = rows.parseRows { row ->
+        val symbol = row.opt("symbol") as? String ?: return@parseRows null
+        val tone = NewsTone.entries.singleOrNull { it.name == row.opt("tone") } ?: return@parseRows null
+        val why = row.text("why")
+        if (why.isEmpty()) null else StoryRead(symbol, tone, why)
+    }
+    return if (reads.map { it.symbol }.toSet() == symbols.toSet()) reads else emptyList()
+}
+
+private fun JSONObject.story(symbol: String?, event: Boolean, now: Long, saved: Boolean = false): Story? {
     val kind = StoryKind.entries.firstOrNull { it.wire == opt("kind") } ?: return null
     if (event != kind.isEvent) return null
     val id = text("id")
@@ -147,12 +184,28 @@ private fun JSONObject.story(symbol: String?, event: Boolean, now: Long): Story?
     if (event) {
         if (at % UTC_DAY != 0L || at !in utcDay(now)..utcDay(now) + 90 * UTC_DAY) return null
         if (source != (if (kind == StoryKind.Earnings) "Phoenix" else PATTERN_CREDIT)) return null
-    } else if (at !in now - 7 * UTC_DAY..now + 5_000L) return null
+    } else if (!saved && at !in now - 7 * UTC_DAY..now + 5_000L) return null
     val url = externalLink() ?: return null
     return Story(id, kind, title, text("detail", 1200), source, url, symbols, at,
-        optJSONArray("labels").texts(), cached = opt("cached") != false,
-        expiresAt = if (event && has("expiresAt")) millis("expiresAt") else null)
+        optJSONArray("labels").texts(), cached = saved || opt("cached") != false,
+        expiresAt = if (!saved && has("expiresAt")) millis("expiresAt") else null,
+        reads = if (event) emptyList() else storyReads(symbols))
 }
+
+// Offline bookmarks are read-only. Only a fresh row in the selected /news
+// response can replace a saved copy with a tradeable story.
+internal fun List<Story>.encodeBookmarks(): String = JSONArray(map { story ->
+    objectOf("id" to story.id, "kind" to story.kind.wire, "title" to story.title,
+        "detail" to story.detail, "source" to story.source, "url" to story.url,
+        "symbols" to JSONArray(story.symbols), "at" to story.at, "labels" to JSONArray(story.labels),
+        "reads" to JSONArray(story.reads.map {
+            objectOf("symbol" to it.symbol, "tone" to it.tone.name, "why" to it.why)
+        }))
+}).toString()
+
+internal fun decodeBookmarks(value: String): List<Story> = runCatching {
+    JSONArray(value).parseRows { it.story(null, event = false, now = 0L, saved = true) }.distinctBy { it.id }
+}.getOrDefault(emptyList())
 
 private fun JSONObject.perpPost(symbol: String?, now: Long): PerpPost? {
     val id = text("id")
@@ -229,8 +282,12 @@ internal class NewsReader(
     },
 ) {
     val calendar = NewsChannel(scope) { read("events", null) }
+    private val setups = NewsChannel(scope) { read("news?setups=1", null) }
     private val channels = mutableMapOf<String?, NewsChannel>()
     var section by mutableStateOf(NewsSection.Latest)
+    var readyOnly by mutableStateOf(false)
+    var paperSize by mutableIntStateOf(25)
+    val assets = mutableStateMapOf<String, String>()
     var selected by mutableStateOf<String?>(null)
         private set
     // Both the notice and its destination read the same /events snapshot.
@@ -239,6 +296,7 @@ internal class NewsReader(
         get() {
             if (section == NewsSection.Calendar) return calendar
             val symbol = selected
+            if (symbol == null && readyOnly && section != NewsSection.Saved) return setups
             return channels.getOrPut(symbol) {
                 val path = if (symbol == null) "news" else "news?symbol=" + segment(symbol)
                 NewsChannel(scope) { read(path, symbol) }

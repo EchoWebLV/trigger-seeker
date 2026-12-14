@@ -486,12 +486,18 @@ export class Social {
         watch ? setupId(thread) : typeof target === 'string' && uid !== target && !!this.user(target),
         'Choose a valid target',
       )
+      const explicit = watch && b.enabled !== undefined
+      if (explicit) {
+        check(typeof b.enabled === 'boolean', 'Choose whether to enable the watch.')
+        const enabled = !!this.one('SELECT uid FROM watching WHERE uid=? AND target=?', uid, target)
+        if (enabled === b.enabled) return { ok: true, enabled }
+      }
       if (!this.exec('DELETE FROM ' + table + ' WHERE uid=? AND target=?', uid, target).changes) {
         this.exec('INSERT INTO ' + table + ' VALUES(?,?)', uid, target)
       } else if (watch && !this.one('SELECT uid FROM watching WHERE target=?', target)) {
         this.exec('DELETE FROM signal_status WHERE target=?', target)
       }
-      return { ok: true }
+      return explicit ? { ok: true, enabled: b.enabled } : { ok: true }
     }
     if (action === 'comment' || action === 'react') {
       check(typeof thread === 'string')
@@ -563,6 +569,18 @@ export class Social {
           time: now,
           text: plan.name + (record.custom ? ' · Custom' : '') + ' · TP $' + b.target + ' · SL $' + b.stop,
         })
+      }
+      if (b.newsStoryId !== undefined) {
+        const duplicate = this.one(
+          `SELECT id FROM position WHERE uid=? AND symbol=? AND json_extract(body,'$.closed')=0
+           AND json_extract(body,'$.newsStoryId') IS NOT NULL AND json_extract(body,'$.signalId')=? LIMIT 1`,
+          uid,
+          symbol,
+          record.signalId,
+        )
+        check(!duplicate, 'This News setup is already open. Check Positions.', 409)
+        record.newsStoryId = b.newsStoryId
+        record.events.push({ time: now, text: 'Opened from News · Simulated' })
       }
       if (copiedSource) {
         const { venue, wallet, entry } = copiedSource

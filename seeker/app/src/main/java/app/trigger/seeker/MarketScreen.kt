@@ -255,7 +255,7 @@ internal fun SetupCard(model: TriggerModel, setup: Setup, opportunity: Opportuni
 }
 
 @Composable
-private fun RowScope.Level(name: String, value: Double, tint: Color) {
+internal fun RowScope.Level(name: String, value: Double, tint: Color) {
     Column(Modifier.weight(1f)) {
         Label(name)
         BasicText(exactUsd(value), Modifier.fillMaxWidth().heightIn(min = 21.dp),
@@ -493,7 +493,7 @@ fun MarketsScreen(model: TriggerModel) {
                     Text(market.name, fontSize = 13.sp, color = Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (filter == "All" && market.tokenized) Label("${market.category} · Ref.")
                 }
-                MiniChart(market.spark, changeColor(market.change))
+                MiniChart(market.spark, changeColor(market.change), Modifier.width(58.dp).height(28.dp))
                 Column(horizontalAlignment = Alignment.End) {
                     Text(money(market.price), fontWeight = Strong)
                     Text(signed(market.change), fontSize = 13.sp, color = changeColor(market.change))
@@ -508,8 +508,11 @@ fun MarketsScreen(model: TriggerModel) {
 }
 
 @Composable
-private fun MiniChart(values: List<Double>, tint: Color) {
-    Canvas(Modifier.width(58.dp).height(28.dp)) {
+internal fun MiniChart(
+    values: List<Double>, tint: Color, modifier: Modifier,
+    highlight: Boolean = false,
+) {
+    Canvas(modifier) {
         if (values.size < 2) return@Canvas
         val peak = values.max()
         val spread = peak - values.min()
@@ -520,5 +523,17 @@ private fun MiniChart(values: List<Double>, tint: Color) {
             if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
         }
         drawPath(path, tint, style = Stroke(1.25.dp.toPx(), join = StrokeJoin.Round))
+        if (highlight) {
+            val base = if (spread > 0) ((peak - values.first()) / spread).toFloat() * size.height else size.height / 2
+            drawLine(tint.copy(alpha = .22f), Offset(0f, base), Offset(size.width, base), .8.dp.toPx(),
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(2.dp.toPx(), 3.dp.toPx())))
+            val y = if (spread > 0) ((peak - values.last()) / spread).toFloat() * size.height else size.height / 2
+            drawCircle(tint.copy(alpha = .18f), 4.dp.toPx(), Offset(size.width, y))
+            drawCircle(tint, 2.dp.toPx(), Offset(size.width, y))
+            path.lineTo(size.width, size.height)
+            path.lineTo(0f, size.height)
+            path.close()
+            drawPath(path, Brush.verticalGradient(listOf(tint.copy(alpha = .16f), Color.Transparent)))
+        }
     }
 }

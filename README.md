@@ -2,7 +2,7 @@
 
 **Is the trader still in?** Check whether a position is still open, compare the entry with today's price and watch for an exit. Try the same direction with a simulated trade in your browser.
 
-[Try Copy Trade](https://trigger-production-5dc72541.up.railway.app/copy) · [Watch the demo](https://trigger-production-5dc72541.up.railway.app/demo) · [Market news](https://trigger-production-5dc72541.up.railway.app/news) · [Explore stocks](https://trigger-production-5dc72541.up.railway.app/stocks) · [Explore markets](https://trigger-production-5dc72541.up.railway.app/) · [Download MP4](https://github.com/EchoWebLV/trigger-seeker/releases/download/v1.4.0/Trigger-Demo.mp4) · [Release and checksum](https://github.com/EchoWebLV/trigger-seeker/releases/tag/v1.4.0)
+[Try Copy Trade](https://trigger-production-5dc72541.up.railway.app/copy) · [Watch the demo](https://trigger-production-5dc72541.up.railway.app/demo) · [Market news](https://trigger-production-5dc72541.up.railway.app/news) · [Explore stocks](https://trigger-production-5dc72541.up.railway.app/stocks) · [Explore markets](https://trigger-production-5dc72541.up.railway.app/) · [Download MP4](https://github.com/EchoWebLV/trigger-seeker/releases/download/v1.5.0/Trigger-Demo.mp4) · [Release and checksum](https://github.com/EchoWebLV/trigger-seeker/releases/tag/v1.5.0)
 
 Built for [Long Tail, Consumer Apps with CoinGecko Data](https://superteam.fun/earn/listing/long-tail-consumer-apps-with-coingecko-data/) in December 2026. Trigger's new Copy Trade feature connects a sample of public positions from Phoenix and Hyperliquid to CoinGecko market context, an independent simulation and an exit watch. The browser handles the full practice flow. The native Android app is optional.
 
@@ -32,7 +32,14 @@ Open [News](https://trigger-production-5dc72541.up.railway.app/news) for a cross
 
 [Data: PatternPlus](https://pattern.plus) provides unlocks and calendar events under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Trigger filters the data by exact market, formats dates and amounts, and distinguishes projections. [Phoenix](https://docs.phoenix.trade/api/exchange/list-markets) supplies earnings metadata. Crypto headlines are associated by CoinGecko ID. The initial unlock and projection list covers PUMP, RAY, SUI, JUP and SKR. The vote feed currently tracks AAVE. Stocks use their own calendar data. Missing source coverage never means a market is free of risk.
 
-News and events are for context only. A scheduled event can appear on the chart and ticket without changing the order, strategy or wallet checks. Stale calendar data cannot generate a new ticket warning. OpenRouter is not required or connected. No wallet address, thesis or trade details go to an external model.
+### Try a news card
+
+1. Choose a ticker on a story to see the chart and its **Bullish**, **Bearish** or **Mixed** label. Trigger explains which words in the headline support its reading. These rules can miss context. The publisher and CoinGecko do not provide the label.
+2. Select **Trade-ready** to look for stories under 24 hours old that agree with a current strategy for that exact market. The global search also checks up to eight active coin feeds. An empty list means no match was found in the available coverage.
+3. Check the entry, take profit and stop loss. Pick a **Paper size** of $10, $25, $50 or $100. One tap on the paper button opens a **public simulation** at the latest server quote. The server verifies the story, direction, signal and displayed levels again. Check **Positions** before retrying an interrupted request.
+4. Choose **Setup** to inspect the strategy in the usual ticket. Live Phoenix orders still require separate review and wallet approval. For a mixed reading or missing setup, **Watch** follows the ticker’s Breakout strategy for future alerts. Save a story in your browser with the bookmark button.
+
+A scheduled event can appear on the chart and ticket without changing the order, strategy or wallet checks. Stale calendar data cannot generate a new ticket warning. OpenRouter is not required or connected. No wallet address, thesis or trade details go to an external model.
 
 **Perp callouts.** The public build links to [Pump.fun](https://pump.fun/) and [FOMO](https://fomo.family/). Neither feed is connected by default. An optional [Pump developer integration](https://docs.pump.fun/) can display a limited, read-only sample after approval. Social posts do not prove a position is open. They never enter Copy Trade. FOMO requires authorized data access. Trigger does not scrape it.
 
@@ -78,7 +85,7 @@ Public positions are perpetual contracts. Trigger checks the exact [trade.xyz](h
 3. In **SOL → Theses**, open the labeled paper demo to see its linked outcome. Tap an author to follow future activity. **Alerts → Device alerts → Start for 1 hour** enables 20-second checks with an ongoing Android notification and a stop control. Normal background checks use Android scheduling and can be delayed.
 4. To reproduce a fresh exit, use two separate demo accounts. Open a paper trade on desktop, attach it to a thesis and follow that author from the phone. Close the desktop paper position. Tap the exit alert on the phone and inspect the original thesis. A follow never copies or closes your own position.
 
-Version 1.4.0 uses the same release certificate as 1.1.0, 1.2.0 and 1.3.0. Android cannot install it over the old locally signed debug build. Save any guest-session information you need before deciding to remove a debug build. Local test data stays separate from the public service. The hosted app uses public profiles. Paper positions and posts are public. Sharing a Phoenix position also discloses associated wallet activity for that symbol.
+Version 1.5.0 uses the same release certificate as versions 1.1.0 through 1.4.0. Android cannot install it over the old locally signed debug build. Save any guest-session information you need before deciding to remove a debug build. Local test data stays separate from the public service. The hosted app uses public profiles. Paper positions and posts are public. Sharing a Phoenix position also discloses associated wallet activity for that symbol.
 
 ## How CoinGecko API is used
 
@@ -86,13 +93,13 @@ Trigger computes conditional setups using CoinGecko crypto spot prices, tokenize
 
 ## How Solana Mobile is used
 
-The phone app is Kotlin and Jetpack Compose. Seeker Connect uses the available wallet with Mobile Wallet Adapter support. Sign-in obtains a one-time challenge before opening the wallet and verifies the signed message after the app resumes. The Android widget and notifications open the original setup or a verified exit record. Setup links expire and all orders need explicit review. See [Seeker build instructions](seeker/README.md).
+The phone app is Kotlin and Jetpack Compose. Seeker Connect uses the available wallet with Mobile Wallet Adapter support. Sign-in obtains a one-time challenge before opening the wallet and verifies the signed message after the app resumes. The Android widget and notifications open the original setup or a verified exit record. Setup links expire. All live orders require review and a wallet signature. News cards offer a separate, one-tap simulation. See [Seeker build instructions](seeker/README.md).
 
 ## A quick walkthrough
 
 - Open SOL or SKR. Drag along the line to inspect spot history or switch to a week or a month. Some markets have no qualifying signal. **Opportunities** scans 42 markets, puts watched setups first, then sorts by first observation. Rank describes relevance, with no prediction of success. Android labels the tab **Explore**.
 - Each card has a 30-day hypothetical scorecard. Open the replay for the trades and cost assumptions. Strategy details show technical indicators, original signal history, linked participants and the discussion.
-- Tap **Open long** or **Open short** on a card to select its direction, entry, take profit (TP) and stop loss (SL). A paper order starts with an editable $100 amount. Select Phoenix to inspect the proposed limit before review. No trade is sent on the first tap. Use Details to discuss the setup and replay the past 30 days. A watch produces an alert when a fresh observation changes from Watching to Triggered. Watches never open trades.
+- Tap **Open long** or **Open short** on a Strategies card to select its direction, entry, take profit (TP) and stop loss (SL). A paper order starts with an editable $100 amount. Select Phoenix to inspect the proposed limit before review. No trade is sent on the first tap. Use Details to discuss the setup and replay the past 30 days. A watch produces an alert when a fresh observation changes from Watching to Triggered. Watches never open trades.
 - In a selected ticket, drag either TP or SL. Use the number fields or arrow keys on desktop. **Dollar risk** sets a target loss at the stop. Size equals risk times entry divided by the stop distance, rounded down to cents. Review dollar gain and loss before confirming. The estimate excludes slippage, fees, gaps and funding. Actual losses can exceed it. Edits change your order only.
 - Open a paper position. Select it in Positions, write a thesis and attach the trade. A second account can comment, react and follow. Close the simulation and revisit the original post to see the outcome.
 - On Seeker, add the **Trigger** widget from the home screen and enable **Device alerts** in Alerts. Public lock-screen signals are a separate opt-in. The widget and signal alerts recheck the selected signal and open a prefilled ticket. Old links cannot trade a replacement signal.
@@ -180,8 +187,10 @@ node scripts/check-insights.mjs
 node scripts/check-copy.mjs
 node scripts/check-stocks.mjs
 node scripts/check-news.mjs
+node scripts/check-news-cards.mjs
+node --test desktop/news-actions.test.mjs
 node scripts/check-news-expiry.mjs
 node --experimental-strip-types scripts/check-phoenix.mjs
 ```
 
-The news check exercises the current CoinGecko news and insights feeds, the event calendar and a ticket warning when an unlock is imminent. The separate expiry check injects a local calendar fixture and advances the browser clock through midnight UTC. The live card checks need at least one active setup. The copy checks need a sampled SOL or NVDA position on the corresponding market that remains open and unchanged through review. A real quote change during a run can legitimately prevent submission. These tests use no seeded signals. To inspect coverage of all 42 markets on the main local service, use `node scripts/check-markets.mjs` with that service on port 8787. The final command above uses public network reads and unsigned simulation on a fresh, unfunded address. Tests never request a real wallet’s private key. See [API contract](API.md), [Android details](seeker/README.md) and [acknowledgements](NOTICE.md).
+The news check exercises the current CoinGecko news and insights feeds, the event calendar and a ticket warning when an unlock is imminent. The news card check uses an isolated server to test bookmarks, per-market interpretation, alerts and a paper order when a story qualifies. The isolated gesture tests cover a signal changing during a tap. The separate expiry check injects a local calendar fixture and advances the browser clock through midnight UTC. The live card checks need at least one active setup. The copy checks need a sampled SOL or NVDA position on the corresponding market that remains open and unchanged through review. A real quote change during a run can legitimately prevent submission. The live checks use real setups. The gesture and expiry tests use isolated fixtures. To inspect coverage of all 42 markets on the main local service, use `node scripts/check-markets.mjs` with that service on port 8787. The final command above uses public network reads and unsigned simulation on a fresh, unfunded address. Tests never request a real wallet’s private key. See [API contract](API.md), [Android details](seeker/README.md) and [acknowledgements](NOTICE.md).

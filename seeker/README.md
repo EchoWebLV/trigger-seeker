@@ -21,7 +21,7 @@ For distribution, supply your production origin at build time. The Gradle proper
 ./gradlew :app:assembleRelease -PtriggerOrigin=https://example.com
 ```
 
-Replace the example with your HTTPS origin. The 1.4.0 release (version code 5) is non-debuggable with shrinking disabled because R8 removed a Room constructor needed at startup by WorkManager. Before re-enabling shrinking, verify a clean install, scheduled alerts and wallet login. Sign the release APK with your Android certificate and publish Digital Asset Links for the chosen origin before distribution. The project includes no private keys.
+Replace the example with your HTTPS origin. The 1.5.0 release (version code 6) is non-debuggable with shrinking disabled because R8 removed a Room constructor needed at startup by WorkManager. Before re-enabling shrinking, verify a clean install, scheduled alerts and wallet login. Sign the release APK with your Android certificate and publish Digital Asset Links for the chosen origin before distribution. The project includes no private keys.
 
 ## Markets, opportunities and alerts
 
@@ -43,6 +43,9 @@ Replace the example with your HTTPS origin. The 1.4.0 release (version code 5) i
 Open **News** from the top bar or **Explore**. Choose **All markets** or a ticker. Changing the news filter leaves the trade market alone. Tap a market quote to open its chart.
 
 - **Latest** shows headlines and publisher links. **AI** shows summaries from CoinGecko. Topic labels come from headlines and can miss context.
+- Trigger labels related markets **Bullish**, **Bearish** or **Mixed** using headline rules and explains its interpretation. A headline can be incomplete. For stories with several markets, check the selected ticker.
+- Use **Trade-ready** to find fresh stories that agree with an active setup. Check the entry, take profit and stop loss. Choose a paper amount and tap the paper button to open a **public simulation** at the current quote. If asked to join, return to the card and tap again after signing in. Check **Positions** before retrying an interrupted request.
+- **Setup** opens the normal review. Live Phoenix orders still require wallet approval. **Watch** follows the named market’s Breakout strategy. It can notify you of a future trigger and never places a trade.
 - **Calendar** shows available unlocks, projected supply changes, votes, macro releases and estimated earnings dates in UTC. Select a type to narrow the list. Check the linked source for timing and revisions.
 - An upcoming date for a market can appear on the chart and order review. These notices never submit or resize a trade. When coverage is missing or cached, check the source before acting.
 - The public release links to Pump.fun and FOMO for social posts. No approved callout feed is connected.
