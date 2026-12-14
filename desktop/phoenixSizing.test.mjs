@@ -64,3 +64,22 @@ test('uses cents, contract minimums and existing notional ceilings, never a fixe
   assert.ok(!isAllowedSizing(tier, 50, 1.1, 100, 'Long', true))
   assert.ok(!isAllowedSizing(tier, 1, 2, 10000000, 'Long', true))
 })
+
+test('market sizing uses exact lots at a tick boundary for both eligibility and Max', () => {
+  const edge = {
+    ...market,
+    symbol: 'BTC',
+    baseLotsDecimals: 4,
+    tiers: [
+      { maxSizeBaseLots: 1, maxLeverage: 3 },
+      { maxSizeBaseLots: 2, maxLeverage: 1 },
+    ],
+  }
+  const allowed = (lots) => isAllowedSizing(edge, 2, 3, 60000.5, 'Long', true, 0, lots)
+  assert.equal(allowed(1), true)
+  for (const invalid of [0, -1, 0.5, 2, NaN, null, Infinity]) assert.equal(allowed(invalid), false)
+  const exact = (x) => Math.floor((x * 2) / 6)
+  assert.equal(maxSizingLeverage(edge, 2, 60000.5, 'Long', true, 0, exact), 3)
+  assert.equal(maxSizingLeverage(edge, 2, 60000.5, 'Long', true, 1, exact), 1)
+  assert.equal(isAllowedSizing(edge, 2, 3, 60000.5, 'Long', false, 0, 0), true)
+})

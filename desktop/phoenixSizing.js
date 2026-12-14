@@ -59,7 +59,16 @@ function amountCents(amount) {
   return safe(cents) && cents >= 100 && cents / 100 === amount ? cents : 0
 }
 
-export function isAllowedSizing(config, sizingUsd, multiplier, entry, side, live, netBaseLots = 0) {
+export function isAllowedSizing(
+  config,
+  sizingUsd,
+  multiplier,
+  entry,
+  side,
+  live,
+  netBaseLots = 0,
+  orderLots,
+) {
   const cents = amountCents(sizingUsd)
   if (
     !cents ||
@@ -74,20 +83,21 @@ export function isAllowedSizing(config, sizingUsd, multiplier, entry, side, live
   const usd = (cents * multiplier) / 100
   if (usd > (live ? 100000 : 1000000)) return false
   const lots = (usd / entry) * 10 ** config.baseLotsDecimals
-  const units = live ? Math.floor(lots) : Math.ceil(lots)
+  // A market packet uses an exact integer lot count after side-specific tick rounding.
+  const units = live ? (orderLots === undefined ? Math.floor(lots) : orderLots) : Math.ceil(lots)
   if (!safe(units) || units < 1) return false
   const resulting = live ? Math.abs(netBaseLots + (side === 'Long' ? units : -units)) : units
   return safe(resulting) && multiplier <= leverageAtLots(config, resulting)
 }
 
-export function maxSizingLeverage(config, sizingUsd, entry, side, live, netBaseLots = 0) {
+export function maxSizingLeverage(config, sizingUsd, entry, side, live, netBaseLots = 0, lotsAtMultiplier) {
   const cents = amountCents(sizingUsd)
   if (!cents || !Number.isFinite(entry) || entry <= 0) return 1
   const top = Math.min(config.tiers[0].maxLeverage, Math.floor((live ? 10000000 : 100000000) / cents))
   // An opposing order can first reduce and then reverse a position. A binary
   // search would incorrectly assume that every lower multiplier is also valid.
   for (let x = top; x > 1; x--) {
-    if (isAllowedSizing(config, sizingUsd, x, entry, side, live, netBaseLots)) return x
+    if (isAllowedSizing(config, sizingUsd, x, entry, side, live, netBaseLots, lotsAtMultiplier?.(x))) return x
   }
   return 1
 }

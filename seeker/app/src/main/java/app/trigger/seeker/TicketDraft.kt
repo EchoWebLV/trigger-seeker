@@ -3,6 +3,8 @@ package app.trigger.seeker
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import java.math.BigDecimal
+import java.math.RoundingMode
 
 // Owned by TriggerModel for a single visit. Activity recreation only reads the
 // existing draft. Navigation and identity changes explicitly start a new visit.
@@ -29,6 +31,9 @@ internal class TicketDraft(val page: Page.Trade, val symbol: String, quote: Mark
     var venue by mutableStateOf(page.firstVenue(symbol, quote))
         private set
     val paper get() = venue == "Paper"
+    var execution by mutableStateOf("Market")
+        private set
+    val isMarket get() = !paper && execution == "Market"
     var side by mutableStateOf(initialSide)
         private set
     var mode by mutableStateOf("Order size")
@@ -39,6 +44,38 @@ internal class TicketDraft(val page: Page.Trade, val symbol: String, quote: Mark
     var target by mutableStateOf(initialTarget)
     var leverage by mutableStateOf("1")
     var amount by mutableStateOf(initialAmount)
+
+    var copyRejected by mutableStateOf(false)
+        private set
+    fun rejectCopy() {
+        if (page.source != null) copyRejected = true
+    }
+
+    private var needsDefaults = page.setup == null
+
+    // Seed once, then leave edited or cleared values alone across quote refreshes and funding.
+    fun seedExits(quote: Market?, now: Long, reset: Boolean = false) {
+        if (!isMarket || page.setup != null || !reset && !needsDefaults ||
+            quote == null || !quote.freshMark(symbol, now) || quote.quoteLifetime(now) == 0L) return
+        needsDefaults = false
+        if (!reset && (target.isNotEmpty() || stop.isNotEmpty())) return
+        val tick = requireNotNull(phoenixMarkets[symbol]).tick
+        fun level(percent: Int): String {
+            val value = BigDecimal.valueOf(quote.mark) * BigDecimal.valueOf(percent.toLong(), 2)
+            return (value.divide(tick, 0, RoundingMode.HALF_UP) * tick).stripTrailingZeros().toPlainString()
+        }
+        target = level(if (side == "Long") 104 else 96)
+        stop = level(if (side == "Long") 98 else 102)
+    }
+
+    // Reject a queued click from an older composition, including a change of side,
+    // draft, execution type, exits, amount, or multiplier between drawing and tapping.
+    fun matchesMarket(ticket: Ticket) = !copyRejected && isMarket && ticket.market && !byRisk && !ticket.paper &&
+        ticket.symbol == symbol && ticket.original == page.setup && ticket.source == page.source &&
+        ticket.side == side && ticket.levels?.stop == stop.toDoubleOrNull() &&
+        ticket.levels?.target == target.toDoubleOrNull() &&
+        amount.toDoubleOrNull() == (ticket.sizing?.sizingUsd ?: ticket.usd) &&
+        leverage.toIntOrNull() == (ticket.sizing?.leverage ?: 1)
 
     val sizingUsd: Double? get() {
         if (paper || byRisk) return null
@@ -55,7 +92,8 @@ internal class TicketDraft(val page: Page.Trade, val symbol: String, quote: Mark
     fun chooseVenue(next: String, quote: Market?) {
         if (next == venue) return
         venue = next
-        if (page.setup == null) mode = "Order size"
+        execution = "Market"
+        mode = "Order size"
         limit = initialLimit(quote)
         resetSizing()
     }
@@ -66,16 +104,26 @@ internal class TicketDraft(val page: Page.Trade, val symbol: String, quote: Mark
         limit = ""
         stop = ""
         target = ""
+        needsDefaults = true
+    }
+
+    fun chooseExecution(next: String) {
+        if (paper || next == execution || next !in listOf("Market", "Limit")) return
+        execution = next
+        if (isMarket && byRisk) chooseMode("Order size")
     }
 
     fun chooseMode(next: String) {
         if (next == mode) return
+        if (next == "Dollar risk" && isMarket) chooseExecution("Limit")
         mode = next
         resetSizing()
     }
 
     fun reset(quote: Market?) {
         venue = page.firstVenue(symbol, quote)
+        execution = "Market"
+        needsDefaults = page.setup == null
         side = initialSide
         mode = "Order size"
         amount = ""

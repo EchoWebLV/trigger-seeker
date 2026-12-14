@@ -94,14 +94,30 @@ internal data class SizingConfig(
             else acceptsLots(multiplier, ceil(lots).toLong(), side, 0)
     }
 
-    fun maxLeverage(base: Double, entry: Double, side: String, live: Boolean, netBaseLots: Long = 0): Int {
+    fun marketLotIssue(
+        prices: MarketEntry, usd: Double, multiplier: Int, side: String, netBaseLots: Long, actualLots: Long? = null,
+    ): String? {
+        val lots = prices.lots(usd)
+        if (lots < 1) return "Increase the position value to cover at least one Phoenix lot."
+        if (actualLots != null && actualLots != lots) return "The Phoenix quantity changed. Review the latest size."
+        return if (acceptsLots(multiplier, lots, side, netBaseLots)) null else OVER_TIER
+    }
+
+    fun maxLeverage(
+        base: Double, entry: Double, side: String, live: Boolean, netBaseLots: Long = 0, market: Boolean = false,
+    ): Int {
         val baseCents = cents(base)
         if (baseCents == 0L || !entry.isFinite() || entry <= 0) return 1
         val cap = (if (live) 10_000_000L else 100_000_000L) / baseCents
         val top = minOf(tiers.first().maxLeverage, cap).toInt()
         // An opposite-side order can reduce or reverse an existing position.
         // Each candidate must pass independently, including a hand-entered value below Max.
-        for (x in top downTo 2) if (allowed(base, x, entry, side, live, netBaseLots)) return x
+        if (market) {
+            val prices = marketEntry(symbol, side, entry) ?: return 1
+            for (x in top downTo 2) {
+                if (marketLotIssue(prices, baseCents * x / 100.0, x, side, netBaseLots) == null) return x
+            }
+        } else for (x in top downTo 2) if (allowed(base, x, entry, side, live, netBaseLots)) return x
         return 1
     }
 }
@@ -170,21 +186,43 @@ internal fun LeveragedSize.limitIssue(
     return if (fits) null else OVER_TIER
 }
 
+internal const val MARKET_CONFIG_REQUIRED = "Fresh Phoenix size limits are required for every market order."
+internal const val MARKET_EXPOSURE_REQUIRED = "A fresh Phoenix cross account is required for every market order."
+
+internal fun marketSizingIssue(
+    config: SizingConfig?, account: CrossExposure?, symbol: String, side: String, base: Double, now: Long,
+) = when {
+    config == null || !config.current(symbol, now) -> MARKET_CONFIG_REQUIRED
+    account == null || !account.current(symbol, now) -> MARKET_EXPOSURE_REQUIRED
+    side == "Long" && account.netBaseLots < 0L || side == "Short" && account.netBaseLots > 0L -> OPPOSITE_POSITION
+    base > account.collateralUsd -> OVER_COLLATERAL
+    else -> null
+}
+
+internal fun Ticket.sizingIssue(
+    config: SizingConfig?, account: CrossExposure?, entry: Double, now: Long, actualLots: Long? = null,
+): String? {
+    if (!market) return sizing?.limitIssue(config, account, symbol, side, paper, entry, now, actualLots)
+    marketSizingIssue(config, account, symbol, side, sizing?.sizingUsd ?: usd, now)?.let { return it }
+    val prices = marketEntry(symbol, side, levels?.entry) ?: return STALE_MARK
+    return requireNotNull(config).marketLotIssue(prices, usd, sizing?.leverage ?: 1, side,
+        requireNotNull(account).netBaseLots, actualLots)
+}
+
 internal fun Ticket.checkSizing(config: SizingConfig?, account: CrossExposure?, entry: Double, now: Long,
                                 actualLots: Long? = null) {
-    sizing?.limitIssue(config, account, symbol, side, paper, entry, now, actualLots)?.let {
-        throw IllegalArgumentException(it)
-    }
+    sizingIssue(config, account, entry, now, actualLots)?.let { throw IllegalArgumentException(it) }
 }
 
 internal data class LivePreview(
     val ticket: Ticket, val order: Order, val config: SizingConfig?, val account: CrossExposure?,
 ) {
     val notional get() = order.market.units(order.baseLots) * order.market.price(order.entryTicks)
-    val expires get() = if (ticket.sizing == null) order.expires
+    val expires get() = if (!ticket.requiresExposure) order.expires
         else minOf(order.expires, config?.expires ?: 0L, account?.expires ?: 0L)
 
     fun checkTime(now: Long = System.currentTimeMillis()) {
+        require(order.execution == ticket.execution) { "Phoenix returned a different order type." }
         order.checkTime(now)
         ticket.checkSizing(config, account, order.entry, now, order.baseLots)
     }
@@ -195,15 +233,20 @@ internal fun JSONObject.checkedPreview(
     now: Long = System.currentTimeMillis(),
 ): LivePreview {
     require(!ticket.paper)
-    val order = checkedOrder(address, ticket.symbol, ticket.side, requireNotNull(ticket.levels), ticket.usd, now)
+    if (ticket.market) require(opt("execution") == "market") {
+        "This server did not return a protected Phoenix market order. No wallet request sent."
+    }
+    val levels = requireNotNull(ticket.levels)
+    val order = checkedOrder(address, ticket.symbol, ticket.side, levels, ticket.usd, now, execution = ticket.execution)
     order.exposure().checkBudget(ticket.riskUsd)
-    val account = if (ticket.sizing != null) {
+    if (ticket.sizing != null) {
         require(ticket.sizing.matches(this)) { "Phoenix returned different sizing. Request a new preview." }
-        optJSONObject("exposure")?.crossExposure(ticket.symbol, now)
     } else {
         require(!has("sizingUsd") && !has("leverage")) { "Unexpected leverage. Request a new preview." }
-        estimate?.takeIf { it.current(ticket.symbol, now) }
     }
-    ticket.checkSizing(config, account, requireNotNull(ticket.levels).entry, now)
+    // A previous estimate must never stand in for the server's own market-order snapshot.
+    val account = if (ticket.requiresExposure) optJSONObject("exposure")?.crossExposure(ticket.symbol, now)
+        else estimate?.takeIf { it.current(ticket.symbol, now) }
+    ticket.checkSizing(config, account, levels.entry, now)
     return LivePreview(ticket, order, config, account).also { it.checkTime(now) }
 }

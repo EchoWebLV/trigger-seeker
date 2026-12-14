@@ -26,8 +26,8 @@ android {
         applicationId = "app.trigger.seeker"
         minSdk = 26
         targetSdk = 36
-        versionCode = 8
-        versionName = "1.7.0"
+        versionCode = 9
+        versionName = "1.8.0"
         buildConfigField("String", "TRIGGER_ORIGIN", "\"${triggerOrigin.get()}\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -68,6 +68,8 @@ dependencies {
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.work)
     testImplementation(libs.json)
+    // Only the standalone Ed25519 verifier is used, without Tink keysets or serialization.
+    implementation("com.google.crypto.tink:tink:1.7.0") { isTransitive = false }
     implementation(libs.mwa.common)
     implementation(libs.seeker.connect)
     implementation(libs.seeker.connect.compose)

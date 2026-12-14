@@ -107,7 +107,12 @@ class Store(context: Context) {
     private fun saveStatus(key: String, value: String?) = submissions.edit().putString(key, value).commit()
 
     internal suspend fun saveAttempt(key: String, attempt: Attempt): Boolean = withContext(Dispatchers.IO) {
-        synchronized(submissions) { saveStatus(key, attempt.encode()) }
+        synchronized(submissions) {
+            // A second Activity must never overwrite an outstanding attempt. A receipt
+            // may upgrade only its own previously persisted unsigned marker.
+            val current = submissions.getString(key, null)?.let { Attempt.decode(it) }
+            attempt.canPersistOver(current) && saveStatus(key, attempt.encode())
+        }
     }
 
     internal suspend fun clearAttempt(key: String, expected: Attempt): Boolean = withContext(Dispatchers.IO) {

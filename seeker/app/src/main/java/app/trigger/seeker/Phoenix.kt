@@ -30,11 +30,19 @@ internal fun exactUsd(value: BigDecimal): String {
 
 internal fun exactUsd(value: Double) = exactUsd(BigDecimal.valueOf(value))
 
+internal fun marketCapTicks(entryTicks: Long, side: String): Long {
+    require(entryTicks in 1..9_007_199_254_740_991L && side in setOf("Long", "Short"))
+    // Integer tick rounding is always towards the reference.
+    val delta = entryTicks * 3 / 1000
+    return if (side == "Long") entryTicks + delta else entryTicks - delta
+}
+
 data class Order(
     val transaction: String, val address: String, val symbol: String, val side: String, val size: Double,
     val usd: Double, val fee: Double, val entry: Double, val stop: Double, val target: Double,
     val expires: Long, val createsAccount: Boolean, val entryTicks: Long, val stopTicks: Long,
     val targetTicks: Long, val baseLots: Long,
+    val execution: String? = null, val limitTicks: Long? = null, val limit: Double? = null,
 ) {
     internal val market get() = requireNotNull(phoenixMarkets[symbol]?.takeIf { it.liveEnabled }) { REJECT }
 
@@ -64,6 +72,11 @@ data class Order(
             require(readonly == 3 && keys.size > readonly && keys.first() == address && keys.distinct().size == keys.size)
             read(32) // recent blockhash
             val instructions = count()
+            if (execution != null) {
+                checkMarketMessage(wire, keys, instructions)
+                return bytes
+            }
+            require(limit == null && limitTicks == null)
             require(instructions == if (createsAccount) 2 else 1)
             var creation: List<Int>? = null
             repeat(instructions) { index ->
@@ -94,7 +107,41 @@ data class Order(
         }
     }
 
-    // Reconstruct the one supported Phoenix limit packet, including both conditional exits.
+    // Every instruction, writable account and PDA is pinned. The entry is
+    // fill-or-kill, followed immediately by exits sized only to those lots.
+    private fun checkMarketMessage(wire: ByteBuffer, keys: List<String>, count: Int) {
+        require(execution == "market" && count == if (createsAccount) 3 else 2)
+        val cap = marketCapTicks(entryTicks, side)
+        val long = side == "Long"
+        require(cap == limitTicks && market.price(cap).toDouble() == limit)
+        require(if (long) stopTicks < entryTicks && cap < targetTicks else targetTicks < cap && entryTicks < stopTicks)
+        val accounts = phoenixExitAccounts(address, market.publicKey)
+        val writable = accounts.subList(2, 12).toSet()
+        require(keys.size == 12 && keys.toSet() == accounts.toSet() && keys.take(9).toSet() == writable)
+        fun instruction(expected: List<String>, data: ByteArray) {
+            require(keys[wire.get().toInt()] == PROGRAM && wire.get().toInt() == expected.size)
+            for (key in expected) require(keys[wire.get().toInt()] == key)
+            require(wire.get().toInt() == data.size)
+            require(data.contentEquals(ByteArray(data.size).also { wire.get(it) }))
+        }
+        if (createsAccount) {
+            instruction(accounts.take(4) + listOf(address, accounts[4], accounts[11], accounts[12]),
+                "c906703de70f39f820".hexToByteArray())
+        }
+        val entryData = ByteBuffer.allocate(65).order(ByteOrder.LITTLE_ENDIAN)
+        entryData.put("5a76c0fcc063279102".hexToByteArray()).put(if (long) 0.toByte() else 1.toByte())
+        entryData.put(1.toByte()).putLong(cap).putLong(baseLots).put(0.toByte())
+        entryData.putLong(baseLots).putLong(1L)
+        instruction(accounts.take(10), entryData.array())
+        val exits = ByteBuffer.allocate(62).order(ByteOrder.LITTLE_ENDIAN)
+        exits.put("416c53814cc15c8f".hexToByteArray()).putInt(phoenixAssetIds.getValue(symbol))
+        exits.put(orderPayload(), 55, 40)
+        exits.put(1.toByte()).putLong(baseLots).put(0.toByte())
+        instruction(accounts, exits.array())
+        require(!wire.hasRemaining())
+    }
+
+    // The limit and position orders share identical take-profit and stop triggers.
     // Unknown instruction variants, optional flags and extra transfers fail closed.
     private fun orderPayload(): ByteArray {
         val long = side == "Long"
@@ -125,8 +172,11 @@ fun JSONObject.checkedOrder(
 
 internal fun JSONObject.checkedOrder(
     expectedAddress: String, expectedSymbol: String, expectedSide: String, requested: Levels, amount: Double,
-    now: Long = System.currentTimeMillis(),
+    now: Long = System.currentTimeMillis(), execution: String? = null,
 ): Order {
+    require(if (execution == null) !has("execution") && !has("limitTicks") && !has("limit")
+        else execution == "market" && get("execution") == execution && get("limitTicks") is String &&
+            get("limit") is Number && get("createsAccount") is Boolean) { REJECT }
     require(requested.valid(expectedSide)) { REJECT }
     val quote = Order(
         getString("transaction"), getString("address"), getString("symbol"), getString("side"),
@@ -134,6 +184,7 @@ internal fun JSONObject.checkedOrder(
         getDouble("target"), getLong("expires"), getBoolean("createsAccount"),
         getString("entryTicks").toLong(), getString("stopTicks").toLong(),
         getString("targetTicks").toLong(), getString("baseLots").toLong(),
+        execution, execution?.let { getString("limitTicks").toLong() }, execution?.let { getDouble("limit") },
     )
     with(quote) {
         require(address == expectedAddress && symbol == expectedSymbol && side == expectedSide) { REJECT }
@@ -147,6 +198,13 @@ internal fun JSONObject.checkedOrder(
         val lotCost = market.price(entryTicks) * market.units(1)
         val remainder = BigDecimal.valueOf(amount) - notional
         require(remainder.signum() >= 0 && remainder <= lotCost) { REJECT }
+        if (execution == "market") {
+            require(remainder < lotCost && amount in 1.0..100_000.0 &&
+                BigDecimal.valueOf(amount).stripTrailingZeros().scale() <= 2) { REJECT }
+            require(listOf("baseLots", "entryTicks", "limitTicks", "stopTicks", "targetTicks").all {
+                (get(it) as? String)?.matches(Regex("[1-9][0-9]{0,15}")) == true
+            }) { REJECT }
+        }
         require(if (side == "Long") stop < entry && entry < target else target < entry && entry < stop) { REJECT }
         checkTime(now)
         checkedBytes()

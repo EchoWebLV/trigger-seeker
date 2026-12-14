@@ -15,15 +15,13 @@ internal fun Opportunity.destination() = SignalTarget(symbol, setup.discussion.i
 
 internal fun Market.canReviewPhoenix(setup: Setup, now: Long) =
     liveEnabled && phoenixMarkets[symbol]?.liveEnabled == true && quoteLifetime(now) > 0 &&
-        setup.active(now) && setup.discussion.id.startsWith("$symbol-") &&
-        setup.limit.isFinite() && setup.limit > 0
+        setup.active(now) && setup.discussion.id.startsWith("$symbol-")
 
 // Do not turn a paper selection into a live ticket. The chosen mode is fixed
 // for the visit even if a later market refresh changes trading availability.
 internal fun Page.Trade.firstVenue(symbol: String, market: Market?): String {
     val live = startPhoenix && phoenixMarkets[symbol]?.liveEnabled == true &&
-        (market == null || market.symbol == symbol && market.liveEnabled) &&
-        (setup == null || setup.limit.isFinite() && setup.limit > 0)
+        (market == null || market.symbol == symbol && market.liveEnabled)
     return if (live) "Phoenix" else "Paper"
 }
 

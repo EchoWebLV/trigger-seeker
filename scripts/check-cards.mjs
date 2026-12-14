@@ -88,6 +88,8 @@ try {
   await button('Reset').click()
   await button('Order value').click()
   await button('Phoenix · Live').click()
+  assert.equal(await button('Market').getAttribute('aria-pressed'), 'true')
+  await button('Limit').click()
   const values = await p.locator('.tradeInputs input').evaluateAll((input) => input.map((f) => +f.value))
   assert.deepEqual(values, [plan.limit, plan.stop, plan.target])
   await button('Paper trade').click()

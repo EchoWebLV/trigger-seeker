@@ -1,6 +1,7 @@
 import type { Setup } from './model'
 import { isAllowedSizing, validSizing, type SizingConfig } from './phoenixSizing.js'
 import pins from './phoenix-markets.json' with { type: 'json' }
+import { marketLotsFor } from './risk.ts'
 
 export const strengths = ['Base', 'Moderate', 'Strong', 'Very strong'] as const
 export type LeverageGuide = {
@@ -81,16 +82,30 @@ export function allowsGuide(
   netBaseLots: number,
   now = Date.now(),
   price = plan.entry,
+  marketMark?: number,
 ) {
   const multiple = plan.leverageGuide?.leverage
   if (!multiple || !config || !validSizing(config, config.symbol, now)) return false
   const pin = pins[config.symbol as keyof typeof pins]
+  const lots = (usd: number) =>
+    live && marketMark !== undefined
+      ? marketLotsFor(config.symbol, plan.side, marketMark, usd)(multiple)
+      : undefined
   return (
     !!pin &&
     config.baseLotsDecimals === pin.baseLotsDecimals &&
     plan.id === config.symbol + '-' + plan.name.toLowerCase() &&
-    isAllowedSizing(config, 10, multiple, plan.limit, plan.side, true) &&
+    isAllowedSizing(config, 10, multiple, plan.limit, plan.side, true, 0, lots(10)) &&
     isAllowedSizing(config, 10, multiple, price, plan.side, false) &&
-    isAllowedSizing(config, amount, multiple, live ? plan.limit : price, plan.side, live, netBaseLots)
+    isAllowedSizing(
+      config,
+      amount,
+      multiple,
+      live ? (marketMark ?? plan.limit) : price,
+      plan.side,
+      live,
+      netBaseLots,
+      lots(amount),
+    )
   )
 }

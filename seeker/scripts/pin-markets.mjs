@@ -3,6 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 
 const read = path => readFileSync(new URL('../../' + path, import.meta.url))
 const registry = JSON.parse(read('desktop/phoenix-markets.json'))
+const assetIds = JSON.parse(read('desktop/phoenix-asset-ids.json'))
 const references = JSON.parse(read('desktop/rwa-markets.json'))
 const icons = JSON.parse(read('public/icons/sources.json'))
 for (const [symbol, market] of Object.entries(references)) {
@@ -10,6 +11,9 @@ for (const [symbol, market] of Object.entries(references)) {
       typeof market.liveEnabled !== 'boolean') throw new Error('Malformed reference market ' + symbol)
 }
 const symbols = Object.keys(registry).sort()
+if (new Set(Object.values(assetIds)).size !== symbols.length ||
+    symbols.some(sym => !Number.isSafeInteger(assetIds[sym]) || assetIds[sym] < 0 || assetIds[sym] > 2147483647))
+  throw new Error('Review Phoenix asset IDs before building')
 const lines = symbols.map(symbol => {
   const { baseLotsDecimals, tickSize, marketPubkey } = registry[symbol]
   if (!/^[A-Z0-9]{1,16}$/.test(symbol) || !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(marketPubkey) ||
@@ -37,6 +41,11 @@ const output = `package app.trigger.seeker
 // Review market changes before publishing a new Android build.
 internal val phoenixMarkets = mapOf(
 ${lines.join('\n')}
+)
+
+// Pin conditional exits to the intended asset identifier as well as its order book.
+internal val phoenixAssetIds = mapOf(
+${symbols.map(symbol => `    "${symbol}" to ${assetIds[symbol]},`).join('\n')}
 )
 
 // Exact CoinGecko files from public/icons/sources.json. Never use for arbitrary pool tickers.

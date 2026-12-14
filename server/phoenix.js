@@ -1,6 +1,7 @@
 import {
   Side,
   MarginType,
+  usdToQuoteLots,
   baseUnitsToBaseLotsWithMarketParams as lots,
   baseLotsToBaseUnits as units,
   priceUsdToTicksWithMarketParams as ticks,
@@ -22,12 +23,16 @@ import { createHash } from 'node:crypto'
 import { marketSizing, tradingSession } from './sessions.js'
 import { readExposure, requireFreshExposure } from './exposure.js'
 import { freshQuote } from './freshness.js'
+import { checkExecution, checkMarketMark, buildMarketEntry } from './market-order.js'
+import assetIds from '../desktop/phoenix-asset-ids.json' with { type: 'json' }
 import assets from '../desktop/rwa-markets.json' with { type: 'json' }
 import registry from '../desktop/phoenix-markets.json' with { type: 'json' }
 
 export const program = 'EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih'
 export const rpcUrl = process.env.SOLANA_RPC_URL || 'https://api.mainnet-beta.solana.com'
 export function normalizeOrder(b, m, mark) {
+  checkExecution(b)
+  const market = b.execution === 'market'
   const multiplier = orderSizing(b)
   const direction = b.side === 'Long' ? 1 : -1
   check(
@@ -37,35 +42,84 @@ export function normalizeOrder(b, m, mark) {
   )
   check(b.usd >= 1 && b.usd <= 100000, 'Order size must be $1 to $100,000')
   check(
-    mark > 0 && Math.abs(1 - b.entry / mark) < 0.15,
+    Number.isFinite(mark) && mark > 0 && (market || Math.abs(1 - b.entry / mark) < 0.15),
     'Check the current Phoenix mark and limit price before continuing.',
   )
-  const snap = (p, round = 'nearest') => price(ticks(p, m, round), m)
-  const entry = snap(b.entry, direction === 1 ? 'floor' : 'ceil'),
-    stop = snap(b.stop),
-    target = snap(b.target)
+  const entryTicks = ticks(b.entry, m, direction === 1 ? 'floor' : 'ceil'),
+    stopTicks = ticks(b.stop, m, 'nearest'),
+    targetTicks = ticks(b.target, m, 'nearest')
   check(
-    entry > 0 && stop > 0 && target > 0 && (entry - stop) * direction > 0 && (target - entry) * direction > 0,
+    [entryTicks, stopTicks, targetTicks].every((n) => n > 0n && Number.isSafeInteger(Number(n))),
+    'Choose valid prices for this market.',
+  )
+  const entry = price(entryTicks, m),
+    stop = price(stopTicks, m),
+    target = price(targetTicks, m)
+  const inside = (p, sl, tp) => (p - sl) * direction > 0 && (tp - p) * direction > 0
+  check(
+    inside(entry, stop, target),
     'Choose distinct stop and target levels on the correct sides of the entry.',
   )
+  let execution
+  if (market) {
+    check(b.usd === Math.round(b.usd * 100) / 100, 'Enter a USD amount in whole cents.')
+    // Round toward the reference so the worst fill is never more than 30 bps away.
+    const limitTicks = direction === 1 ? (entryTicks * 1003n) / 1000n : (entryTicks * 997n + 999n) / 1000n
+    const limit = price(limitTicks, m)
+    check(
+      Number.isSafeInteger(Number(limitTicks)) &&
+        (limit - b.entry) * direction >= 0 &&
+        [b.entry, entry, limit].every(
+          (level) => inside(level, b.stop, b.target) && inside(level, stop, target),
+        ),
+      'Keep the stop and target outside the reference and the worst entry price.',
+    )
+    execution = { execution: 'market', limitTicks: String(limitTicks), limit }
+    checkMarketMark(b, { limit, stop, target }, mark)
+  } else {
+    check(
+      (entry - mark) * direction <= 0,
+      'This limit would cross the mark. Wait for the setup, or choose a passive entry.',
+    )
+  }
+  // One base lot costs entryTicks * tickSize quote lots for every decimal scale.
+  const baseLots = market ? usdToQuoteLots(b.usd) / (entryTicks * BigInt(m.tickSize)) : lots(b.usd / entry, m)
+  const size = units(baseLots, m.baseLotsDecimals)
   check(
-    (entry - mark) * direction <= 0,
-    'This limit would cross the mark. Wait for the setup, or choose a passive entry.',
+    size > 0 && Number.isSafeInteger(Number(baseLots)),
+    'Amount is below the minimum lot for this market.',
   )
-  const size = units(lots(b.usd / entry, m), m.baseLotsDecimals)
-  check(size > 0, 'Amount is below the minimum lot for this market.')
   checkRisk(b, entry, stop, size)
   return {
     ...multiplier,
+    ...execution,
     side: b.side,
     symbol: b.symbol,
     entry,
     target,
     stop,
     size,
+    entryTicks: String(entryTicks),
+    stopTicks: String(stopTicks),
+    targetTicks: String(targetTicks),
+    baseLots: String(baseLots),
     usd: size * entry,
     fee: size * entry * m.takerFee,
   }
+}
+
+async function buildLimitEntry(client, order, exits, entryTicks, spec) {
+  const flow = await client.ixs.buildPlaceLimitOrderWithConditionalsFlow({
+    ...order,
+    priceInTicks: entryTicks,
+    ...exits,
+  })
+  check(
+    flow.instructions.length <= 2 && flow.instructions.every((ix) => ix.programAddress === program),
+    'Unexpected order instructions',
+  )
+  check(flow.instructions.at(-1)?.accounts?.[8]?.address === spec.marketPubkey, 'Incorrect Phoenix market')
+  return { instructions: flow.instructions, createsAccount: !!flow.named.createConditionalOrdersAccount }
 }
 
 export async function buildOrder(client, authority, b, mark, rpc = createSolanaRpc(rpcUrl)) {
@@ -84,43 +138,60 @@ export async function buildOrder(client, authority, b, mark, rpc = createSolanaR
     'Phoenix changed this market. Update the market registry before using live orders.',
     503,
   )
+  const direct = b.execution === 'market'
+  if (direct) {
+    check(b.address === undefined || b.address === authority, 'The wallet changed.', 409)
+    check(
+      Object.hasOwn(assetIds, b.symbol) &&
+        market.assetId === assetIds[b.symbol] &&
+        Number.isFinite(market.takerFee) &&
+        market.takerFee >= 0,
+      'Phoenix market terms changed. Refresh your order.',
+      503,
+    )
+  }
   const quote = normalizeOrder(b, market, mark)
-  const numBaseLots = lots(quote.size, market)
-  if (quote.leverage) {
+  const numBaseLots = BigInt(quote.baseLots)
+  if (quote.leverage || direct) {
     const config = requireSizing(marketSizing(b.symbol, market, requested), b.symbol)
     const exposure = await readExposure(client, { address: authority }, b.symbol, rpc)
-    checkLeverage(b, config, b.entry, exposure, Number(numBaseLots))
+    if (direct)
+      check(
+        b.side === 'Long' ? exposure.netBaseLots >= 0 : exposure.netBaseLots <= 0,
+        'An opposite Phoenix position is open. Manage it before opening a new market order.',
+        409,
+      )
+    const sizing = quote.leverage ? b : { ...b, sizingUsd: b.usd, leverage: 1 }
+    checkLeverage(sizing, config, b.entry, exposure, Number(numBaseLots))
     quote.exposure = exposure
   }
   const side = b.side === 'Long' ? Side.Bid : Side.Ask
-  const toTick = (p) => ticks(p, market, 'nearest')
-  const flow = await client.ixs.buildPlaceLimitOrderWithConditionalsFlow({
+  const order = {
     authority,
     symbol: b.symbol,
     side,
-    priceInTicks: toTick(quote.entry),
     numBaseLots,
     marginType: MarginType.Cross,
     subaccountIndex: 0,
     pdaIndex: 0,
-    ...brackets({
-      primarySide: side,
-      stopLossPrice: toTick(quote.stop),
-      takeProfitPrice: toTick(quote.target),
-      slippageBps: 100,
-    }),
+  }
+  const exits = brackets({
+    primarySide: side,
+    stopLossPrice: BigInt(quote.stopTicks),
+    takeProfitPrice: BigInt(quote.targetTicks),
+    slippageBps: 100,
   })
-  check(
-    flow.instructions.length <= 2 && flow.instructions.every((ix) => ix.programAddress === program),
-    'Unexpected order instructions',
-  )
-  check(flow.instructions.at(-1)?.accounts?.[8]?.address === spec.marketPubkey, 'Incorrect Phoenix market')
-  const { value: block } = await rpc.getLatestBlockhash({ commitment: 'confirmed' }).send()
+  const { instructions, createsAccount } = direct
+    ? await buildMarketEntry(client, rpc, program, order, exits, BigInt(quote.limitTicks))
+    : await buildLimitEntry(client, order, exits, BigInt(quote.entryTicks), spec)
+  const { value: block } = await rpc
+    .getLatestBlockhash({ commitment: 'confirmed' })
+    .send({ abortSignal: AbortSignal.timeout(5500) })
   const msg = pipe(
     createTransactionMessage({ version: 'legacy' }),
     (m) => setTransactionMessageFeePayer(authority, m),
     (m) => setTransactionMessageLifetimeUsingBlockhash(block, m),
-    (m) => appendTransactionMessageInstructions(flow.instructions, m),
+    (m) => appendTransactionMessageInstructions(instructions, m),
   )
   const unsigned = compileTransaction(msg)
   check(
@@ -135,51 +206,71 @@ export async function buildOrder(client, authority, b, mark, rpc = createSolanaR
   return {
     transaction,
     ...quote,
-    entryTicks: String(toTick(quote.entry)),
-    stopTicks: String(toTick(quote.stop)),
-    targetTicks: String(toTick(quote.target)),
-    baseLots: String(numBaseLots),
     address: authority,
     expires: quote.exposure ? quote.exposure.asOf + 20000 : Date.now() + 30000,
-    createsAccount: !!flow.named.createConditionalOrdersAccount,
+    createsAccount,
   }
 }
 
-function checkPreviewMarket(symbol, market, leveraged) {
+function checkPreviewMarket(symbol, market, strict) {
   const now = Date.now()
   check(
-    market?.mark > 0 && Math.abs(now - market.markTime) < 20000,
+    Number.isFinite(market?.mark) &&
+      market.mark > 0 &&
+      Number.isSafeInteger(market.markTime) &&
+      now - market.markTime < 20000 &&
+      market.markTime <= now + 5000,
     'Live Phoenix mark unavailable. Try again shortly.',
     503,
   )
-  if (assets[symbol] || leveraged) {
+  if (assets[symbol] || strict) {
     check(market.liveEnabled === true, market.liveReason || 'Phoenix session unavailable.', 503)
     check(freshQuote(market, now), 'Waiting for fresh CoinGecko data', 503)
   }
 }
 
-export async function preview(feed, user, b, rpc = createSolanaRpc(rpcUrl)) {
+export async function preview(feed, user, b, rpc = createSolanaRpc(rpcUrl), recheckSource) {
   check(user.address, 'Sign in with a Solana wallet first', 403)
   validSymbol(b.symbol)
+  checkExecution(b)
+  const direct = b.execution === 'market'
+  const latest = async () => (await feed.list()).markets.find((m) => m.symbol === b.symbol)
   try {
-    const { markets } = await feed.list()
-    const market = markets.find((m) => m.symbol === b.symbol)
-    checkPreviewMarket(b.symbol, market, b.leverage)
+    const market = await latest()
+    checkPreviewMarket(b.symbol, market, direct || b.leverage)
     const result = await buildOrder(feed.client, user.address, b, market.mark, rpc)
     // Only the wallet can sign. Simulation checks registration, collateral and program constraints.
+    if (result.exposure) requireFreshExposure(result.exposure)
     const { value } = await rpc
       .simulateTransaction(result.transaction, {
         encoding: 'base64',
         commitment: 'confirmed',
         sigVerify: false,
       })
-      .send()
+      .send({ abortSignal: AbortSignal.timeout(5500) })
     check(
       value.err === null,
-      'Order simulation failed. Check Phoenix registration, USDC margin, order size and SOL for fees.',
+      direct
+        ? 'No order sent. Phoenix could not verify a full fill within the price limit. Check liquidity, USDC margin and SOL for fees and rent.'
+        : 'No order sent. Check Phoenix registration, USDC margin, order size and SOL for fees.',
       422,
     )
-    checkPreviewMarket(b.symbol, market, b.leverage)
+    const source = await recheckSource?.()
+    // A feed row is a point-in-time copy. Read the stream again after simulation
+    // and any source checks before handing a market packet back to the client.
+    const current = direct ? await latest() : market
+    checkPreviewMarket(b.symbol, current, direct || b.leverage)
+    if (direct) {
+      checkMarketMark(b, result, current.mark)
+      if (b.copyId !== undefined || b.setupId !== undefined) {
+        check(
+          Number.isSafeInteger(source?.expires) && source.expires > Date.now(),
+          'The setup or copied position expired. Review it again.',
+          409,
+        )
+        result.expires = Math.min(result.expires, source.expires)
+      }
+    }
     if (result.exposure) requireFreshExposure(result.exposure)
     return result
   } catch (e) {

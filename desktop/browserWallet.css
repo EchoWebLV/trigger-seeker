@@ -1,0 +1,81 @@
+.browserWallet {
+  padding: 16px;
+  border: 1px solid #373737;
+  border-radius: 16px;
+  background: #171717;
+  margin: 18px 0;
+}
+.browserWallet > strong {
+  font-size: 15px;
+  line-height: 1.4;
+}
+.browserWallet > p {
+  font-size: 13px;
+  line-height: 1.5;
+  margin: 6px 0 0;
+  color: #d0d0d0;
+}
+.walletLinks {
+  display: grid;
+  grid-template-columns: minmax(115px, 146px) minmax(0, 1fr);
+  align-items: center;
+  gap: 14px;
+  margin: 16px 0;
+}
+.walletLinks > svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 8px;
+}
+.walletLinks > div {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.walletLinks :is(button, a) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  line-height: 1.35;
+  min-height: 44px;
+  text-decoration: none;
+  padding: 7px 8px;
+  font-size: 13px;
+  font-weight: 650;
+  border-radius: 10px;
+  border: 1px solid #494949;
+  color: #fff;
+  background: #232323;
+}
+.walletLinks a,
+.walletLinks :is(button, a):hover {
+  color: #111;
+  background: #fff;
+}
+.walletLinks a:hover {
+  background: #dadada;
+}
+.browserWallet small,
+.walletLinks [role='status'] {
+  display: block;
+  font-size: 12px;
+  line-height: 1.42;
+  overflow-wrap: anywhere;
+  color: #bdbdbd;
+}
+.walletLinks [role='status']:empty {
+  display: none;
+}
+.walletLinks small {
+  user-select: all;
+}
+@media (max-width: 510px) {
+  .walletLinks {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .walletLinks > svg {
+    display: none;
+  }
+}

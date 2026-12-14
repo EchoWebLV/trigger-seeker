@@ -5,6 +5,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 
 @Composable
@@ -21,11 +24,24 @@ internal fun OrderStatus(model: TriggerModel, attempt: Attempt, newOrder: () -> 
         }
     }
     val state = attempt.receipt
-    LaunchedEffect(attempt) { model.checkOrderReceipt(attempt) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(lifecycle, attempt) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (attempt.signature != null && attempt.receipt == ReceiptState.Pending && model.attempt === attempt) {
+                model.checkOrderReceipt(attempt)
+                if (attempt.receipt != ReceiptState.Pending && model.attempt === attempt) {
+                    model.funds?.refreshAfterOrder()
+                    break
+                }
+                delay(10_000)
+            }
+        }
+    }
     ScrollPage {
-        Label("${attempt.symbol} · ${attempt.side} · ${timeLabel(attempt.time)}", color = direction(attempt.side))
+        Label("${attempt.symbol} · ${attempt.side} · ${if (attempt.market) "Market" else "Limit"} · ${timeLabel(attempt.time)}", color = direction(attempt.side))
         val title = when {
             awaiting -> "Waiting for wallet"
+            state == ReceiptState.Confirmed && attempt.market -> "Market order filled"
             state == ReceiptState.Confirmed -> "Transaction confirmed"
             state == ReceiptState.Failed -> "Transaction failed"
             signature != null -> "Order submitted"
@@ -33,14 +49,20 @@ internal fun OrderStatus(model: TriggerModel, attempt: Attempt, newOrder: () -> 
         }
         val message = when {
             awaiting -> "Complete the request in your wallet. Trigger won’t retry this order."
+            state == ReceiptState.Confirmed && attempt.market ->
+                "Phoenix filled the entire entry and attached your exits. The position may have changed or closed since then."
             state == ReceiptState.Confirmed -> "A confirmed limit can remain unfilled. Check your live positions and resting orders."
+            state == ReceiptState.Failed && attempt.market ->
+                "The entry failed. No position opened from this order. A network fee may still apply."
             state == ReceiptState.Failed -> "Review the transaction and balances before placing another order."
+            signature != null && attempt.market ->
+                "Waiting for confirmation. The fill is unknown. Check the transaction before placing another order."
             signature != null -> "Waiting for confirmation. A submitted order can remain unfilled."
-            else -> "The wallet didn’t return a submission receipt. Check Phoenix orders and fills first. Retrying could place a duplicate order."
+            else -> "The wallet didn’t return a verifiable receipt. The order may still have filled. Check Phoenix before retrying to avoid a duplicate."
         }
         Empty(title, message, IconArt.Clock) {
             if (awaiting) return@Empty
-            Action("View Phoenix account", Modifier.fillMaxWidth(), enabled = !model.busy, icon = IconArt.Wallet) {
+            Action("View private Phoenix positions", Modifier.fillMaxWidth(), enabled = !model.busy, icon = IconArt.Wallet) {
                 model.openFunds()
             }
             if (signature != null) {

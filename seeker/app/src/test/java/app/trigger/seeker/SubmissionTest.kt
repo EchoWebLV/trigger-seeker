@@ -1,5 +1,6 @@
 package app.trigger.seeker
 
+import com.solana.mobilewalletadapter.common.util.Base58
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
@@ -22,6 +23,65 @@ class SubmissionTest {
             update = { current = it },
             signAndSend = wallet,
         )
+    }
+
+    // RFC 8032 section 7.1, test 2. Public verification data only.
+    private val signer = Base58.encode(
+        "3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c".hexToByteArray())
+    private val proof = ("92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da" +
+        "085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00").hexToByteArray()
+    private fun packet(message: Byte) = byteArrayOf(1) + ByteArray(64) + byteArrayOf(message)
+
+    @Test fun marketReceiptVerifiesAnImmutableCopyOfTheExactMessage() = runBlocking {
+        val bytes = packet(0x72)
+        val marker = pending.copy(market = true)
+        dispatchOrder(marker, { persisted = it.encode(); true }, { current = it }, MarketReceipt(signer, bytes)) {
+            bytes[65] = 0x73
+            proof
+        }
+        assertEquals(marker.copy(signature = Base58.encode(proof)), current)
+        assertEquals(current, Attempt.decode(persisted!!))
+    }
+
+    @Test fun unrelatedMarketReceiptsRemainUncertainAndCannotUnlockOrPollAnotherOrder() {
+        val marker = pending.copy(market = true)
+        val other = Base58.encode(ByteArray(32) { 8 })
+        for ((key, bytes, signature) in listOf(
+            Triple(signer, packet(0x73), proof),
+            Triple(other, packet(0x72), proof),
+            Triple(signer, packet(0x72), ByteArray(64) { 7 }),
+            Triple(signer, packet(0x72), ByteArray(63)),
+        )) {
+            var requests = 0
+            val error = assertThrows(IllegalArgumentException::class.java) {
+                runBlocking {
+                    dispatchOrder(marker, { persisted = it.encode(); true }, { current = it }, MarketReceipt(key, bytes)) {
+                        requests++
+                        signature
+                    }
+                }
+            }
+            assertTrue(error.message!!.contains("unknown"))
+            assertEquals(1, requests)
+            assertEquals(marker, current)
+            val restored = Attempt.decode(persisted!!)
+            assertEquals(marker, restored)
+            assertFalse(marker.canPersistOver(restored))
+            assertFalse(restored.canClear(marker.time))
+            runBlocking { restored.checkReceipt { error("Unverified transaction reached receipt polling") } }
+            assertEquals(ReceiptState.Pending, restored.receipt)
+        }
+    }
+
+    @Test fun marketWithoutReceiptBindingNeverRequestsTheWallet() {
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                dispatchOrder(pending.copy(market = true), { true }, { current = it }) {
+                    error("Missing binding reached the adapter")
+                }
+            }
+        }
+        assertNull(current)
     }
 
     @Test fun signatureUpgradesPersistedAttemptAfterWalletAcknowledgement() = runBlocking {

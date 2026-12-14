@@ -85,7 +85,7 @@ internal fun TicketLimits.missingExposureText(balance: PhoenixAccount?, byRisk: 
 @Composable
 internal fun ColumnScope.LeverageControls(
     input: String, maximum: Int, limits: TicketLimits, balance: PhoenixAccount?, paper: Boolean, wallet: Boolean,
-    amount: Double, hasInputs: Boolean, busy: Boolean, set: (String) -> Unit,
+    amount: Double, hasInputs: Boolean, busy: Boolean, market: Boolean = false, set: (String) -> Unit,
 ) {
     val marketMax = limits.config?.tiers?.first()?.maxLeverage
     val overCollateral = !paper && wallet && limits.account != null && amount > limits.account.collateralUsd
@@ -110,10 +110,11 @@ internal fun ColumnScope.LeverageControls(
     Gap(6.dp)
     when {
         limits.loading -> Body("Checking Phoenix size limits.")
-        marketMax == null -> Body(CONFIG_REQUIRED)
+        marketMax == null -> Body(if (market) MARKET_CONFIG_REQUIRED else CONFIG_REQUIRED)
         !paper && !wallet -> Body("Market tiers reach ${marketMax}x. Connect a wallet to check your maximum.")
+        market && limits.account == null && balance?.funded(amount) == true -> Body(MARKET_EXPOSURE_REQUIRED)
         !paper && limits.account == null -> Body(limits.missingExposureText(balance))
-        overCollateral -> Body("$OVER_COLLATERAL Reduce the amount or use 1x.", Down)
+        overCollateral -> Body("$OVER_COLLATERAL Reduce the amount.", Down)
         !hasInputs -> Body("Market tiers reach ${marketMax}x. Enter an amount and price to check this position.")
         maximum == 1 -> Body("Only 1x fits this position and order limit.")
         else -> Body("Up to ${maximum}x for this position. Larger orders can have lower limits.")

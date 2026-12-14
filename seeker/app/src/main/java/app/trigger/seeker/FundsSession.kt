@@ -103,6 +103,11 @@ internal class FundsSession(
         unavailable = false
     }
 
+    suspend fun refreshAfterOrder() {
+        invalidate()
+        refresh()
+    }
+
     suspend fun refresh(): PhoenixAccount? {
         val read = ++revision
         loading = true

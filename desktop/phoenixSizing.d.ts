@@ -14,6 +14,7 @@ export function isAllowedSizing(
   side: 'Long' | 'Short',
   live: boolean,
   netBaseLots?: number,
+  orderLots?: number,
 ): boolean
 export function maxSizingLeverage(
   config: SizingConfig,
@@ -22,4 +23,5 @@ export function maxSizingLeverage(
   side: 'Long' | 'Short',
   live: boolean,
   netBaseLots?: number,
+  lotsAtMultiplier?: (multiplier: number) => number,
 ): number

@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
+import { BrowserWalletHelp, linkedMarket } from './BrowserWalletHelp'
 import {
   Activity,
   ArrowDownRight,
@@ -56,6 +57,7 @@ import {
   compact,
   currency,
   installed,
+  canTrade,
   number,
   percent,
   price,
@@ -101,7 +103,7 @@ type TradeModal = {
   side?: Side
   copy?: CopyItem
   initialMode?: 'paper' | 'phoenix'
-  initialUsd?: number
+  initialUsd?: number | string
   draft?: TradeDraft
 }
 type Modal =
@@ -195,7 +197,7 @@ const newsLanding = path === '/news'
 function App() {
   const marketRoute = useRef('/')
   const [symbol, choose] = useState(() =>
-    stocksLanding ? 'NVDA' : copyLanding ? 'SOL' : storage<string>('symbol', 'SOL'),
+    stocksLanding ? 'NVDA' : copyLanding ? 'SOL' : (linkedMarket() ?? storage<string>('symbol', 'SOL')),
   )
   const [news, setNews] = useState<NewsScope | null>(newsLanding ? { market: symbol, focused: false } : null)
   const [category, setCategory] = useState<MarketFilter>(stocksLanding ? 'Stocks' : 'All')
@@ -1130,7 +1132,8 @@ function App() {
           </div>,
         )
       case 'wallet': {
-        const wallets = installed()
+        const allWallets = installed()
+        const wallets = modal.returnTo ? allWallets.filter(canTrade) : allWallets
         const from = scene.current
         const guard = () => {
           if (scene.current !== from) throw Error('Wallet connection closed.')
@@ -1164,12 +1167,7 @@ function App() {
                 {w.name} <ArrowRight />
               </button>
             ))}
-            {!wallets.length && (
-              <div className="note">
-                No Solana wallet detected. Enable a Wallet Standard extension such as Phantom or Solflare in
-                this browser, then reload.
-              </div>
-            )}
+            {!wallets.length && <BrowserWalletHelp symbol={symbol} loginOnly={!!allWallets.length} />}
             {!modal.returnTo && !user?.address && (
               <button className="secondary wide" onClick={practice}>
                 Practice with {user?.name || 'a guest profile'}
@@ -1702,8 +1700,8 @@ function App() {
               copy={modal.copy}
               strategy={modal.strategy}
               latest={room.strategies.find((s) => s.id === modal.strategy?.id)}
-              updateSetup={(s, initialMode) =>
-                show({ type: 'trade', strategy: s, initialMode, initialUsd: modal.initialUsd })
+              updateSetup={(s, initialMode, side, initialUsd) =>
+                show({ type: 'trade', strategy: s, initialMode, side, initialUsd })
               }
               draft={modal.draft}
               initialSide={modal.side}

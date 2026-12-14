@@ -4,7 +4,8 @@ import { freshQuote } from './freshness.js'
 import { check, id, validSymbol } from './social.js'
 
 const hour = 3600000,
-  maxAge = 120000
+  maxAge = 120000,
+  confirmationWindow = 45000
 const venues = ['Phoenix', 'Hyperliquid']
 const positive = (x) => Number.isFinite(x) && x > 0
 const fresh = (x) => positive(x) && Date.now() - x < maxAge && x <= Date.now() + 5000
@@ -353,11 +354,19 @@ export function copyService(store, feed, sources) {
     const src = JSON.parse(row.raw)
     requireSource((checkOnly || src.side === side) && setupId === undefined && signalId === undefined)
     const [updated, quote] = await Promise.all([confirm(row), feed.list().catch(() => null)])
-    requireSource(updated && updated.version === copyId && Math.abs(Date.now() - updated.observed) < 45000)
+    requireSource(
+      updated && updated.version === copyId && Math.abs(Date.now() - updated.observed) < confirmationWindow,
+    )
     current(symbol, copyId)
     const market = quote?.markets.find((m) => m.symbol === symbol)
     check(!quote?.stale && freshQuote(market), 'Fresh reference price unavailable.', 503)
-    return { src: JSON.parse(updated.raw), market, id: copyId, verifiedAt: Date.now() }
+    return {
+      src: JSON.parse(updated.raw),
+      market,
+      id: copyId,
+      verifiedAt: Date.now(),
+      expires: updated.observed + confirmationWindow,
+    }
   }
   function watch(user, { symbol, copyId, enable }) {
     check(typeof enable === 'boolean', 'Choose whether to follow this position.')

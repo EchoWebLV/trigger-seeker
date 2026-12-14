@@ -12,6 +12,8 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.withResumed
@@ -825,9 +827,17 @@ class TriggerModel(application: Application) : AndroidViewModel(application) {
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 if (api == service) {
-                    if (e is ServerError && e.code == 409 && fundsPanel == null && (page as? Page.Trade)?.source != null) {
-                        clearCopies()
-                        home(Tab.CopyTrade)
+                    if (e is ServerError && e.code == 409 && fundsPanel == null) {
+                        val draft = ticketVisit.current(page, symbol)
+                        if (draft?.isMarket == true) {
+                            // Refresh the context on a changed price or setup. Never retry
+                            // the order, discard the amount or change its execution type.
+                            draft.rejectCopy()
+                            refresh()
+                        } else if (draft?.page?.source != null) {
+                            clearCopies()
+                            home(Tab.CopyTrade)
+                        }
                     }
                     if (fundsPanel != null) fundsError = errorText(e) else notice(errorText(e))
                 }
@@ -944,6 +954,20 @@ class TriggerModel(application: Application) : AndroidViewModel(application) {
         fundsPanel = FundsPanel(draft, action)
     }
 
+    // A changed signal can never silently become a manual order. Only this separate
+    // navigation action discards the original identity, exits and leverage.
+    internal fun openManualMarket(previous: TicketDraft) {
+        if (busy || fundsPanel != null || attempt != null || previous.paper ||
+            ticketVisit.current(page, symbol) !== previous ||
+            previous.page.setup == null && previous.page.source == null) return
+        val route = Page.Trade(null)
+        navigate(history.dropLast(1) + route)
+        val next = requireNotNull(ticketDraft(route))
+        next.chooseVenue("Phoenix", room?.market)
+        next.chooseSide(previous.side)
+        next.amount = if (previous.byRisk) "" else previous.amount
+    }
+
     internal fun dismissFunds() {
         if (!busy) fundsPanel = null
     }
@@ -1039,7 +1063,7 @@ class TriggerModel(application: Application) : AndroidViewModel(application) {
         return result.crossExposure(market, System.currentTimeMillis())
     }
 
-    private fun requireCurrent(ticket: Ticket) {
+    private fun requireCurrent(ticket: Ticket, monitor: TicketMonitor) {
         require(store.matches(service)) { "Wallet session changed." }
         val balances = requireNotNull(funds) { FUNDS_CHANGED }.requireReady()
         val sizing = if (ticket.riskUsd == null) ticket.sizing?.sizingUsd ?: ticket.usd else null
@@ -1049,6 +1073,17 @@ class TriggerModel(application: Application) : AndroidViewModel(application) {
         val active = page as? Page.Trade
         require(active != null && active.setup == ticket.original && active.source == ticket.source) {
             "The order changed. Review the current ticket."
+        }
+        if (ticket.market) {
+            // A refresh started before the tap can update the visible room while
+            // the private handoff quote is in flight. Both must still be acceptable.
+            ticket.requireMarketMark(requireNotNull(room).market, System.currentTimeMillis())
+            require(fundsPanel == null && ticketDraft(active)?.matchesMarket(ticket) == true) {
+                "The market order changed. Review the current ticket."
+            }
+            balances.marketPositionIssue(symbol, ticket.side, monitor.limits.account)?.let {
+                throw IllegalArgumentException(it)
+            }
         }
         val source = ticket.source
         if (source != null) {
@@ -1060,27 +1095,58 @@ class TriggerModel(application: Application) : AndroidViewModel(application) {
 
     internal fun preview(ticket: Ticket, monitor: TicketMonitor,
                          ready: (LivePreview) -> Unit) = runAction { api ->
+        require(!ticket.market)
+        ready(prepareOrder(api, ticket, monitor))
+    }
+
+    // One foreground tap owns the preview, recheck and wallet handoff. No saved
+    // packet, deferred sign-in callback or automatic retry can open a market order.
+    internal fun openMarket(host: ComponentActivity, ticket: Ticket, monitor: TicketMonitor) =
+        runAction(host.lifecycleScope) { api ->
+            require(ticket.market)
+            var interrupted = host.lifecycle.currentState != Lifecycle.State.RESUMED
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_PAUSE) interrupted = true
+            }
+            host.lifecycle.addObserver(observer)
+            try {
+                val preview = prepareOrder(api, ticket, monitor)
+                approveOrder(host, api, preview, monitor) {
+                    require(!interrupted && host.lifecycle.currentState == Lifecycle.State.RESUMED) {
+                        "Market order interrupted. Review it again before opening your wallet."
+                    }
+                }
+            } finally {
+                host.lifecycle.removeObserver(observer)
+            }
+        }
+
+    private suspend fun prepareOrder(api: Api, ticket: Ticket, monitor: TicketMonitor): LivePreview {
         val setup = ticket.original
         val levels = requireNotNull(ticket.levels)
         require(!ticket.paper && ticket.symbol == symbol)
         require(attempt == null) { "Check the previous order before requesting another preview." }
         val address = user?.address.orEmpty()
         require(address.isNotEmpty()) { "Connect a Solana wallet first." }
-        requireCurrent(ticket)
-        if (setup != null) require(setup.limit.isFinite() && setup.limit > 0) {
-            "Phoenix limit unavailable. Refresh the market or open Phoenix."
+        requireCurrent(ticket, monitor)
+        val quote = requireNotNull(room).market
+        if (ticket.market) {
+            require(quote.mark == levels.entry) { "The mark changed. Review the latest price." }
+        } else {
+            if (setup != null) require(setup.limit.isFinite() && setup.limit > 0) {
+                "Phoenix limit unavailable. Refresh the market or open Phoenix."
+            }
+            levels.phoenixIssue(symbol, ticket.side, quote.mark, setup)?.let { throw IllegalArgumentException(it) }
         }
-        levels.phoenixIssue(symbol, ticket.side, room?.market?.mark, setup)?.let { throw IllegalArgumentException(it) }
         monitor.begin(ticket, System.currentTimeMillis())
         val response = api.post("preview", *ticket.fields())
-        if (service == api) {
-            val now = System.currentTimeMillis()
-            val latest = monitor.limits.current(ticket.symbol, now)
-            val preview = response.checkedPreview(address, ticket, latest.config, latest.account, now)
-            requireCurrent(ticket)
-            monitor.bind(preview, now)
-            ready(preview)
-        }
+        require(api === service) { "Wallet session changed." }
+        val now = System.currentTimeMillis()
+        val latest = monitor.limits.current(ticket.symbol, now)
+        val preview = response.checkedPreview(address, ticket, latest.config, latest.account, now)
+        requireCurrent(ticket, monitor)
+        monitor.bind(preview, now)
+        return preview
     }
 
     internal fun newOrder(marker: Attempt) = runAction { api ->
@@ -1098,6 +1164,13 @@ class TriggerModel(application: Application) : AndroidViewModel(application) {
     }
 
     internal fun submit(host: ComponentActivity, preview: LivePreview, monitor: TicketMonitor) = runAction(host.lifecycleScope) { api ->
+        require(!preview.ticket.market)
+        approveOrder(host, api, preview, monitor) {}
+    }
+
+    private suspend fun approveOrder(
+        host: ComponentActivity, api: Api, preview: LivePreview, monitor: TicketMonitor, beforeWallet: () -> Unit,
+    ) {
         val ticket = preview.ticket
         val order = preview.order
         require(!ticket.paper && ticket.symbol == order.symbol && ticket.side == order.side)
@@ -1106,14 +1179,14 @@ class TriggerModel(application: Application) : AndroidViewModel(application) {
         require(attempt == null && account.address == order.address && symbol == order.symbol && fresh) {
             "The wallet or quote changed. Request a fresh preview."
         }
-        requireCurrent(ticket)
+        requireCurrent(ticket, monitor)
         monitor.check(preview)
         // Read both endpoints again while foregrounded. A wallet can take the app offline.
         // Neither the final check nor a late poll may extend the reviewed quote's deadlines.
         val next = coroutineScope {
             val room = async { api.get("room/${segment(ticket.symbol)}?range=1D").room() }
             val balances = async { funds?.refresh() }
-            if (ticket.sizing != null) {
+            if (ticket.requiresExposure) {
                 val tiers = async { publicSizing(api.origin, ticket.symbol) }
                 val exposure = async { crossExposure(ticket.symbol) }
                 monitor.market(tiers.await(), System.currentTimeMillis())
@@ -1123,36 +1196,39 @@ class TriggerModel(application: Application) : AndroidViewModel(application) {
             room.await()
         }
         require(api == service) { "Wallet session changed." }
-        requireCurrent(ticket)
+        requireCurrent(ticket, monitor)
         monitor.check(preview)
         val proof = ticket.source?.let { source ->
-            requireCurrent(ticket)
+            requireCurrent(ticket, monitor)
             val result = api.get(source.checkPath())
             require(api == service) { "Wallet session changed." }
-            requireCurrent(ticket)
+            requireCurrent(ticket, monitor)
             result.copyProof(source, System.currentTimeMillis())
         }
         monitor.check(preview)
         val key = attemptKey(api.origin, account)
         ticket.requireWalletHandoff(next, System.currentTimeMillis(), proof)
+        beforeWallet()
         awaitingWallet = true
         try {
             wallet.transact(host) { auth ->
+                require(attempt == null) { "Check the previous order first." }
                 require(api == service && auth.accounts.first().address == order.address && auth.chain == "solana:mainnet") {
                     "Wrong wallet or network. Sign back in with the previewed account."
                 }
-                requireCurrent(ticket)
+                requireCurrent(ticket, monitor)
                 monitor.check(preview)
                 val bytes = order.checkedBytes()
                 ticket.requireWalletHandoff(next, System.currentTimeMillis(), proof)
                 dispatchOrder(
-                    pending = Attempt(order.symbol, order.side, System.currentTimeMillis()),
+                    pending = Attempt(order.symbol, order.side, System.currentTimeMillis(), market = ticket.market),
                     persist = { store.saveAttempt(key, it) },
                     update = { if (api == service) attempt = it },
+                    marketReceipt = if (ticket.market) MarketReceipt(order.address, bytes) else null,
                 ) {
                     require(api == service) { "Wallet session changed." }
                     monitor.check(preview)
-                    requireCurrent(ticket)
+                    requireCurrent(ticket, monitor)
                     ticket.requireWalletHandoff(next, System.currentTimeMillis(), proof)
                     signAndSendTransactions(listOf(bytes)).single()
                 }
@@ -1160,6 +1236,7 @@ class TriggerModel(application: Application) : AndroidViewModel(application) {
         } finally {
             awaitingWallet = false
         }
-        if (api == service) notice("Submitted. Check fills on Phoenix before choosing to share.")
+        if (api == service) notice(if (ticket.market) "Submitted. Checking market order confirmation."
+            else "Submitted. Check fills on Phoenix before choosing to share.")
     }
 }

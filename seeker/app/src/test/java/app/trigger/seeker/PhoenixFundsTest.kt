@@ -44,7 +44,7 @@ class PhoenixFundsTest {
             assertEquals("Paper", page.firstVenue("SOL", market.copy(liveEnabled = false)))
         }
         assertEquals("Paper", Page.Trade(null).firstVenue("GOLD", null))
-        assertEquals("Paper", Page.Trade(plan.copy(limit = 0.0)).firstVenue("SOL", market))
+        assertEquals("Phoenix", Page.Trade(plan.copy(limit = 0.0)).firstVenue("SOL", market))
         assertEquals("Paper", Page.Trade(plan, startPhoenix = false, newsAmount = 100).firstVenue("SOL", market))
         assertEquals("Phoenix", Page.Trade(plan, newsAmount = 100).firstVenue("SOL", market))
         rejected { Page.Trade(plan, newsAmount = 99) }

@@ -260,8 +260,8 @@ async function preview(client, rpc, state, request) {
   check(
     value?.err === null,
     request.action === 'close'
-      ? 'Phoenix could not simulate a full close within the price limit. Refresh your position and check SOL for fees.'
-      : 'Simulation failed. Check SOL for network fees and rent, USDC, Phoenix balance and account status.',
+      ? 'No close order sent. Phoenix could not verify a full close within the price limit. Refresh your position and check SOL for fees.'
+      : 'No transaction sent. Check your USDC and Phoenix balances, account status and SOL for fees and rent.',
     422,
   )
   await provider(async () => {

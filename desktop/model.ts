@@ -10,6 +10,7 @@ import {
 import type { Wallet, WalletAccount } from '@wallet-standard/base'
 import type { StandardConnectFeature } from '@wallet-standard/features'
 import bs58 from 'bs58'
+import { marketReceiptKey, verifyMarketSignature } from './marketReceipt.ts'
 import type { MarketFilter } from './markets'
 import type { Exposure } from './leverage'
 import type { FundsPreview, FundsRequest } from './funds'
@@ -167,6 +168,9 @@ export type Replay = { ts: number; px: number; exit: number; end: number; side: 
 export type Preview = {
   transaction: string
   address: string
+  execution?: 'market'
+  limitTicks?: string
+  limit?: number
   leverage?: number
   sizingUsd?: number
   exposure?: Exposure
@@ -275,6 +279,12 @@ export const installed = () =>
   getWallets()
     .get()
     .filter((w) => 'standard:connect' in w.features && SolanaSignMessage in w.features)
+export function canTrade(wallet: Wallet) {
+  const feature = (wallet.features as Partial<SolanaSignAndSendTransactionFeature>)[
+    SolanaSignAndSendTransaction
+  ]
+  return typeof feature?.signAndSendTransaction === 'function'
+}
 let connected: { wallet: Wallet; account: WalletAccount } | undefined
 export async function signIn(wallet: Wallet, displayed: Session | null, guard?: () => void) {
   assertSession(displayed)
@@ -320,6 +330,7 @@ export function unlink() {
 export function walletConnected(address: string) {
   return (
     !!connected &&
+    canTrade(connected.wallet) &&
     connected.account.address === address &&
     connected.wallet.accounts.some((a) => a.address === address && a.chains.includes('solana:mainnet'))
   )
@@ -382,19 +393,25 @@ export async function sendOrder(
 ) {
   if (preview.expires < Date.now()) throw Error('Order preview expired. Request a fresh quote.')
   const { checkedOrder } = await import('./order')
+  const signer = request.execution === 'market' ? await marketReceiptKey(preview.address) : undefined
   const transaction = checkedOrder(preview, request)
   const { wallet, account } = signingWallet(preview.address)
   const feature = (wallet.features as Partial<SolanaSignAndSendTransactionFeature>)[
     SolanaSignAndSendTransaction
   ]
   if (!feature) throw Error('This wallet cannot submit transactions. Use Phoenix directly.')
+  // checkedOrder requires exactly one signer. Preserve a private copy of
+  // the message before handing the mutable wire bytes to an external wallet.
+  const message = signer ? transaction.slice(65) : undefined
   beforeDispatch()
   const [submitted] = await feature.signAndSendTransaction({
     account,
     chain: 'solana:mainnet',
     transaction,
   })
-  return checkedSignature(submitted?.signature)
+  const signature = checkedSignature(submitted?.signature)
+  if (message && signer) await verifyMarketSignature(signer, message, signature)
+  return signature
 }
 export function checkedSignature(signature?: Uint8Array) {
   if (!(signature instanceof Uint8Array) || signature.length !== 64 || !signature.some((byte) => byte !== 0))

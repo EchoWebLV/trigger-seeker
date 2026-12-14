@@ -3,7 +3,6 @@ package app.trigger.seeker
 import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivity
-import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -20,7 +19,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 
 private data class PaperReview(val ticket: Ticket, val openedAt: Long)
@@ -42,8 +40,8 @@ private fun TicketDraft.EditTicket(model: TriggerModel) {
     val quote = model.room?.market
     val tokenized = isTokenized(symbol)
     val priceType = quoteName(symbol)
-    val canUsePhoenix = quote?.liveEnabled == true && quote.symbol == symbol && model.fresh &&
-        (setup == null || setup.limit.isFinite() && setup.limit > 0)
+    val canUsePhoenix = quote?.liveEnabled == true && quote.symbol == symbol && model.fresh
+    val direct = isMarket
     val manual = setup == null && source == null
     var review by remember { mutableStateOf<PaperReview?>(null) }
     var live by remember { mutableStateOf<LivePreview?>(null) }
@@ -52,6 +50,7 @@ private fun TicketDraft.EditTicket(model: TriggerModel) {
     } ?: setup?.entry }
     val entry = when {
         paper -> spot ?: quote?.price
+        direct -> quote?.mark
         setup == null -> limit.toDoubleOrNull()
         else -> setup.limit
     }
@@ -63,7 +62,6 @@ private fun TicketDraft.EditTicket(model: TriggerModel) {
     val multiplier = if (byRisk) 1 else leverage.toIntOrNull() ?: 0
     val usd = if (byRisk) levels?.riskSize(budget) ?: 0.0 else positionValue(budget, multiplier)
     val sizing = if (multiplier > 1 && validAmount(usd, paper)) LeveragedSize(budget, multiplier) else null
-    val issue = if (!paper && levels != null) levels.phoenixIssue(symbol, side, quote?.mark, setup) else null
     val valid = !missingEntry && validAmount(usd, paper) && (!needsLevels || levels != null)
     val wallet = model.user?.wallet == true
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -74,7 +72,7 @@ private fun TicketDraft.EditTicket(model: TriggerModel) {
         }
     }
     val changed = when {
-        source != null -> !source.canCopy(model.room, now) || source.symbol != symbol
+        source != null -> copyRejected || !source.canCopy(model.room, now) || source.symbol != symbol
         setup != null -> !setup.active(now) || !model.current(setup)
         else -> false
     }
@@ -87,19 +85,20 @@ private fun TicketDraft.EditTicket(model: TriggerModel) {
         }
         return
     }
-    // A session can close while the user is editing or reviewing a live order.
-    // Discard the live preview and require a deliberate return to paper mode.
-    if (!paper && !canUsePhoenix) {
-        LaunchedEffect(Unit) { live = null }
-        ScrollPage {
-            val reason = if (quote != null && !quote.liveEnabled) quote.paperOnlyReason
-                else "Refresh the market and review a new quote."
-            Empty("Live orders paused", reason, IconArt.Clock) {
-                Action("Refresh market", Modifier.fillMaxWidth(), enabled = !model.busy) { model.refresh() }
-                LinkRow("Practice with paper", art = IconArt.Trade) { if (!model.busy) chooseVenue("Paper", quote) }
-            }
-        }
-        return
+    LaunchedEffect(quote, canUsePhoenix, direct, side) {
+        if (canUsePhoenix) seedExits(quote, System.currentTimeMillis())
+    }
+    val prices = if (direct) marketEntry(symbol, side, entry) else null
+    val estimate = prices?.estimate(symbol, usd, levels)
+    val issue = when {
+        paper -> null
+        !canUsePhoenix -> quote?.takeUnless { it.liveEnabled }?.paperOnlyReason ?: STALE_MARK
+        direct && !quote.freshMark(symbol, now) -> STALE_MARK
+        missingEntry -> if (direct) STALE_MARK else "Enter a passive limit or switch to Market."
+        levels == null -> if (side == "Long") "Set a stop below entry and a target above."
+            else "Set a stop above entry and a target below."
+        direct -> levels.marketIssue(symbol, side, quote, now)
+        else -> levels.phoenixIssue(symbol, side, quote.mark, setup)
     }
     val funds = model.funds
     if (!paper && funds != null && model.fundsPanel == null) WatchFunds(model, funds)
@@ -109,7 +108,9 @@ private fun TicketDraft.EditTicket(model: TriggerModel) {
     val monitor = rememberTicketMonitor(model, !paper, byRisk)
     val limits = monitor.limits.current(symbol, now)
     val preview = live
-    if (preview != null) {
+    if (preview != null && !canUsePhoenix) {
+        LaunchedEffect(preview) { live = null }
+    } else if (preview != null) {
         ReviewOrder(model, preview, changed, monitor.invalidation ?: FUNDS_CHANGED.takeUnless { ready }, cancel = { live = null }) {
             live = null
             amount = ""
@@ -120,12 +121,19 @@ private fun TicketDraft.EditTicket(model: TriggerModel) {
     }
     val config = limits.config
     val account = limits.account
-    val maximum = remember(limits, budget, entry, side, paper, wallet) {
-        limits.maximum(budget, entry ?: 0.0, side, paper, wallet)
+    val marketAccountIssue = if (direct && wallet) {
+        marketSizingIssue(config, account, symbol, side, budget, now)
+            ?: balance?.marketPositionIssue(symbol, side, account)
+    } else null
+    val maximum = remember(limits, budget, entry, side, paper, wallet, direct, marketAccountIssue) {
+        if (marketAccountIssue != null) 1 else limits.maximum(budget, entry ?: 0.0, side, paper, wallet, market = direct)
     }
     val sizingIssue = when {
         multiplier < 1 -> "Enter a whole number starting at 1x."
+        marketAccountIssue != null -> marketAccountIssue
         missingEntry -> null
+        direct -> if (prices != null && validAmount(usd, false))
+            config?.marketLotIssue(prices, usd, multiplier, side, account?.netBaseLots ?: 0L) else null
         else -> sizing?.limitIssue(config, account, symbol, side, paper, requireNotNull(entry), now)
     }
     fun currentChoice(time: Long): GuideChoice? {
@@ -134,208 +142,237 @@ private fun TicketDraft.EditTicket(model: TriggerModel) {
         val account = model.funds?.takeUnless { it.pending }?.current(time)
         return guideChoice(model.room, monitor.limits, spot, account, model.user?.address, time)
     }
+    // Capture what was displayed, including mark and side. Never rebuild a different
+    // order from mutable fields in a delayed tap or after a login.
+    val ticket = if (valid && model.fresh && !changed && issue == null && sizingIssue == null &&
+        (paper || ready && canUsePhoenix)) Ticket(symbol, side, usd, paper, setup, levels,
+        budget.takeIf { byRisk }, source, sizing, manualLive = !paper && manual,
+        tappedMarkTime = if (direct) requireNotNull(quote).markTime else null) else null
+
     ScrollPage {
-        if (canUsePhoenix) {
-            Choices(listOf("Phoenix", "Paper"), venue, Modifier.fillMaxWidth()) {
-                if (!model.busy) chooseVenue(it, quote)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Heading(if (paper) "Paper trade" else "Phoenix Live", 24)
+                Label(if (paper) "Public simulation" else "Mainnet · real money", color = if (paper) Muted else EventAmber)
             }
-            Gap(15.dp)
-        } else if (quote != null && (!quote.liveEnabled || setup != null)) {
-            Label("Paper only")
-            Body(if (!quote.liveEnabled) quote.paperOnlyReason else "No live entry is available for this setup.", PaperWhite)
-            Gap(15.dp)
+            if (canUsePhoenix || !paper) TextButton(enabled = !model.busy, onClick = {
+                chooseVenue(if (paper) "Phoenix" else "Paper", quote)
+            }) { Text(if (paper) "Phoenix Live" else "Practice with paper") }
         }
-        Label(if (paper) "Simulation · public" else "Solana mainnet · real funds")
-        Gap(4.dp)
+        Gap(10.dp)
         if (!paper) {
-            TicketFunds(model, balance, sizingAmount)
-            Gap(15.dp)
-        }
-        if (tokenized) {
-            Body(if (paper) "This simulation uses a CoinGecko tokenized reference price. You receive no ownership of the underlying asset."
-                else "This order trades a Phoenix perpetual. Its price can differ from the tokenized chart. You receive no ownership of the underlying asset.")
+            Choices(listOf("Market", "Limit"), execution, Modifier.fillMaxWidth()) {
+                if (!model.busy) chooseExecution(it)
+            }
+            Gap(10.dp)
+        } else {
+            if (quote?.liveEnabled == false) Body(quote.paperOnlyReason)
+            Body("Your simulated position and result are public. No funds move.")
             Gap(10.dp)
         }
-        if (setup == null) {
-            if (source != null) {
+        when {
+            manual -> Choices(listOf("Long", "Short"), side, Modifier.fillMaxWidth()) {
+                if (!model.busy) chooseSide(it)
+            }
+            source != null -> {
                 CopySummary(source, quote)
-                Body(if (paper) "One public simulation at the latest ${priceType.lowercase()} price. Close it manually. No funds move."
-                    else "One Phoenix order. Set your own limit and exits. Changes by the source trader never adjust your order.")
-            } else {
-                Heading(if (paper) "Paper trade" else "Phoenix perpetual", 28)
-                Gap(10.dp)
-                Body(if (paper) "Your simulated position and result will be public. No funds move."
-                    else "Choose your direction, passive limit and conditional exits.")
-                Gap(12.dp)
-                Choices(listOf("Long", "Short"), side, Modifier.fillMaxWidth()) { if (!model.busy) chooseSide(it) }
-                if (paper) PairRow(priceType, quote?.price?.let(::indicativeUsd) ?: "Unavailable")
+                Body(if (paper) "One simulation. Close it manually."
+                    else "One Phoenix order. The source trader’s changes never adjust your order.")
             }
-            if (!paper) {
-                Gap(12.dp)
-                PairRow("Phoenix mark", quote?.mark?.takeIf { it > 0 }?.let(::indicativeUsd) ?: "Unavailable")
-                Gap(8.dp)
-                Fields("Your limit · USD", limit, "Passive entry", {
-                    val input = it.replace(',', '.')
-                    if (!model.busy && levelInput.matches(input)) limit = input
-                }, keyboard = KeyboardType.Decimal)
-                TextButton(onClick = { limit = passiveInput(quote, symbol, side) }, enabled = !model.busy && model.fresh) {
-                    Text("Use current mark")
-                }
-                ExitFields(target, stop, model.busy, { target = it }, { stop = it })
-                Gap(8.dp)
-                if (levels == null) Body(if (side == "Long") "Set a stop below your limit and a target above."
-                    else "Set a stop above your limit and a target below.")
-                else if (issue != null) Body(issue, Down)
-                else {
-                    TradeChart(model.room?.chart.orEmpty(), levels, side, !model.busy && !changed) { isTarget, value ->
-                        if (isTarget) target = priceInput(value) else stop = priceInput(value)
-                    }
-                }
-            }
-        } else {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Heading(setup.name, 24, Modifier.weight(1f))
+            setup != null -> Row(verticalAlignment = Alignment.CenterVertically) {
+                Heading(setup.name, 20, Modifier.weight(1f))
                 Pill(side, color = direction(side))
             }
-            if (!paper) PairRow("Phoenix mark", quote?.mark?.takeIf { it > 0 }?.let(::indicativeUsd) ?: "Unavailable")
-            PairRow(if (paper) "$priceType entry estimate" else "Passive limit",
-                if (missingEntry) "Unavailable" else indicativeUsd(requireNotNull(entry)))
-            val chart = levels ?: setup.let {
-                Levels(if (paper) it.entry else it.limit, it.stop, it.target).takeIf { values -> values.valid(side) }
-            }
-            if (chart != null) {
-                Gap(6.dp)
-                TradeChart(model.room?.chart.orEmpty(), chart, side, !model.busy && !changed) { isTarget, value ->
-                    if (isTarget) target = priceInput(value) else stop = priceInput(value)
-                }
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("${model.range} ${if (tokenized) "reference" else "spot"} · Drag TP or SL",
-                    Modifier.weight(1f), color = Muted, fontSize = 13.sp)
-                TextButton(enabled = !model.busy, onClick = {
-                    target = priceInput(setup.target)
-                    stop = priceInput(setup.stop)
-                }) { Text("Reset levels") }
-            }
-            ExitFields(target, stop, model.busy, { target = it }, { stop = it })
-            if (levels == null) {
-                Gap(8.dp)
-                Body(when {
-                    missingEntry -> "No entry is available. Refresh the market or open Phoenix."
-                    side == "Long" -> "Set a positive stop below entry and a target above entry."
-                    else -> "Set a positive target below entry and a stop above entry."
-                }, Down)
-            } else if (issue != null) {
-                Gap(8.dp)
-                Body(issue, Down)
+        }
+        if (changed) {
+            Gap(8.dp)
+            Body(if (source != null) COPY_CHANGED else "This setup changed or expired. Review the latest levels.", Down)
+            if (source != null) TextButton(enabled = !model.busy, onClick = { model.home(Tab.CopyTrade) }) {
+                Text("Back to Copy Trade")
             }
         }
-        if (setup != null || manual && !paper) {
-            Gap(16.dp)
-            Choices(listOf("Order size", "Dollar risk"), mode, Modifier.fillMaxWidth()) { if (!model.busy) chooseMode(it) }
+        if (!paper && !manual && (changed || source != null || issue != null)) {
+            TextButton(enabled = !model.busy, onClick = { model.openManualMarket(this@EditTicket) }) {
+                Text("Open manual market ticket")
+            }
+        }
+        if (paper) {
+            PairRow("$priceType entry estimate", entry?.takeIf { it.isFinite() && it > 0 }?.let(::indicativeUsd) ?: "Unavailable")
+        } else {
+            PairRow("Phoenix mark", quote?.mark?.takeIf { it > 0 && it.isFinite() }?.let(::exactUsd) ?: "Unavailable")
+            if (!direct) {
+                if (setup != null) PairRow("Passive limit", if (missingEntry) "Unavailable" else exactUsd(requireNotNull(entry)))
+                else {
+                    Gap(8.dp)
+                    Fields("Your limit · USD", limit, "Passive entry", {
+                        val input = it.replace(',', '.')
+                        if (!model.busy && levelInput.matches(input)) limit = input
+                    }, keyboard = KeyboardType.Decimal)
+                    TextButton(onClick = { limit = passiveInput(quote, symbol, side) }, enabled = !model.busy && canUsePhoenix) {
+                        Text("Use current mark")
+                    }
+                }
+            }
+        }
+        if (tokenized) {
+            Body(if (paper) "CoinGecko supplies the tokenized reference price. No ownership of the underlying asset."
+                else "Phoenix perpetual. Prices can differ from the chart. No ownership of the underlying asset.")
+            Gap(8.dp)
+        }
+        if (!direct && (setup != null || manual && !paper)) {
+            Choices(listOf("Order size", "Dollar risk"), mode, Modifier.fillMaxWidth()) {
+                if (!model.busy) chooseMode(it)
+            }
+            Gap(10.dp)
+        }
+        Gap(4.dp)
+        Fields(if (byRisk) "Risk at stop · USD" else "Amount · USD", amount, "0.00", {
+            val input = it.replace(',', '.')
+            if (!model.busy && amountInput.matches(input)) amount = input
+        }, keyboard = KeyboardType.Decimal)
+        Gap(8.dp)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            (if (byRisk) listOf("1", "5", "10", "25") else listOf("10", "50", "100", "500")).forEach { size ->
+                Box(Modifier.weight(1f).clip(CircleShape).background(if (size == amount) Line else Panel)
+                    .clickable(enabled = !model.busy) { amount = size }.padding(vertical = 10.dp),
+                    contentAlignment = Alignment.Center) {
+                    Text("\$$size", fontWeight = Strong)
+                }
+            }
         }
         Gap(12.dp)
-        Column {
-            val amountTitle = when {
-                byRisk -> "Risk at stop · USD"
-                multiplier > 1 -> "Sizing amount · USD"
-                else -> "Order size · USD"
+        if (!byRisk) {
+            LeverageControls(leverage, maximum, limits, balance, paper, wallet, budget, !missingEntry && budget >= 1,
+                model.busy, market = direct) { leverage = it }
+        } else Body("Dollar risk sizes the position from your stop. No multiplier applies.")
+        Gap(8.dp)
+        if (usd > 0) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Label(when {
+                    direct -> "Requested value"
+                    byRisk -> "Calculated order"
+                    else -> "Est. notional"
+                }, Modifier.weight(1f))
+                Heading(money(usd), 25, color = direction(side))
             }
-            Fields(amountTitle, amount, "0.00", {
-                val input = it.replace(',', '.')
-                if (!model.busy && amountInput.matches(input)) amount = input
-            }, keyboard = KeyboardType.Decimal)
-            Gap(10.dp)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                (if (byRisk) listOf("1", "5", "10", "25") else listOf("10", "50", "100", "500")).forEach { size ->
-                    Box(Modifier.weight(1f).clip(CircleShape).background(if (size == amount) Line else Panel)
-                        .clickable(enabled = !model.busy) { amount = size }.padding(vertical = 11.dp),
-                        contentAlignment = Alignment.Center) {
-                        Text("\$$size", fontWeight = Strong, fontSize = 14.sp)
-                    }
-                }
-            }
-            Gap(12.dp)
-            if (!byRisk) {
-                LeverageControls(leverage, maximum, limits, balance, paper, wallet, budget, !missingEntry && budget >= 1, model.busy) {
-                    leverage = it
-                }
-                currentChoice(now)?.let { choice ->
-                    key(choice) {
-                        Gap(12.dp)
-                        GuideSummary(choice.guide) {
-                            useGuide(choice, currentChoice(System.currentTimeMillis()))
-                        }
-                    }
-                }
-                Gap(8.dp)
-            } else Body("Dollar risk sizes the position from your stop. No multiplier applies.")
-            Column(Modifier.fillMaxWidth().animateContentSize()) {
-                if (byRisk && usd > 0) PairRow("Calculated order", money(usd))
-                if (!byRisk && usd > 0) PairRow("Position value", money(usd))
-                if (!missingEntry && validAmount(usd, paper)) {
-                    PairRow("Estimated size", "${quantity(usd / requireNotNull(entry))} $symbol")
-                    if (levels != null) ExposureRows(levels.estimate(usd), sizing)
-                    else if (!needsLevels) ManualDownside(usd)
-                } else if (amount.isNotBlank() && multiplier > 0 && !missingEntry && (!byRisk || levels != null)) {
-                    val bounds = if (paper) "$1 to $1,000,000" else "$1 to $100,000"
-                    Body(when {
-                        byRisk && budget !in 0.01..100_000.0 -> "Enter a risk from $0.01 to $100,000."
-                        byRisk -> "Calculated order must be $bounds. Adjust the risk or stop."
-                        multiplier > 1 -> "Enter at least $1. Total position must be $bounds."
-                        else -> "Enter $bounds."
-                    }, Down)
-                }
-            }
-            if (sizingIssue != null && sizingIssue !in listOf(CONFIG_REQUIRED, EXPOSURE_REQUIRED, OVER_COLLATERAL))
-                Body(sizingIssue, Down)
-            if (!paper && wallet) {
-                when {
-                    account != null -> CrossRows(account, side, usd.takeIf { validAmount(it, false) })
-                    byRisk -> Body(limits.missingExposureText(balance, byRisk = true))
-                }
-            }
-            if (paper) {
-                Gap(6.dp)
-                Body(PAPER_MODEL)
-                if (setup != null) Body("A sampled ${priceType.lowercase()} crossing closes the trade. Gaps can increase loss.")
-            } else {
-                Gap(8.dp)
-                Body("Sizing changes order value. Phoenix uses cross margin. Your entire balance can be at risk.")
-            }
-            if (needsLevels) {
-                if (!paper) Body("Stops may fill at a worse price or fail to execute.")
-                Body("Estimates exclude fees and slippage.")
-            }
-            Source(compact = true)
-            UpcomingNotice(model, symbol)
-            when {
-                source != null && (changed || !model.fresh) -> {
-                    Body("Waiting for fresh prices or source confirmation. Return to Copy Trade to refresh.", Down)
-                    TextButton(onClick = { model.home(Tab.CopyTrade) }, enabled = !model.busy) { Text("Back to Copy Trade") }
-                }
-                !model.fresh -> Body("Refresh the market before previewing a trade.")
-                changed -> Body("This signal or its levels changed. Review the latest setup.", PaperWhite)
-            }
-            Gap(12.dp)
-            if (paper || ready) {
-                Action(if (paper) "Review paper trade" else "Preview Phoenix order", Modifier.fillMaxWidth(),
-                    enabled = !model.busy && valid && model.fresh && !changed && issue == null && sizingIssue == null, loading = model.busy) {
-                    model.signedIn {
-                        if (source != null && (!model.fresh || !source.canCopy(model.room, System.currentTimeMillis()))) {
-                            model.notice(COPY_CHANGED)
-                            return@signedIn
-                        }
-                        val ticket = Ticket(symbol, side, usd, paper, setup, levels, budget.takeIf { byRisk }, source,
-                            sizing, manualLive = !paper && manual)
-                        if (paper) review = PaperReview(ticket, SystemClock.elapsedRealtime())
-                        else model.preview(ticket, monitor) { live = it }
-                    }
-                }
-            } else Body("Check the Phoenix account above to continue.")
+            if (estimate != null) PairRow("Est. after lot rounding", exactUsd(estimate.notional))
         }
+        if (!validAmount(usd, paper) && amount.isNotBlank() && multiplier > 0 && (!byRisk || levels != null)) {
+            val bounds = if (paper) "$1 to $1,000,000" else "$1 to $100,000"
+            Body(when {
+                byRisk && budget !in 0.01..100_000.0 -> "Enter a risk from $0.01 to $100,000."
+                byRisk -> "Calculated order must be $bounds. Adjust the risk or stop."
+                multiplier > 1 -> "Enter at least $1. Total position must be $bounds."
+                else -> "Enter $bounds."
+            }, Down)
+        }
+        if (sizingIssue != null && sizingIssue !in listOf(CONFIG_REQUIRED, EXPOSURE_REQUIRED, OVER_COLLATERAL) &&
+            (ready || !direct || multiplier < 1)) Body(sizingIssue, Down)
+        if (!paper && !ready) {
+            Gap(12.dp)
+            TicketFunds(model, balance, sizingAmount)
+        }
+        currentChoice(now)?.let { choice ->
+            key(choice) {
+                Gap(12.dp)
+                GuideSummary(choice.guide) {
+                    useGuide(choice, currentChoice(System.currentTimeMillis()))
+                }
+            }
+        }
+        if (needsLevels) {
+            Gap(14.dp)
+            ExitFields(target, stop, model.busy, { target = it }, { stop = it })
+            if (setup != null || direct) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Body(if (setup != null) "Edit the setup exits." else "Defaults · TP 4% · SL 2%")
+                    }
+                    TextButton(enabled = !model.busy && (setup != null || canUsePhoenix && quote.freshMark(symbol, now)),
+                        onClick = {
+                            if (setup != null) {
+                                target = priceInput(setup.target)
+                                stop = priceInput(setup.stop)
+                            } else seedExits(quote, System.currentTimeMillis(), reset = true)
+                        }) { Text("Reset levels") }
+                }
+            }
+            if (issue != null) Body(issue, Down)
+            else if (paper && levels == null) Body("Set a stop and target on opposite sides of the entry.", Down)
+        }
+        if (!model.fresh || !paper && (issue == STALE_MARK || !canUsePhoenix)) {
+            if (paper) Body("Refresh the market before reviewing a trade.")
+            TextButton(onClick = { model.refresh() }, enabled = !model.busy) { Text("Refresh market") }
+        }
+        if (direct && prices != null) {
+            PairRow(if (side == "Long") "Maximum fill" else "Minimum fill", exactUsd(prices.cap))
+            Body("Full fill or cancel. Up to 0.30% against the rounded mark. Lot rounding and the fill price can change the final value.")
+            Body("TP uses a limit. SL allows 1% slippage plus tick rounding. Either exit may fail. Estimates exclude fees and slippage.")
+        }
+        if (direct) estimate?.exposure?.let { ExposureRows(it, sizing) }
+        else if (levels != null && validAmount(usd, paper)) ExposureRows(levels.estimate(usd), sizing)
+        if (paper) {
+            if (!needsLevels && validAmount(usd, true)) ManualDownside(usd)
+            Body(PAPER_MODEL)
+            if (setup != null) Body("A sampled ${priceType.lowercase()} crossing closes the trade. Gaps can increase loss.")
+        } else if (ready) {
+            if (direct) {
+                Gap(6.dp)
+                Body("Real money · Cross margin puts your entire balance at risk. Trading and network fees apply. Setup may require SOL rent.", PaperWhite)
+            } else Body("Cross margin can expose your entire balance. Stops may fail. Estimates exclude fees and slippage.")
+            PairRow("Wallet · ${shorten(requireNotNull(balance).address)}", "${money(balance.availableUsd)} available")
+        }
+        if (paper || ready) {
+            Gap(10.dp)
+            val action = when {
+                paper -> "Review paper trade"
+                direct && model.busy -> if (model.awaitingWallet) "Waiting for wallet" else "Checking Phoenix"
+                direct -> "Open $side on Phoenix"
+                else -> "Preview Phoenix order"
+            }
+            Action(action, Modifier.fillMaxWidth(), enabled = !model.busy && ticket != null, loading = model.busy,
+                accent = if (direct) direction(side) else PaperWhite) {
+                if (ticket == null || model.busy || model.ticketDraft(page) !== this@EditTicket ||
+                    model.fundsPanel != null || model.attempt != null) return@Action
+                if (ticket.market) {
+                    model.openMarket(host, ticket, monitor)
+                } else model.signedIn {
+                    if (source != null && (!model.fresh || !source.canCopy(model.room, System.currentTimeMillis()))) {
+                        model.notice(COPY_CHANGED)
+                        return@signedIn
+                    }
+                    if (ticket.paper) review = PaperReview(ticket, SystemClock.elapsedRealtime())
+                    else model.preview(ticket, monitor) { live = it }
+                }
+            }
+        }
+        if (!paper && ready) LinkRow("Manage funds and positions", "Private Phoenix account", IconArt.Wallet) {
+            model.openFunds(inTicket = true)
+        }
+        if (estimate != null) {
+            PairRow("Estimated size", "${estimate.units.stripTrailingZeros().toPlainString()} $symbol")
+        } else if (!direct && !missingEntry && validAmount(usd, paper)) {
+            PairRow("Estimated size", "${quantity(usd / requireNotNull(entry))} $symbol")
+        }
+        if (!paper && wallet) {
+            val projectedUsd = if (direct) estimate?.notional?.toDouble() else usd.takeIf { validAmount(it, false) }
+            when {
+                account != null -> CrossRows(account, side, projectedUsd)
+                byRisk -> Body(limits.missingExposureText(balance, byRisk = true))
+            }
+        }
+        Gap(12.dp)
+        UpcomingNotice(model, symbol)
+        if (levels != null) {
+            Gap(8.dp)
+            Label("${model.range} ${if (tokenized) "reference" else "spot"} · Drag TP or SL")
+            TradeChart(model.room?.chart.orEmpty(), levels, side, !model.busy && !changed) { isTarget, value ->
+                if (isTarget) target = priceInput(value) else stop = priceInput(value)
+            }
+        }
+        Source(compact = true)
         if (canUsePhoenix) {
-            Gap(20.dp)
+            Gap(12.dp)
             Rule()
             LinkRow("Open Phoenix", "Review resting limits and cancellations.", IconArt.UpRight) {
                 context.browse(phoenixUrl(symbol))

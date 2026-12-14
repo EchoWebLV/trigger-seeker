@@ -71,3 +71,111 @@
     padding-inline: 8px;
   }
 }
+
+/* The quote, amount and editable exits precede the optional chart. */
+.sheet:has(.tradeForm) .sheetTitle {
+  margin-bottom: 12px;
+}
+.sheet .tradeForm :is(.tradeMode, .tradeGuide, .accountLink) {
+  margin-bottom: 10px;
+}
+.sheet .tradeForm .accountLink {
+  padding-block: 8px;
+}
+.tradeForm .tradeMode button:first-child {
+  flex-grow: 1.4;
+}
+.tradeForm .orderType {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.tradeForm .orderType .right {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.tradeForm .orderType .pills button {
+  min-width: 70px;
+  height: 33px;
+  padding-inline: 8px;
+  font-size: 13px;
+}
+.tradeForm .orderType + .orderSetup h3 {
+  margin-top: 0;
+}
+.tradeForm .marketExits {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.tradeForm .marketExits input[type='number'] {
+  font-size: 16px;
+  padding: 8px;
+}
+.tradeForm .budgetRow .ticketEstimates {
+  display: block;
+  margin: 0;
+  padding: 0;
+  border: none;
+  line-height: 1.2;
+}
+.tradeForm .budgetRow .ticketEstimates b {
+  font-size: clamp(18px, 5vw, 22px);
+  letter-spacing: -0.035em;
+}
+.tradeForm .roundedOrder {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 6px;
+  margin: -4px 0 9px;
+  overflow-wrap: anywhere;
+}
+.tradeForm .roundedOrder strong {
+  color: var(--ink);
+  margin-left: auto;
+}
+.tradeForm .marketTerms {
+  padding-block: 1px 5px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.tradeForm .marketTerms small {
+  margin-top: 4px;
+  color: #b6b6b6;
+  line-height: 1.45;
+}
+.tradeForm .ticketAction .liveWarning {
+  margin-bottom: 3px;
+  line-height: 1.45;
+}
+.tradeForm .liveWarning b {
+  display: block;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  margin-bottom: 2px;
+}
+.tradeForm .liveWarning strong {
+  font-weight: 640;
+  color: #ffcf8d;
+}
+.tradeForm .ticketAction .error {
+  margin: 0 0 8px;
+  padding-block: 8px;
+}
+.tradeForm .changedSetup button {
+  width: 100%;
+  margin-top: 10px;
+  min-height: 35px;
+}
+@media (max-width: 380px) {
+  .tradeForm .orderType .pills button {
+    min-width: 63px;
+  }
+  .tradeForm .orderType .right {
+    font-size: 13px;
+  }
+}

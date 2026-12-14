@@ -60,23 +60,31 @@ export function orderSizing(b) {
   return { leverage, sizingUsd }
 }
 export function requireSizing(config, symbol) {
-  check(
-    validSizing(config, symbol),
-    'Fresh Phoenix leverage limits unavailable. Try again or choose 1x.',
-    503,
-  )
+  check(validSizing(config, symbol), 'Fresh Phoenix leverage limits unavailable. Try again shortly.', 503)
   return config
 }
 export function checkLeverage(b, config, entry, exposure, orderLots) {
   requireSizing(config, b.symbol)
   const { leverage, sizingUsd, side } = b
   const limit = 'Leverage exceeds the current Phoenix limit for this position size. Review your ticket.'
-  check(isAllowedSizing(config, sizingUsd, leverage, entry, side, !!exposure, exposure?.netBaseLots), limit)
+  check(
+    isAllowedSizing(
+      config,
+      sizingUsd,
+      leverage,
+      entry,
+      side,
+      !!exposure,
+      exposure?.netBaseLots,
+      b.execution === 'market' && exposure ? orderLots : undefined,
+    ),
+    limit,
+  )
   if (exposure) {
     check(sizingUsd <= exposure.collateralUsd, 'Sizing amount exceeds effective cross collateral.')
     check(Number.isSafeInteger(orderLots) && orderLots > 0, 'Invalid Phoenix order size.')
     const net = exposure.netBaseLots + (side === 'Long' ? orderLots : -orderLots)
-    check(leverage <= leverageAtLots(config, Math.abs(net)), limit)
+    check(Number.isSafeInteger(net) && leverage <= leverageAtLots(config, Math.abs(net)), limit)
   }
 }
 export function checkRisk(b, entry, stop, size) {
@@ -103,7 +111,10 @@ export function requirePlan(b, plans, entry, live = false) {
       plan.entry === b.originalEntry &&
       plan.stop === b.originalStop &&
       plan.target === b.originalTarget &&
+      // A market ticket references the live mark. Only a passive order needs
+      // the limit offset. Both modes still require the exact unexpired signal.
       (!live ||
+        b.execution === 'market' ||
         ((plan.entry - entry) * d >= 0 && Math.abs(plan.entry - entry) < Math.abs(plan.entry - plan.stop))),
     'This setup changed. Select the latest card to review the new levels.',
     409,
@@ -559,6 +570,7 @@ export class Social {
     }
     if (action === 'post') return this.post(user, b)
     if (action === 'paper' || action === 'close') {
+      check(b.execution === undefined, 'Live execution cannot be used with paper trades.')
       check(action !== 'close' || typeof b.id === 'string')
       const row =
         action === 'close' ? this.one('SELECT body FROM position WHERE id=? AND uid=?', b.id, uid) : null

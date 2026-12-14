@@ -113,7 +113,8 @@ try {
     assert.ok(text.toLowerCase().includes(item.setup.leverageGuide.strength.toLowerCase()), text)
     const room = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/room/' + item.symbol)
     await card.locator('.phoenixReview').click()
-    const active = (await (await room).json()).strategies.find((s) => s.signalId === item.setup.signalId)
+    const quote = await (await room).json()
+    const active = quote.strategies.find((s) => s.signalId === item.setup.signalId)
     const ticket = page.locator('.tradeForm')
     if (!(await ticket.isVisible({ timeout: 400 }))) await page.waitForTimeout(400)
     if (!(await ticket.isVisible())) continue
@@ -122,9 +123,18 @@ try {
     assert.equal(await slider.inputValue(), '1')
     const value = active?.leverageGuide?.leverage
     assert.equal(await ticket.locator('.budgetRow input').inputValue(), '10')
-    if (!value) {
+    // A guide based on the spot setup can legitimately be withheld on
+    // Market when the current Phoenix mark exceeds its stop budget.
+    const mark = quote.market.mark
+    const overBudget = value && Math.abs(1 - active.stop / mark) * value * 100 > 6 + 1e-10
+    if (!value || overBudget) {
+      if (overBudget) {
+        assert.equal(await ticket.locator('.leverageGuide button:enabled').count(), 0)
+        console.log(item.symbol, 'guide withheld at live mark above the stop budget')
+      }
       await button('Close dialog').click()
       await button('Opportunities').click()
+      await page.locator('.scanCard').first().waitFor()
       continue
     }
     const use = ticket.getByRole('button', { name: new RegExp('Use ' + value + '[×x]', 'i') })

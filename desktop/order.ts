@@ -1,4 +1,11 @@
+import { marketPrices, priceTicks } from './risk.ts'
+import { sha256 } from '@noble/hashes/sha2.js'
+import assetIds from './phoenix-asset-ids.json' with { type: 'json' }
 import {
+  address,
+  getAddressEncoder,
+  getAddressDecoder,
+  isOffCurveAddress,
   getTransactionDecoder,
   getCompiledTransactionMessageDecoder,
   getCompiledTransactionMessageEncoder,
@@ -8,6 +15,7 @@ import markets from './phoenix-markets.json' with { type: 'json' }
 import referenceMarkets from './rwa-markets.json' with { type: 'json' }
 
 export type Request = {
+  execution?: 'market'
   riskUsd?: number
   address: string
   symbol: string
@@ -47,11 +55,139 @@ function expectedOrder(p: Preview) {
   return bytes
 }
 
-// Only the restricted Phoenix legacy limit + two conditional exits packet is supported.
+// Market orders are one atomic packet, optionally creating the conditional
+// account first. Reconstruct the complete instruction list and PDAs locally.
+// The wallet handoff re-runs this synchronously after the last quote check.
+const addressBytes = getAddressEncoder()
+const addressText = getAddressDecoder()
+const text = (s: string) => new TextEncoder().encode(s)
+function derive(...seeds: Uint8Array[]) {
+  for (let bump = 255; bump >= 0; --bump) {
+    const hash = sha256.create()
+    for (const seed of seeds) hash.update(seed)
+    hash.update(Uint8Array.of(bump))
+    hash.update(Uint8Array.from(addressBytes.encode(address(program))))
+    const result = addressText.decode(hash.update(text('ProgramDerivedAddress')).digest())
+    if (isOffCurveAddress(result)) return result
+  }
+  throw Error('Cannot verify Phoenix accounts.')
+}
+
+// The cap is rounded inward. The minimum base fill equals the full size.
+// No resting remainder, automatic cancels, transfers or other instructions.
+function verifyMarket(
+  p: Preview,
+  asked: Request,
+  msg: ReturnType<ReturnType<typeof getCompiledTransactionMessageDecoder>['decode']>,
+  now: number,
+) {
+  if (msg.version !== 'legacy') throw Error('Unsupported transaction version')
+  const long = p.side === 'Long'
+  const pin = markets[p.symbol as keyof typeof markets]
+  const { tickSize, baseLotsDecimals, marketPubkey } = pin
+  const tick = tickSize * 10 ** (baseLotsDecimals - 6)
+  const reference = Number(p.entryTicks)
+  const cap = reference + (long ? 1 : -1) * Math.floor((reference * 3) / 1000)
+  const lots = Number(p.baseLots)
+  const bounds = marketPrices(p.symbol, p.side, asked.entry)
+  const assetId = assetIds[p.symbol as keyof typeof assetIds]
+  const exposure = p.exposure
+  check(
+    asked.riskUsd === undefined &&
+      Number.isFinite(asked.usd) &&
+      asked.usd >= 1 &&
+      asked.usd <= 100000 &&
+      Math.round(asked.usd * 100) / 100 === asked.usd &&
+      [asked.entry, asked.stop, asked.target].every((n) => Number.isFinite(n) && n > 0) &&
+      Number.isSafeInteger(assetId) &&
+      Number.isSafeInteger(cap) &&
+      typeof p.createsAccount === 'boolean' &&
+      Number.isSafeInteger(p.expires) &&
+      [p.baseLots, p.entryTicks, p.targetTicks, p.stopTicks].every((n) => typeof n === 'string') &&
+      p.limitTicks === String(cap) &&
+      typeof p.limit === 'number' &&
+      Math.abs(p.limit / tick - cap) < 1e-6 &&
+      (long
+        ? p.stop < p.entry && p.entry <= p.limit && p.limit < p.target
+        : p.target < p.limit && p.limit <= p.entry && p.entry < p.stop) &&
+      bounds?.entry === p.entry &&
+      bounds.limit === p.limit &&
+      (BigInt(Math.round(asked.usd * 100)) * 10000n) / (BigInt(reference) * BigInt(tickSize)) ===
+        BigInt(lots) &&
+      priceTicks(asked.stop, pin, 'nearest') === BigInt(p.stopTicks) &&
+      priceTicks(asked.target, pin, 'nearest') === BigInt(p.targetTicks) &&
+      !!exposure &&
+      exposure.symbol === p.symbol &&
+      Number.isSafeInteger(exposure.asOf) &&
+      exposure.asOf <= now + 5000 &&
+      exposure.asOf > now - 20000 &&
+      Number.isSafeInteger(exposure.netBaseLots) &&
+      (long ? exposure.netBaseLots >= 0 : exposure.netBaseLots <= 0) &&
+      Number.isFinite(exposure.collateralUsd) &&
+      exposure.collateralUsd >= (p.sizingUsd ?? asked.usd),
+  )
+  const owner = address(p.address)
+  const trader = derive(text('trader'), Uint8Array.from(addressBytes.encode(owner)), new Uint8Array(2))
+  const conditionals = derive(text('conditional_orders'), Uint8Array.from(addressBytes.encode(trader)))
+  const spline = derive(text('spline'), Uint8Array.from(addressBytes.encode(address(marketPubkey))))
+  const log = 'GdxfTLSsdSY37G6fZoYtdGDSfgFnbT2EmRpuePZxWShS'
+  const config = '2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ'
+  const perpMap = '2nHGAaEw3D5dd4hVueaUNoygkQFmoeKqRQWnSPqSMFUC'
+  const index = 'HCrPXLByGqRh2szQi3gj7oRdRVBNi1gccAyn4CQCT3HK'
+  const buffer = '2U32rSzzrQS3eVmGHsnbw5kcqKF3wQXpHGd3hMq5YJok'
+  const system = '11111111111111111111111111111111'
+  const common = [program, log, config, owner]
+  const entryAccounts = [...common, trader, perpMap, index, buffer, marketPubkey, spline]
+  const exitAccounts = [...entryAccounts, owner, conditionals, system]
+  const keys = msg.staticAccounts
+  const all = new Set<string>(exitAccounts)
+  const readonly = new Set<string>([program, log, system])
+  check(
+    keys.length === 12 &&
+      keys.length === all.size &&
+      keys.every((key, i) => all.has(key) && readonly.has(key) === i >= keys.length - 3),
+  )
+  const entry = new Uint8Array(65)
+  const view = new DataView(entry.buffer)
+  entry.set([0x5a, 0x76, 0xc0, 0xfc, 0xc0, 0x63, 0x27, 0x91, 2, long ? 0 : 1, 1])
+  view.setBigUint64(11, BigInt(cap), true)
+  view.setBigUint64(19, BigInt(lots), true)
+  view.setBigUint64(28, BigInt(lots), true)
+  view.setBigUint64(36, 1n, true)
+  const exits = new Uint8Array(62)
+  const bracket = new DataView(exits.buffer)
+  exits.set([0x41, 0x6c, 0x53, 0x81, 0x4c, 0xc1, 0x5c, 0x8f])
+  bracket.setUint32(8, assetId, true)
+  exits.set(expectedOrder(p).subarray(55), 12)
+  exits[52] = 1
+  bracket.setBigUint64(53, BigInt(lots), true)
+  const plan: [string[], Uint8Array][] = []
+  if (p.createsAccount)
+    plan.push([
+      [...common, owner, trader, conditionals, system],
+      new Uint8Array([0xc9, 6, 0x70, 0x3d, 0xe7, 0x0f, 0x39, 0xf8, 0x20]),
+    ])
+  plan.push([entryAccounts, entry], [exitAccounts, exits])
+  check(msg.instructions.length === plan.length)
+  for (const [i, ix] of msg.instructions.entries()) {
+    const [accounts, data] = plan[i]
+    check(
+      keys[ix.programAddressIndex] === program &&
+        ix.accountIndices?.length === accounts.length &&
+        ix.accountIndices.every((id, j) => keys[id] === accounts[j]) &&
+        ix.data?.length === data.length &&
+        data.every((v, j) => v === ix.data?.[j]),
+    )
+  }
+}
+
 // Pin the native market and scales independently of the server-provided quote.
 export function checkedOrder(p: Preview, asked: Request, now = Date.now()) {
   check(
-    p.address === asked.address &&
+    (asked.execution === undefined || asked.execution === 'market') &&
+      asked.execution === p.execution &&
+      (p.execution === 'market' || (p.limit === undefined && p.limitTicks === undefined)) &&
+      p.address === asked.address &&
       p.symbol === asked.symbol &&
       p.side === asked.side &&
       Object.hasOwn(markets, p.symbol) &&
@@ -104,7 +240,12 @@ export function checkedOrder(p: Preview, asked: Request, now = Date.now()) {
   check(
     msg.header.numSignerAccounts === 1 && msg.header.numReadonlySignerAccounts === 0 && keys[0] === p.address,
   )
-  check(new Set(keys).size === keys.length && msg.instructions.length === (p.createsAccount ? 2 : 1))
+  check(new Set(keys).size === keys.length && canonical.length + 65 === bytes.length)
+  if (asked.execution === 'market') {
+    verifyMarket(p, asked, msg, now)
+    return bytes
+  }
+  check(msg.instructions.length === (p.createsAccount ? 2 : 1))
   for (const [index, ix] of msg.instructions.entries()) {
     check(
       keys[ix.programAddressIndex] === program &&

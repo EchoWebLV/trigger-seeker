@@ -65,6 +65,13 @@ private object FundsPlan {
         error(REJECT_FUNDS)
     }
 
+    fun exitAccounts(owner: String, market: String): List<String> {
+        val trader = pda(phoenix, "trader".toByteArray(), Base58.decode(owner), ByteArray(2))
+        val conditionals = pda(phoenix, "conditional_orders".toByteArray(), Base58.decode(trader))
+        val spline = pda(phoenix, "spline".toByteArray(), Base58.decode(market))
+        return listOf(phoenix, log, config, owner, trader, map, index, buffer, market, spline, owner, conditionals, system)
+    }
+
     private data class Instruction(val program: String, val accounts: List<String>, val data: String)
 
     private fun le(value: Long): String {
@@ -188,6 +195,8 @@ private object FundsPlan {
         return raw
     }
 }
+
+internal fun phoenixExitAccounts(owner: String, market: String): List<String> = FundsPlan.exitAccounts(owner, market)
 
 internal suspend fun checkedFunds(
     preview: JSONObject, request: JSONObject, address: String, now: Long = System.currentTimeMillis(),

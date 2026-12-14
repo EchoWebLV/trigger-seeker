@@ -137,6 +137,7 @@ class GuideTest {
             assertEquals(expected, scan.guideFor(scan.items.single(), market, now)?.leverage)
             val snapshot = room(raw, spot)
             val draft = TicketDraft(Page.Trade(snapshot.strategies.single()), "SOL", snapshot.market)
+            draft.chooseExecution("Limit")
             assertEquals(expected, draft.choice(snapshot)?.sizing?.leverage)
         }
         // 100 - 98.8 is 1.2000000000000028 in binary floating point.
@@ -177,6 +178,8 @@ class GuideTest {
         assertNull(draft.choice(initial.copy(market = market.copy(markTime = now - 20_000))))
         assertNull(draft.choice(initial.copy(market = market.copy(liveEnabled = false))))
         assertNull(draft.choice(room(setup().put("signalId", "different"))))
+        assertNotNull(draft.choice(room(setup().put("limit", 99.90))))
+        draft.chooseExecution("Limit")
         assertNull(draft.choice(room(setup().put("limit", 99.90))))
         assertNull(draft.choice(room(setup().put("target", 103))))
         assertNull(draft.choice(room(setup(guide().put("expires", now)))))
@@ -194,6 +197,23 @@ class GuideTest {
         val source = CopySource("id", "Phoenix", "actor", "SOL", "Long", 100.0, 10.0,
             now - 100, now, "", "", "", "id", "Ada", false)
         assertNull(TicketDraft(Page.Trade(null, source), "SOL", market).choice())
+    }
+
+    @Test fun marketGuidanceUsesTheCurrentMarkAndDoesNotApplyAnOldChoice() {
+        val draft = draft()
+        val displayed = requireNotNull(draft.choice())
+        assertEquals(100.0, displayed.marketMark!!, 0.0)
+        val moved = initial.copy(market = market.copy(mark = 100.15))
+        val next = requireNotNull(draft.choice(moved))
+        assertTrue(next.guide.stopPct > displayed.guide.stopPct)
+        draft.useGuide(displayed, next)
+        assertEquals("1", draft.leverage)
+        assertNull(draft.choice(initial.copy(market = market.copy(mark = 100.50))))
+        val opposite = exposure.copy(netBaseLots = -5L, netUsd = -5.0, grossUsd = 5.0)
+        assertNull(draft.choice(caps = limits.copy(account = opposite)))
+        draft.chooseExecution("Limit")
+        draft.useGuide(displayed, draft.choice())
+        assertEquals("1", draft.leverage)
     }
 
     @Test fun staleTapCannotSwitchVenueAmountOrBypassLimitsAndFunding() {

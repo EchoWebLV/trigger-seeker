@@ -89,6 +89,7 @@ internal fun Opportunities.guideFor(item: Opportunity, market: Market?, now: Lon
 // Candidate validation uses the same individual tier check as a typed value.
 internal data class GuideChoice(
     val setup: Setup, val guide: LeverageGuide, val sizing: LeveragedSize, val paper: Boolean,
+    val marketMark: Double? = null,
 )
 
 internal fun TicketDraft.guideChoice(
@@ -98,21 +99,38 @@ internal fun TicketDraft.guideChoice(
     if (byRisk || page.source != null || side != setup.side || stop.toDoubleOrNull() != setup.stop ||
         target.toDoubleOrNull() != setup.target || room == null) return null
     val latest = SignalTarget(symbol, setup.discussion.id, setup.signalId).match(room, now) ?: return null
-    if (!setup.stillTriggered(latest) || latest.limit != setup.limit) return null
+    if (!setup.stillTriggered(latest) || !isMarket && latest.limit != setup.limit) return null
     val guide = room.leverageGuides[latest]?.takeIf { it.current(now) } ?: return null
     val multiple = guide.leverage ?: return null
-    val market = room.market
-    if (!market.canReviewPhoenix(latest, now) || abs(market.price / latest.entry - 1) >= 1e-6 ||
-        market.markTime <= 0 || now - market.markTime !in 0 until 20_000L ||
-        Levels(setup.limit, setup.stop, setup.target).phoenixIssue(symbol, setup, market.mark) != null) return null
+    val quote = room.market
+    if (!quote.canReviewPhoenix(latest, now) || abs(quote.price / latest.entry - 1) >= 1e-6 ||
+        quote.markTime <= 0 || now - quote.markTime !in 0 until 20_000L) return null
+    if (!isMarket && Levels(setup.limit, setup.stop, setup.target).phoenixIssue(symbol, setup, quote.mark) != null)
+        return null
 
     val base = amount.toDoubleOrNull() ?: return null
     if (!validAmount(positionValue(base, multiple), paper)) return null
-    val entry = if (paper) spot?.takeIf { it == market.price } ?: return null else setup.limit
     if (!paper && (wallet.isNullOrBlank() || balance?.current(wallet, now) != true || !balance.funded(base))) return null
     val sizing = LeveragedSize(base, multiple)
-    if (sizing.limitIssue(limits.config, limits.account, symbol, side, paper, entry, now) != null) return null
-    return GuideChoice(setup, guide, sizing, paper)
+    val entry = when {
+        paper -> spot?.takeIf { it == quote.price } ?: return null
+        isMarket -> quote.mark
+        else -> setup.limit
+    }
+    if (!isMarket) {
+        if (sizing.limitIssue(limits.config, limits.account, symbol, side, paper, entry, now) != null) return null
+        return GuideChoice(setup, guide, sizing, paper)
+    }
+    if (Levels(entry, setup.stop, setup.target).marketIssue(symbol, side, quote, now) != null ||
+        marketSizingIssue(limits.config, limits.account, symbol, side, base, now) != null ||
+        balance?.marketPositionIssue(symbol, side, limits.account) != null) return null
+    val prices = marketEntry(symbol, side, entry) ?: return null
+    val reference = prices.reference.toDouble()
+    val stopPct = maxOf(guide.stopPct, 100 * abs(reference - setup.stop) / reference)
+    if (multiple * stopPct > 6.0 + 1e-10 ||
+        requireNotNull(limits.config).marketLotIssue(prices, sizing.usd, multiple, side,
+            requireNotNull(limits.account).netBaseLots) != null) return null
+    return GuideChoice(setup, guide.copy(stopPct = stopPct), sizing, false, entry)
 }
 
 internal fun TicketDraft.useGuide(displayed: GuideChoice, current: GuideChoice?) {

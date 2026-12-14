@@ -8,7 +8,10 @@ const origin = 'http://127.0.0.1:8898'
 const dist = process.env.TRIGGER_TEST_DIST || 'dist'
 const now = 1765000000000
 
-async function opportunities(t, { liveEnabled = true, lifetime = 30_000, connected = false } = {}) {
+async function opportunities(
+  t,
+  { liveEnabled = true, lifetime = 30_000, connected = false, mark = 100 } = {},
+) {
   const browser = await chromium.launch({ channel: 'chrome' })
   t.after(() => browser.close())
   const page = await browser.newPage({ viewport: { width: 1440, height: 1010 }, reducedMotion: 'reduce' })
@@ -22,7 +25,7 @@ async function opportunities(t, { liveEnabled = true, lifetime = 30_000, connect
     symbol: 'SOL',
     name: 'Solana',
     price: 100,
-    mark: 100,
+    mark,
     markTime: now,
     updated: now,
     fetchedAt: now,
@@ -117,6 +120,11 @@ async function opportunities(t, { liveEnabled = true, lifetime = 30_000, connect
           features: {
             'standard:connect': { connect: async () => ({ accounts }) },
             'solana:signMessage': { signMessage: async () => [{ signature: new Uint8Array(64) }] },
+            'solana:signAndSendTransaction': {
+              signAndSendTransaction: async () => {
+                throw Error('A leverage guide must never request a transaction.')
+              },
+            },
           },
         }),
       )
@@ -224,8 +232,20 @@ test('a Phoenix opportunity starts at 1× and applying a suggestion leaves highe
   assert.ok(Number(await slider.getAttribute('max')) > 10)
   plan.limit = 99.8
   await page.clock.fastForward(15_100)
+  await use.waitFor()
+  await button('Limit').click()
   await use.waitFor({ state: 'detached' })
   assert.equal(await slider.inputValue(), '7')
+})
+
+test('a passive suggestion cannot exceed the stop budget at the displayed market price', async (t) => {
+  const { page, first, button, use, slider } = await opportunities(t, { mark: 100.1 })
+  await first.locator('.phoenixReview').click()
+  await page.locator('#ticketLeverage:not([disabled])').waitFor()
+  assert.equal(await use.count(), 0)
+  await button('Limit').click()
+  await use.waitFor()
+  assert.equal(await slider.inputValue(), '1')
 })
 
 test('edited levels, incompatible size, risk mode, expiry and manual tickets suppress the shortcut', async (t) => {
@@ -242,6 +262,7 @@ test('edited levels, incompatible size, risk mode, expiry and manual tickets sup
   assert.equal(await use.count(), 0)
   await amount.fill('10')
   await use.waitFor()
+  await button('Limit').click()
   await button('Dollar risk').click()
   assert.equal(await use.count(), 0)
   await button('Order value').click()

@@ -58,7 +58,7 @@ try {
         address,
         publicKey: Uint8Array.from(pub),
         chains: ['solana:mainnet'],
-        features: ['solana:signMessage'],
+        features: ['solana:signMessage', 'solana:signAndSendTransaction'],
       }
       const wallet = {
         name: 'Trigger Test Wallet',
@@ -67,6 +67,12 @@ try {
         chains: account.chains,
         features: {
           'standard:connect': { version: '1.0.0', connect: async () => ({ accounts: [account] }) },
+          'solana:signAndSendTransaction': {
+            version: '1.0.0',
+            signAndSendTransaction: async () => {
+              throw Error('No transactions in this login check')
+            },
+          },
           'solana:signMessage': {
             version: '1.0.0',
             signMessage: async ({ message }) => [

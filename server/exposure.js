@@ -3,7 +3,7 @@ import { isAddress } from '@solana/kit'
 import { check, validSymbol } from './social.js'
 
 const clockAddress = 'SysvarC1ock11111111111111111111111111111111'
-const unavailable = 'Fresh Phoenix cross-margin exposure unavailable. Try again or choose 1x.'
+const unavailable = 'Fresh Phoenix cross-margin exposure unavailable. Check your account and try again.'
 const requireData = (condition) => check(condition, unavailable, 503)
 
 export function requireFreshExposure({ asOf }, now = Date.now()) {
@@ -90,7 +90,7 @@ function totals(account, symbol) {
 }
 
 // A trader with no available collateral still needs to see every position
-// and be able to fund or reduce it. Only leveraged entries require a surplus.
+// and be able to fund or reduce it. New market and leveraged entries require a surplus.
 export async function readCrossSnapshot(client, address, rpc, symbol) {
   const started = Date.now()
   const state = await client.api.traders().getTraderStateSnapshot(address, { traderPdaIndex: 0 })

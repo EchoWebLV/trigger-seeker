@@ -16,9 +16,11 @@ internal data class TicketLimits(
         account = account?.takeIf { it.current(symbol, now) },
     )
 
-    fun maximum(base: Double, entry: Double, side: String, paper: Boolean, wallet: Boolean): Int {
+    fun maximum(
+        base: Double, entry: Double, side: String, paper: Boolean, wallet: Boolean, market: Boolean = false,
+    ): Int {
         if (!paper && wallet && (account == null || base > account.collateralUsd)) return 1
-        return config?.maxLeverage(base, entry, side, !paper, account?.netBaseLots ?: 0L) ?: 1
+        return config?.maxLeverage(base, entry, side, !paper, account?.netBaseLots ?: 0L, market) ?: 1
     }
 }
 
@@ -52,7 +54,7 @@ internal class TicketMonitor {
     fun begin(ticket: Ticket, now: Long) {
         val levels = requireNotNull(ticket.levels)
         ticket.checkSizing(limits.config, limits.account, levels.entry, now)
-        pending = ticket.takeIf { it.sizing != null }
+        pending = ticket.takeIf { it.requiresExposure }
         baseline = limits.account
         reviewed = null
         invalidation = null
@@ -60,44 +62,49 @@ internal class TicketMonitor {
 
     // Reject a late preview that predates an exposure poll, even if its own expiry is still future.
     fun bind(preview: LivePreview, now: Long) {
-        if (preview.ticket.sizing == null) return
+        if (!preview.ticket.requiresExposure) return
         require(pending === preview.ticket && preview.config == limits.config) { DATA_CHANGED }
         invalidation?.let { throw IllegalArgumentException(it) }
         require((preview.account?.asOf ?: 0L) >= accountTime) { ACCOUNT_CHANGED }
         exposure(preview.account, now)
         invalidation?.let { throw IllegalArgumentException(it) }
         reviewed = preview
-        baseline = preview.account
+        // Only a limit preview has a separate consent step. A market order must
+        // continue to respect both the exposure at the tap and the quoted exposure.
+        if (!preview.ticket.market) baseline = preview.account
         check(preview, now)
     }
 
     fun check(preview: LivePreview, now: Long = System.currentTimeMillis()) {
         preview.checkTime(now)
-        if (preview.ticket.sizing == null) return
+        if (!preview.ticket.requiresExposure) return
         require(reviewed === preview) { DATA_CHANGED }
         observe(now)
         invalidation?.let { throw IllegalArgumentException(it) }
     }
 
+    private fun CrossExposure.changedFrom(before: CrossExposure, side: String, usd: Double) =
+        netBaseLots != before.netBaseLots ||
+            currentRatio - before.currentRatio >= 0.1 - 1e-12 ||
+            afterFill(side, usd) - before.afterFill(side, usd) >= 0.1 - 1e-12
+
     // Once invalidated, an approval cannot be restored by a subsequent successful poll.
     private fun observe(now: Long) {
         val ticket = pending ?: return
         if (invalidation != null) return
-        val sizing = requireNotNull(ticket.sizing)
         val current = limits.account
         val previous = baseline
         val usd = reviewed?.notional?.toDouble() ?: ticket.usd
         val entry = requireNotNull(ticket.levels).entry
         val config = limits.config
         invalidation = when {
-            previous == null || current == null || !current.current(ticket.symbol, now) -> EXPOSURE_REQUIRED
-            previous.netBaseLots != current.netBaseLots ||
-                current.currentRatio - previous.currentRatio >= 0.1 - 1e-12 ||
-                current.afterFill(ticket.side, usd) - previous.afterFill(ticket.side, usd) >= 0.1 - 1e-12 ->
+            previous == null || current == null || !current.current(ticket.symbol, now) ->
+                if (ticket.market) MARKET_EXPOSURE_REQUIRED else EXPOSURE_REQUIRED
+            current.changedFrom(previous, ticket.side, usd) -> ACCOUNT_CHANGED
+            ticket.market && reviewed?.account?.let { current.changedFrom(it, ticket.side, usd) } == true ->
                 ACCOUNT_CHANGED
-            else -> sizing.limitIssue(config, current, ticket.symbol, ticket.side, false, entry, now)
-                ?: reviewed?.let { sizing.limitIssue(config, current, ticket.symbol, ticket.side, false,
-                    it.order.entry, now, it.order.baseLots) }
+            else -> ticket.sizingIssue(config, current, entry, now)
+                ?: reviewed?.let { ticket.sizingIssue(config, current, it.order.entry, now, it.order.baseLots) }
         }
     }
 }

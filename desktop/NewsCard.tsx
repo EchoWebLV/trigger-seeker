@@ -385,6 +385,8 @@ export function NewsCard({
                   <>
                     <Check /> Paper {setup.side.toLowerCase()} opened
                   </>
+                ) : live ? (
+                  'Phoenix opens a live ticket for wallet approval. Paper opens a public paper position at 1× in one tap.'
                 ) : (
                   'Paper opens a public paper position at 1× in one tap. Adjust leverage in Setup.'
                 )}

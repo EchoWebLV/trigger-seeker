@@ -1,0 +1,166 @@
+[
+  {
+    "request": {
+      "address": "CV8M6LLnK1b2VPpcSzfJWFy3rP3WY8mFGkD9tmUrxmWp",
+      "execution": "market",
+      "symbol": "SOL",
+      "side": "Long",
+      "entry": 53.214,
+      "usd": 200,
+      "stop": 51,
+      "target": 57
+    },
+    "preview": {
+      "address": "CV8M6LLnK1b2VPpcSzfJWFy3rP3WY8mFGkD9tmUrxmWp",
+      "execution": "market",
+      "symbol": "SOL",
+      "side": "Long",
+      "entry": 53.21,
+      "usd": 199.5375,
+      "stop": 51,
+      "target": 57,
+      "limitTicks": "5336",
+      "limit": 53.36,
+      "baseLots": "375",
+      "size": 3.75,
+      "fee": 0.069838125,
+      "entryTicks": "5321",
+      "stopTicks": "5100",
+      "targetTicks": "5700",
+      "transaction": "AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAMMqqUgHiA1n0Z0aZh786UyBFRYwYU0bjlhSNup5kcVnfkadTXR3Anu6PlOjT54quckUqzt0NDsm9rl0D/QMyVI0RXIqpI942EPmWEvO/e4ZEw3DJDxu+2JCGYX/qUuUI4THa8vXDPSbJtV/5j5N3rcL8YSAp/JIw1ZJajhpFpOR8pZQzBUxbJLqOqoIX/f+QNvuZxLwZEZqXGqSDPsYEwjH4HGnx+pxLfhn8o9V/DVf3koghbCnqsj3CokPF6/2Uq0yIJGivpoBUJqTGzdMlHF5zDIL/N06aczDvhUR71GpVjS6folYxbU0KgQb9VzDIOD6fVa/gL19IrEoJEoYVprYPDEOSjoIa38jp5GFJoec1voPjH2H8hpD4XW7k4ivrRaAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADOcNb7Vo5D6/yWSpAVbDvpVjsIFwZ8q2lOvIPv3bN+huhXJsCytbz69maLfBuDafsByZhfzBZ/C0KZvx19HsKl2EvOa4XkiD2+iZcgN5Q6p5psLc2sj/TjJZ4sLgfeejoDCggKCwMAAAcFCQnJBnA95w85+CAKCgoLAwAHAQgCBAZBWnbA/MBjJ5ECAAHYFAAAAAAAAHcBAAAAAAAAAHcBAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAKDQoLAwAHAQgCBAYABQk+QWxTgUzBXI8AAAAAAQABAUQWAAAAAAAARBYAAAAAAAABAQEA7BMAAAAAAAC5EwAAAAAAAAF3AQAAAAAAAAA=",
+      "expires": 1797272342213,
+      "createsAccount": true,
+      "exposure": {
+        "symbol": "SOL",
+        "asOf": 1797272322213,
+        "collateralUsd": 500,
+        "grossUsd": 0,
+        "netUsd": 0,
+        "netBaseLots": 0
+      }
+    }
+  },
+  {
+    "request": {
+      "address": "CV8M6LLnK1b2VPpcSzfJWFy3rP3WY8mFGkD9tmUrxmWp",
+      "execution": "market",
+      "symbol": "SOL",
+      "side": "Long",
+      "entry": 53.214,
+      "usd": 200,
+      "stop": 51,
+      "target": 57
+    },
+    "preview": {
+      "address": "CV8M6LLnK1b2VPpcSzfJWFy3rP3WY8mFGkD9tmUrxmWp",
+      "execution": "market",
+      "symbol": "SOL",
+      "side": "Long",
+      "entry": 53.21,
+      "usd": 199.5375,
+      "stop": 51,
+      "target": 57,
+      "limitTicks": "5336",
+      "limit": 53.36,
+      "baseLots": "375",
+      "size": 3.75,
+      "fee": 0.069838125,
+      "entryTicks": "5321",
+      "stopTicks": "5100",
+      "targetTicks": "5700",
+      "transaction": "AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAMMqqUgHiA1n0Z0aZh786UyBFRYwYU0bjlhSNup5kcVnfkadTXR3Anu6PlOjT54quckUqzt0NDsm9rl0D/QMyVI0RXIqpI942EPmWEvO/e4ZEw3DJDxu+2JCGYX/qUuUI4THa8vXDPSbJtV/5j5N3rcL8YSAp/JIw1ZJajhpFpOR8pZQzBUxbJLqOqoIX/f+QNvuZxLwZEZqXGqSDPsYEwjH4HGnx+pxLfhn8o9V/DVf3koghbCnqsj3CokPF6/2Uq0yIJGivpoBUJqTGzdMlHF5zDIL/N06aczDvhUR71GpVjS6folYxbU0KgQb9VzDIOD6fVa/gL19IrEoJEoYVprYPDEOSjoIa38jp5GFJoec1voPjH2H8hpD4XW7k4ivrRaAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADOcNb7Vo5D6/yWSpAVbDvpVjsIFwZ8q2lOvIPv3bN+huhXJsCytbz69maLfBuDafsByZhfzBZ/C0KZvx19HsKl2EvOa4XkiD2+iZcgN5Q6p5psLc2sj/TjJZ4sLgfeejoCCgoKCwMABwEIAgQGQVp2wPzAYyeRAgAB2BQAAAAAAAB3AQAAAAAAAAB3AQAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACg0KCwMABwEIAgQGAAUJPkFsU4FMwVyPAAAAAAEAAQFEFgAAAAAAAEQWAAAAAAAAAQEBAOwTAAAAAAAAuRMAAAAAAAABdwEAAAAAAAAA",
+      "expires": 1797272342218,
+      "createsAccount": false,
+      "exposure": {
+        "symbol": "SOL",
+        "asOf": 1797272322218,
+        "collateralUsd": 500,
+        "grossUsd": 0,
+        "netUsd": 0,
+        "netBaseLots": 0
+      }
+    }
+  },
+  {
+    "request": {
+      "address": "CV8M6LLnK1b2VPpcSzfJWFy3rP3WY8mFGkD9tmUrxmWp",
+      "execution": "market",
+      "symbol": "SOL",
+      "side": "Short",
+      "entry": 53.214,
+      "usd": 200,
+      "stop": 57,
+      "target": 51
+    },
+    "preview": {
+      "address": "CV8M6LLnK1b2VPpcSzfJWFy3rP3WY8mFGkD9tmUrxmWp",
+      "execution": "market",
+      "symbol": "SOL",
+      "side": "Short",
+      "entry": 53.22,
+      "usd": 199.575,
+      "stop": 57,
+      "target": 51,
+      "limitTicks": "5307",
+      "limit": 53.07,
+      "baseLots": "375",
+      "size": 3.75,
+      "fee": 0.06985124999999999,
+      "entryTicks": "5322",
+      "stopTicks": "5700",
+      "targetTicks": "5100",
+      "transaction": "AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAMMqqUgHiA1n0Z0aZh786UyBFRYwYU0bjlhSNup5kcVnfkadTXR3Anu6PlOjT54quckUqzt0NDsm9rl0D/QMyVI0RXIqpI942EPmWEvO/e4ZEw3DJDxu+2JCGYX/qUuUI4THa8vXDPSbJtV/5j5N3rcL8YSAp/JIw1ZJajhpFpOR8pZQzBUxbJLqOqoIX/f+QNvuZxLwZEZqXGqSDPsYEwjH4HGnx+pxLfhn8o9V/DVf3koghbCnqsj3CokPF6/2Uq0yIJGivpoBUJqTGzdMlHF5zDIL/N06aczDvhUR71GpVjS6folYxbU0KgQb9VzDIOD6fVa/gL19IrEoJEoYVprYPDEOSjoIa38jp5GFJoec1voPjH2H8hpD4XW7k4ivrRaAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADOcNb7Vo5D6/yWSpAVbDvpVjsIFwZ8q2lOvIPv3bN+huhXJsCytbz69maLfBuDafsByZhfzBZ/C0KZvx19HsKl2EvOa4XkiD2+iZcgN5Q6p5psLc2sj/TjJZ4sLgfeejoDCggKCwMAAAcFCQnJBnA95w85+CAKCgoLAwAHAQgCBAZBWnbA/MBjJ5ECAQG7FAAAAAAAAHcBAAAAAAAAAHcBAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAKDQoLAwAHAQgCBAYABQk+QWxTgUzBXI8AAAAAAQAAAEQWAAAAAAAAfRYAAAAAAAABAQAB7BMAAAAAAADsEwAAAAAAAAF3AQAAAAAAAAA=",
+      "expires": 1797272342221,
+      "createsAccount": true,
+      "exposure": {
+        "symbol": "SOL",
+        "asOf": 1797272322221,
+        "collateralUsd": 500,
+        "grossUsd": 0,
+        "netUsd": 0,
+        "netBaseLots": 0
+      }
+    }
+  },
+  {
+    "request": {
+      "address": "CV8M6LLnK1b2VPpcSzfJWFy3rP3WY8mFGkD9tmUrxmWp",
+      "execution": "market",
+      "symbol": "SOL",
+      "side": "Short",
+      "entry": 53.214,
+      "usd": 200,
+      "stop": 57,
+      "target": 51
+    },
+    "preview": {
+      "address": "CV8M6LLnK1b2VPpcSzfJWFy3rP3WY8mFGkD9tmUrxmWp",
+      "execution": "market",
+      "symbol": "SOL",
+      "side": "Short",
+      "entry": 53.22,
+      "usd": 199.575,
+      "stop": 57,
+      "target": 51,
+      "limitTicks": "5307",
+      "limit": 53.07,
+      "baseLots": "375",
+      "size": 3.75,
+      "fee": 0.06985124999999999,
+      "entryTicks": "5322",
+      "stopTicks": "5700",
+      "targetTicks": "5100",
+      "transaction": "AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAMMqqUgHiA1n0Z0aZh786UyBFRYwYU0bjlhSNup5kcVnfkadTXR3Anu6PlOjT54quckUqzt0NDsm9rl0D/QMyVI0RXIqpI942EPmWEvO/e4ZEw3DJDxu+2JCGYX/qUuUI4THa8vXDPSbJtV/5j5N3rcL8YSAp/JIw1ZJajhpFpOR8pZQzBUxbJLqOqoIX/f+QNvuZxLwZEZqXGqSDPsYEwjH4HGnx+pxLfhn8o9V/DVf3koghbCnqsj3CokPF6/2Uq0yIJGivpoBUJqTGzdMlHF5zDIL/N06aczDvhUR71GpVjS6folYxbU0KgQb9VzDIOD6fVa/gL19IrEoJEoYVprYPDEOSjoIa38jp5GFJoec1voPjH2H8hpD4XW7k4ivrRaAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADOcNb7Vo5D6/yWSpAVbDvpVjsIFwZ8q2lOvIPv3bN+huhXJsCytbz69maLfBuDafsByZhfzBZ/C0KZvx19HsKl2EvOa4XkiD2+iZcgN5Q6p5psLc2sj/TjJZ4sLgfeejoCCgoKCwMABwEIAgQGQVp2wPzAYyeRAgEBuxQAAAAAAAB3AQAAAAAAAAB3AQAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACg0KCwMABwEIAgQGAAUJPkFsU4FMwVyPAAAAAAEAAABEFgAAAAAAAH0WAAAAAAAAAQEAAewTAAAAAAAA7BMAAAAAAAABdwEAAAAAAAAA",
+      "expires": 1797272342223,
+      "createsAccount": false,
+      "exposure": {
+        "symbol": "SOL",
+        "asOf": 1797272322223,
+        "collateralUsd": 500,
+        "grossUsd": 0,
+        "netUsd": 0,
+        "netBaseLots": 0
+      }
+    }
+  }
+]

@@ -14,6 +14,7 @@ import { scanner } from './signals.js'
 import { guidePlans } from './leverage-guide.js'
 import { Social, check, validSymbol, setupId, requirePlan, orderSizing, requireSizing } from './social.js'
 import { preview, syncWallet, rpcUrl } from './phoenix.js'
+import { checkExecution } from './market-order.js'
 import { readExposure, requireFreshExposure } from './exposure.js'
 import { createFunds } from './funds.js'
 
@@ -177,6 +178,7 @@ async function route(req, url) {
   check(req.method === 'POST', 'Method unavailable', 405)
   limit(ip, 180)
   const body = await readBody(req)
+  checkExecution(body, a)
   if (a === 'guest' || a === 'nonce' || a === 'challenge' || a === 'login') {
     limit(ip + 'auth', 40)
     return a === 'guest' ? store.issue() : store[a](body)
@@ -215,9 +217,10 @@ async function route(req, url) {
     if (a === 'preview') {
       const verify = async () => requirePlan(body, (await selected(body)).strategies, body.entry, true)
       if (body.setupId !== undefined || body.signalId !== undefined) await verify()
-      const result = await preview(feed, viewer, body, rpc)
-      if (copying) await copy.verify(body)
-      if (body.setupId !== undefined) await verify()
+      const result = await preview(feed, viewer, body, rpc, async () => {
+        if (copying) return copy.verify(body)
+        if (body.setupId !== undefined) return verify()
+      })
       check(store.session(token)?.id === viewer.id, 'Please sign in again.', 401)
       if (result.exposure) requireFreshExposure(result.exposure)
       return result

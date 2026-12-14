@@ -48,6 +48,7 @@ try {
   await close()
   const card = page.locator('.idea').filter({ hasText: setup.name })
   await card.locator('.ideaBody').click()
+  await btn('Limit').click()
   await btn('Dollar risk').click()
   await page
     .locator('.tradeInputs .Stop input')
@@ -56,7 +57,10 @@ try {
   await page.locator('.tradeForm h3').click()
   await shot('ticket')
   await page.locator('.tradeInputs .Stop input').fill(String(setup.target))
-  assert.equal(await page.locator('.tradeForm .primary.wide').isDisabled(), true)
+  // Invalid exits must block the order, but should not prevent sign-in.
+  assert.ok(
+    await page.locator('.tradeForm').getByRole('button', { name: 'Connect wallet', exact: true }).isEnabled(),
+  )
   await btn('Reset').click()
   await close()
   await btn('Opportunities').click()
@@ -84,7 +88,11 @@ try {
   await page.locator('.scanCard .phoenixReview').first().click()
   await page.getByText('The setup changed. Check the latest levels before reviewing on Phoenix.').waitFor()
   assert.equal(await page.locator('.tradeForm').count(), 0)
-  await page.locator('.scanCard').first().getByRole('button', { name: /^Paper (long|short)/ }).click()
+  await page
+    .locator('.scanCard')
+    .first()
+    .getByRole('button', { name: /^Paper (long|short)/ })
+    .click()
   await page.getByText('That signal ended or is stale.', { exact: false }).waitFor()
   assert.equal(await page.locator('.tradeForm').count(), 0)
   assert.deepEqual(errors, [])

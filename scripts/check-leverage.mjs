@@ -120,6 +120,8 @@ try {
   await ready(true)
   await button('Max').click()
   assert.equal(await ticket.locator('button.primary.wide').innerText(), 'Connect wallet')
+  assert.equal(await button('Market').getAttribute('aria-pressed'), 'true')
+  await button('Limit').click()
   await button('Dollar risk').click()
   assert.equal(await leverage.count(), 0)
   await button('Order value').click()
@@ -199,11 +201,33 @@ try {
   assert.equal(await ticket.locator('.orderSetup .side').first().innerText(), side)
   assert.ok((await page.locator('dialog .sheetTitle').innerText()).includes(symbol))
   await amount.fill('25')
-  const loss = ticket.locator('.ticketEstimates [data-tone=loss]').first()
-  const dollarLoss = async () => Number((await loss.innerText()).replace(/[^0-9.]/g, ''))
-  const startLoss = await dollarLoss()
+  // Phoenix only accepts whole lots. Doubling a requested amount may buy
+  // more than twice as many lots when the first size was rounded down.
+  async function checkMarketLots(requested) {
+    const row = await ticket.evaluate((node) => {
+      const { size, value } = node.querySelector('.roundedOrder').dataset
+      const loss = node.querySelector('.ticketEstimates [data-tone=loss]').innerText
+      const stop = node.querySelector('.tradeInputs .Stop input').value
+      return {
+        size: Number(size),
+        value: Number(value),
+        loss: Number(loss.replace(/[^0-9.]/g, '')),
+        stop: Number(stop),
+      }
+    })
+    assert.ok(row.value > 0 && row.value <= requested + 1e-8 && row.size > 0)
+    return row
+  }
+  const firstLots = await checkMarketLots(25)
   await button('Increase leverage').click()
-  assert.ok(Math.abs((await dollarLoss()) - 2 * startLoss) < 0.021)
+  const nextLots = await checkMarketLots(50)
+  assert.ok(nextLots.size > firstLots.size)
+  const ratio = nextLots.size / firstLots.size
+  const markChange = Math.abs(nextLots.value / nextLots.size - firstLots.value / firstLots.size)
+  assert.equal(firstLots.stop, nextLots.stop)
+  assert.ok(
+    Math.abs(nextLots.loss - ratio * firstLots.loss) <= 0.006 * (ratio + 1) + markChange * nextLots.size,
+  )
   await ticket.locator('.leverageControl').evaluate((n) => n.scrollIntoView({ block: 'center' }))
   await shot('live-review')
   await widths('live')

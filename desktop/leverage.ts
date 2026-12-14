@@ -1,5 +1,7 @@
 import { isAllowedSizing, leverageAtLots, validSizing, type SizingConfig } from './phoenixSizing.js'
 import type { Preview, Side } from './model'
+import markets from './phoenix-markets.json' with { type: 'json' }
+import { marketLotsFor } from './risk.ts'
 
 export type Exposure = {
   symbol: string
@@ -11,7 +13,7 @@ export type Exposure = {
 }
 
 type Sizing = { usd: number; leverage?: number; sizingUsd?: number; riskUsd?: number }
-type Request = Sizing & { symbol: string; side: Side; entry: number }
+type Request = Sizing & { symbol: string; side: Side; entry: number; execution?: 'market' }
 export const exposureWindow = 20_000
 
 // Multiply whole cents once. Risk budgets bypass this path entirely.
@@ -62,16 +64,21 @@ export function accountLeverage({ grossUsd, netUsd, collateralUsd }: Exposure, s
 // Check both the quote and the account displayed at consent. A lower poll
 // before approval must not leave the original, higher estimate as the only guard.
 // 0.10× absorbs small price changes without letting successive increases accumulate.
-export function reviewChange(preview: Preview, next: Exposure, atConsent?: Exposure) {
+export function reviewChange(
+  preview: Pick<Preview, 'execution' | 'leverage' | 'exposure' | 'side' | 'usd'>,
+  next: Exposure,
+  atConsent?: Exposure,
+) {
   const { exposure, side, usd } = preview
-  if (!preview.leverage || !exposure) return ''
+  if ((!preview.leverage && !preview.execution) || !exposure) return ''
+  const action = preview.execution ? 'Check the ticket again.' : 'Refresh the preview.'
   const after = accountLeverage(next, side, usd)
   for (const baseline of [exposure, atConsent]) {
     if (!baseline) continue
-    if (next.netBaseLots !== baseline.netBaseLots) return 'Your open position changed. Refresh the preview.'
+    if (next.netBaseLots !== baseline.netBaseLots) return 'Your open position changed. ' + action
     const before = accountLeverage(baseline, side, usd)
     const increase = Math.max(after.current - before.current, after.projected - before.projected)
-    if (increase >= 0.1 - 1e-9) return 'Account leverage increased. Refresh the preview.'
+    if (increase >= 0.1 - 1e-9) return 'Account leverage increased. ' + action
   }
   return ''
 }
@@ -98,24 +105,43 @@ export function sizingIssue(
   now = Date.now(),
 ) {
   const { symbol, leverage, sizingUsd, usd, side, entry } = order
-  if (leverage === undefined && sizingUsd === undefined) return ''
+  const market = order.execution === 'market'
+  const base = leverage === undefined && sizingUsd === undefined
+  if (base && !market) return ''
+  const multiple = base ? 1 : leverage
+  const amount = base ? usd : sizingUsd
   if (
-    !leverage ||
-    leverage < 2 ||
-    !sizingUsd ||
+    (market && !live) ||
+    !multiple ||
+    (!base && multiple < 2) ||
+    !amount ||
     order.riskUsd !== undefined ||
     !(usd > 0) ||
-    orderSizing(sizingUsd, leverage).usd !== usd
+    orderSizing(amount, multiple).usd !== usd
   )
     return 'Check the sizing amount and multiplier.'
-  if (!config || !validSizing(config, symbol, now))
-    return 'Market limits unavailable. Choose 1× or wait for fresh limits.'
+  if (
+    !config ||
+    !validSizing(config, symbol, now) ||
+    (market && markets[symbol as keyof typeof markets]?.baseLotsDecimals !== config.baseLotsDecimals)
+  )
+    return market
+      ? 'Waiting for fresh Phoenix limits.'
+      : 'Market limits unavailable. Choose 1× or wait for fresh limits.'
   if (live) {
-    if (!currentExposure(exposure, symbol, now)) return 'Fresh cross account data is required above 1×.'
-    if (sizingUsd > exposure.collateralUsd) return 'Sizing amount exceeds your cross collateral.'
+    if (!currentExposure(exposure, symbol, now))
+      return market
+        ? 'Waiting for fresh Phoenix positions.'
+        : 'Fresh cross account data is required above 1×.'
+    if (market && (side === 'Long' ? exposure.netBaseLots < 0 : exposure.netBaseLots > 0))
+      return 'Close the opposite position in your Phoenix account before opening this side.'
+    if (amount > exposure.collateralUsd) return 'Sizing amount exceeds your cross collateral.'
   }
-  if (!isAllowedSizing(config, sizingUsd, leverage, entry, side, live, live ? exposure?.netBaseLots : 0))
-    return 'This multiplier is unavailable for the position. Change the amount or choose another multiplier.'
+  const lots = market ? marketLotsFor(symbol, side, entry, amount)(multiple) : undefined
+  if (!isAllowedSizing(config, amount, multiple, entry, side, live, live ? exposure?.netBaseLots : 0, lots))
+    return base
+      ? 'Check the amount against the minimum Phoenix order size.'
+      : 'This multiplier is unavailable for the position. Change the amount or choose another multiplier.'
   return ''
 }
 
@@ -138,9 +164,13 @@ export function requirePreviewSizing(
   now = Date.now(),
 ) {
   const { leverage, sizingUsd, side, usd } = request
-  if (preview.leverage !== leverage || preview.sizingUsd !== sizingUsd)
+  if (
+    preview.execution !== request.execution ||
+    preview.leverage !== leverage ||
+    preview.sizingUsd !== sizingUsd
+  )
     throw Error('The preview does not match your sizing. Request a fresh quote.')
-  if (!leverage) return
+  if (!leverage && !request.execution) return
   const issue = sizingIssue(request, config, true, preview.exposure, now)
   if (issue || !config || !preview.exposure) throw Error(issue)
   const lots = Number(preview.baseLots)
@@ -148,10 +178,11 @@ export function requirePreviewSizing(
   if (
     !Number.isSafeInteger(lots) ||
     lots <= 0 ||
+    (request.execution === 'market' && lots !== marketLotsFor(request.symbol, side, request.entry, usd)(1)) ||
     !Number.isSafeInteger(resulting) ||
     !(preview.usd > 0 && preview.usd <= usd + 1e-6) ||
     usd - preview.usd > preview.usd / lots + 1e-6 ||
-    leverage > leverageAtLots(config, resulting)
+    (leverage ?? 1) > leverageAtLots(config, resulting)
   )
     throw Error('The rounded order does not match your size or market limit. Review a new quote.')
 }

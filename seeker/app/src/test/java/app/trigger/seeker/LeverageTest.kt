@@ -202,7 +202,7 @@ class LeverageTest {
         assertFalse(quote.copy(liveEnabled = false).canReviewPhoenix(plan, now))
         assertFalse(quote.copy(stale = true).canReviewPhoenix(plan, now))
         assertFalse(quote.copy(symbol = "BTC").canReviewPhoenix(plan, now))
-        assertFalse(quote.canReviewPhoenix(plan.copy(limit = 0.0), now))
+        assertTrue(quote.canReviewPhoenix(plan.copy(limit = 0.0), now))
         assertFalse(Page.Trade(plan, startPhoenix = false, newsAmount = 25).startPhoenix)
         assertTrue(Page.Trade(plan, newsAmount = 25).startPhoenix)
         assertTrue(Page.Trade(null).startPhoenix)
@@ -256,6 +256,17 @@ class LeverageTest {
         changedNet.exposure(currentAccount.copy(netBaseLots = -201), now)
         assertThrows(IllegalArgumentException::class.java) { changedNet.bind(old, now) }
         assertEquals(-201L, changedNet.limits.account?.netBaseLots)
+    }
+
+    @Test fun passiveLimitStillUsesItsSeparateReviewAsTheApprovalBaseline() {
+        val monitor = monitor()
+        val preview = quote().copy(account = currentAccount.copy(grossUsd = 153.0, asOf = now + 1))
+        monitor.bind(preview, now + 1)
+        monitor.exposure(currentAccount.copy(grossUsd = 156.0, asOf = now + 2), now + 2)
+        monitor.check(preview, now + 2)
+        assertNull(monitor.invalidation)
+        monitor.exposure(currentAccount.copy(grossUsd = 158.0, asOf = now + 3), now + 3)
+        assertEquals(ACCOUNT_CHANGED, monitor.invalidation)
     }
 
     @Test fun invalidatedApprovalsStayBlockedAtEveryWalletCheckpoint() {

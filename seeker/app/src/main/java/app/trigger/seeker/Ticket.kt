@@ -49,6 +49,19 @@ internal data class Exposure(val loss: BigDecimal, val gain: BigDecimal) {
 private fun exposure(units: BigDecimal, entry: BigDecimal, stop: BigDecimal, target: BigDecimal) =
     Exposure(units * (entry - stop).abs(), units * (target - entry).abs())
 
+internal data class MarketEstimate(val units: BigDecimal, val notional: BigDecimal, val exposure: Exposure?)
+
+// The sizing amount remains the user's input. Estimates reflect only the whole
+// lots that fit at the reference price and the same tick-rounded exits as the order.
+internal fun MarketEntry.estimate(symbol: String, usd: Double, levels: Levels?): MarketEstimate? {
+    val market = phoenixMarkets[symbol] ?: return null
+    val count = lots(usd).takeIf { it > 0 } ?: return null
+    val units = market.units(count)
+    fun rounded(value: Double) = BigDecimal.valueOf(value).divide(market.tick, 0, RoundingMode.HALF_UP) * market.tick
+    val exits = levels?.let { exposure(units, reference, rounded(it.stop), rounded(it.target)) }
+    return MarketEstimate(units, units * reference, exits)
+}
+
 internal fun Order.exposure() = exposure(
     market.units(baseLots), market.price(entryTicks), market.price(stopTicks), market.price(targetTicks),
 )
@@ -87,8 +100,14 @@ internal data class Ticket(
     val symbol: String, val side: String, val usd: Double, val paper: Boolean,
     val original: Setup?, val levels: Levels?, val riskUsd: Double?, val source: CopySource? = null,
     val sizing: LeveragedSize? = null, val manualLive: Boolean = false,
+    val tappedMarkTime: Long? = null,
 ) {
+    val market get() = tappedMarkTime != null
+    val execution get() = if (market) "market" else null
+    val requiresExposure get() = market || sizing != null
+
     init {
+        require(!market || (!paper && riskUsd == null && positionValue(usd, 1) == usd))
         require(validAmount(usd, paper) && side in listOf("Long", "Short"))
         require(paper || phoenixMarkets[symbol]?.liveEnabled == true) { "Live orders are unavailable for $symbol." }
         require(sizing == null || (riskUsd == null && sizing.usd == usd))
@@ -108,9 +127,15 @@ internal data class Ticket(
             // The server executes paper orders at the raw spot. Setup.entry is rounded
             // to seven significant figures and still travels unchanged as originalEntry.
             if (paper) require(abs(levels.entry / original.entry - 1) < 1e-6)
-            else require(levels.entry == original.limit)
+            else if (!market) require(levels.entry == original.limit)
         }
         if (riskUsd != null) require(levels?.riskSize(riskUsd) == usd)
+    }
+
+    // A later poll can invalidate the displayed mark, but cannot extend its deadline.
+    fun requireMarketMark(quote: Market, now: Long) {
+        require(freshMarkTime(requireNotNull(tappedMarkTime), now)) { STALE_MARK }
+        requireNotNull(levels).marketIssue(symbol, side, quote, now)?.let { throw IllegalArgumentException(it) }
     }
 
     fun requireWalletHandoff(next: Room, now: Long, proof: CopyProof? = null) {
@@ -123,6 +148,10 @@ internal data class Ticket(
             require(original != null)
             val match = SignalTarget(symbol, original.discussion.id, original.signalId).match(next, now)
             require(original.stillTriggered(match)) { "This signal changed. Request a fresh preview." }
+        }
+        if (market) {
+            requireMarketMark(next.market, now)
+            return
         }
         require(next.market.markTime > 0 && abs(now - next.market.markTime) < 20_000) {
             "The Phoenix mark is stale or unavailable. Request a fresh preview."
@@ -139,7 +168,7 @@ internal data class Ticket(
 
     fun fields(): Array<Pair<String, Any?>> = arrayOf(
         "symbol" to symbol, "side" to side, "usd" to usd,
-        "copyId" to source?.id,
+        "execution" to execution, "copyId" to source?.id,
         "setupId" to original?.discussion?.id, "signalId" to original?.signalId,
         "originalEntry" to original?.entry, "originalStop" to original?.stop, "originalTarget" to original?.target,
         "entry" to levels?.entry?.takeUnless { paper }, "stop" to levels?.stop, "target" to levels?.target,
