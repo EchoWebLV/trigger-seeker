@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   Activity,
@@ -15,6 +15,7 @@ import {
   Layers,
   LoaderCircle,
   MessageCircle,
+  Newspaper,
   PenLine,
   Radar,
   Plus,
@@ -31,6 +32,7 @@ import {
 import { Chart, Intro, Logo, Mini, Pattern, Token, Returns, tone } from './Art'
 import { Discovery } from './Discovery'
 import { Trade } from './Trade'
+import { EventCalendar, EventStrip, NewsPage, type NewsScope } from './News'
 import { CopyTrade } from './CopyTrade'
 import { currentSpot, type CopyItem } from './copy'
 import { categories, categoryOf, matches, referenceAsset, type MarketFilter } from './markets'
@@ -79,6 +81,7 @@ import '@fontsource/ibm-plex-mono/latin-400.css'
 import './style.css'
 import './insights.css'
 import './copy.css'
+import './news.css'
 
 type Modal =
   | {
@@ -165,10 +168,13 @@ function MarketFilters({ value, change }: { value: MarketFilter; change: (next: 
 const path = window.location.pathname.replace(/\/$/, '')
 const copyLanding = path === '/copy'
 const stocksLanding = path === '/stocks'
+const newsLanding = path === '/news'
 function App() {
+  const marketRoute = useRef('/')
   const [symbol, choose] = useState(() =>
     stocksLanding ? 'NVDA' : copyLanding ? 'SOL' : storage<string>('symbol', 'SOL'),
   )
+  const [news, setNews] = useState<NewsScope | null>(newsLanding ? { market: symbol, focused: false } : null)
   const [category, setCategory] = useState<MarketFilter>(stocksLanding ? 'Stocks' : 'All')
   const [searchCategory, setSearchCategory] = useState<MarketFilter>('All')
   const [range, period] = useState('1D')
@@ -194,7 +200,7 @@ function App() {
     const selected = list.querySelector('.selected')
     if (selected) selected.scrollIntoView({ block: 'nearest' })
     else list.scrollTop = 0
-  }, [symbol, category, favOnly, visibleMarkets.length])
+  }, [symbol, category, favOnly, visibleMarkets.length, news])
   const [expanded, enlarge] = useState(false)
   const [filter, search] = useState('')
   const results = useRef<HTMLDivElement>(null)
@@ -223,7 +229,7 @@ function App() {
   const lower = useRef<HTMLElement>(null)
   useEffect(() => {
     if (tab === 'Copy Trade') lower.current?.scrollIntoView({ block: 'start' })
-  }, [tab, room?.market.symbol])
+  }, [tab, room?.market.symbol, news])
   const user = session?.user
   const refresh = () => redraw((v) => v + 1)
   const applySession = (s: Session | null) => {
@@ -292,21 +298,36 @@ function App() {
     setProfile(undefined)
     rename(user?.name || '')
   }
+  function openNews(scope: 'all' | 'market') {
+    if (news) return
+    show(null)
+    marketRoute.current = window.location.pathname + window.location.search + window.location.hash
+    window.history.pushState(null, '', '/news')
+    setNews({ market: symbol, focused: scope === 'market' })
+  }
+  function returnToMarket(route: string) {
+    if (!news) return
+    window.history.pushState(null, '', route)
+    setNews(null)
+  }
+  function changeMarket(s: string) {
+    if (s === symbol) return
+    save('symbol', s)
+    choose(s)
+    setRoom(undefined)
+    setTape([])
+    setOffline('')
+    period('1D')
+  }
   function select(s: string, nextTab = 'Strategies', filter = category) {
     show(null)
+    returnToMarket('/')
     const target = categoryOf(markets.find((market) => market.symbol === s) ?? { symbol: s })
     setCategory(filter === 'All' ? 'All' : target)
     if (!saved.includes(s)) favs(false)
     setTab(nextTab)
     enlarge(false)
-    if (s !== symbol) {
-      save('symbol', s)
-      choose(s)
-      setRoom(undefined)
-      setTape([])
-      setOffline('')
-      period('1D')
-    }
+    changeMarket(s)
     if (s === symbol && nextTab === 'Copy Trade') lower.current?.scrollIntoView({ block: 'start' })
     else col.current?.scrollTo({ top: 0 })
   }
@@ -323,6 +344,26 @@ function App() {
       select(candidates[0].symbol, marketTab, next)
     else setCategory(next)
   }
+  // The URL alone cannot distinguish which market, subtab and filters a history entry represented.
+  useLayoutEffect(() => {
+    const view = { symbol, tab, category, range, favOnly, expanded, news, marketRoute: marketRoute.current }
+    window.history.replaceState({ ...window.history.state, trigger: view }, '')
+    const navigate = (event: PopStateEvent) => {
+      const next: typeof view | undefined = event.state?.trigger
+      if (!next) return
+      show(null)
+      marketRoute.current = next.marketRoute
+      changeMarket(next.symbol)
+      setTab(next.tab)
+      setCategory(next.category)
+      period(next.range)
+      favs(next.favOnly)
+      enlarge(next.expanded)
+      setNews(next.news)
+    }
+    window.addEventListener('popstate', navigate)
+    return () => window.removeEventListener('popstate', navigate)
+  }, [symbol, tab, category, range, favOnly, expanded, news])
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') enlarge(false)
@@ -443,8 +484,12 @@ function App() {
     }
   }, [flash])
   useEffect(() => {
-    document.title = room ? price(room.market.price) + ' · ' + symbol + ' · Trigger' : 'Trigger · Markets'
-  }, [room, symbol])
+    document.title = news
+      ? 'News · Trigger'
+      : room
+        ? price(room.market.price) + ' · ' + symbol + ' · Trigger'
+        : 'Trigger · Markets'
+  }, [room, symbol, news])
   const saveCoin = (s: string) => {
     const a = saved.includes(s) ? saved.filter((v) => v !== s) : [...saved, s]
     save('saved', a)
@@ -1685,72 +1730,8 @@ function App() {
       {activity}
     </>
   )
-  return (
-    <>
-      {intro && <Intro />}
-      <header>
-        <button onClick={() => select('SOL', 'Strategies', 'All')} aria-label="Trigger home">
-          <Logo word />
-        </button>
-        <nav>
-          {[
-            ['Markets', ChartCandlestick],
-            ['Opportunities', Radar],
-            ['Following', UsersRound],
-            ['Portfolio', Layers],
-          ].map(([t, I]) => (
-            <button
-              key={String(t)}
-              className={t === 'Markets' ? 'active' : ''}
-              onClick={() =>
-                t === 'Markets'
-                  ? select(symbol)
-                  : show({
-                      type:
-                        t === 'Opportunities'
-                          ? 'opportunities'
-                          : t === 'Portfolio'
-                            ? 'portfolio'
-                            : 'following',
-                    })
-              }
-            >
-              <I size={16} />
-              {String(t)}
-            </button>
-          ))}
-        </nav>
-        <button className="find" aria-label="Search markets" onClick={() => show({ type: 'search' })}>
-          <Search />
-          <span>Search markets</span>
-          <kbd>⌘ K</kbd>
-        </button>
-        <button
-          className="icon alertBtn"
-          aria-label="Notifications"
-          onClick={() => {
-            const time = Date.now()
-            save('read:' + user?.id, time)
-            read(time)
-            show({ type: 'notifications' })
-          }}
-        >
-          <Bell />
-          {alerts.some((a) => a.time > readAt) && <i />}
-        </button>
-        {user && (
-          <button className="avatarBtn" onClick={() => show({ type: 'portfolio' })}>
-            <Badge user={user} />
-          </button>
-        )}
-        <button
-          className="primary connect"
-          onClick={() => show({ type: user?.address ? 'account' : 'wallet' })}
-        >
-          <Wallet />
-          {user?.address ? short(user.address) : 'Connect wallet'}
-        </button>
-      </header>
+  function renderMarkets() {
+    return (
       <main className={expanded ? 'expanded' : ''}>
         <aside className="left">
           <div className="sectionTitle">
@@ -1813,6 +1794,7 @@ function App() {
                   onExpand={() => enlarge(!expanded)}
                   trade={() => openTrade()}
                 />
+                <EventStrip symbol={m.symbol} open={() => openNews('market')} />
               </section>
               <section className="lower" ref={lower}>
                 <div className="tabs">
@@ -1919,6 +1901,86 @@ function App() {
         </div>
         <aside className="rightCol scroll">{community}</aside>
       </main>
+    )
+  }
+  return (
+    <EventCalendar active={!news}>
+      {intro && <Intro />}
+      <header>
+        <button onClick={() => select('SOL', 'Strategies', 'All')} aria-label="Trigger home">
+          <Logo word />
+        </button>
+        <nav>
+          {[
+            ['Markets', ChartCandlestick],
+            ['Opportunities', Radar],
+            ['News', Newspaper],
+            ['Following', UsersRound],
+            ['Portfolio', Layers],
+          ].map(([t, I]) => (
+            <button
+              key={String(t)}
+              className={t === (news ? 'News' : 'Markets') ? 'active' : ''}
+              aria-current={t === (news ? 'News' : 'Markets') ? 'page' : undefined}
+              onClick={() => {
+                if (t === 'News') return openNews('all')
+                if (t === 'Markets') {
+                  if (news) return returnToMarket(marketRoute.current)
+                  return select(symbol)
+                }
+                show({
+                  type:
+                    t === 'Opportunities' ? 'opportunities' : t === 'Portfolio' ? 'portfolio' : 'following',
+                })
+              }}
+            >
+              <I size={16} />
+              {String(t)}
+            </button>
+          ))}
+        </nav>
+        <button className="find" aria-label="Search markets" onClick={() => show({ type: 'search' })}>
+          <Search />
+          <span>Search markets</span>
+          <kbd>⌘ K</kbd>
+        </button>
+        <button
+          className="icon alertBtn"
+          aria-label="Notifications"
+          onClick={() => {
+            const time = Date.now()
+            save('read:' + user?.id, time)
+            read(time)
+            show({ type: 'notifications' })
+          }}
+        >
+          <Bell />
+          {alerts.some((a) => a.time > readAt) && <i />}
+        </button>
+        {user && (
+          <button className="avatarBtn" onClick={() => show({ type: 'portfolio' })}>
+            <Badge user={user} />
+          </button>
+        )}
+        <button
+          className="primary connect"
+          onClick={() => show({ type: user?.address ? 'account' : 'wallet' })}
+        >
+          <Wallet />
+          {user?.address ? short(user.address) : 'Connect wallet'}
+        </button>
+      </header>
+      {news ? (
+        <NewsPage
+          scope={news}
+          changeScope={setNews}
+          markets={markets}
+          stale={listUnavailable}
+          visit={select}
+        />
+      ) : (
+        renderMarkets()
+      )}
       <footer>
         <span className="live">
           <i />
@@ -1943,7 +2005,7 @@ function App() {
           {flash}
         </div>
       )}
-    </>
+    </EventCalendar>
   )
 }
 function Credit() {

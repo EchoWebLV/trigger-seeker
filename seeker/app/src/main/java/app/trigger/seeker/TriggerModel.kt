@@ -42,6 +42,7 @@ sealed interface Page {
     data class Home(val tab: Tab) : Page
     data object Settings : Page
     data object Markets : Page
+    data object News : Page
     data object Inbox : Page
     data class Exit(val alert: Alert) : Page
     data object Write : Page
@@ -112,6 +113,8 @@ class TriggerModel(application: Application) : AndroidViewModel(application) {
     internal var screenGeneration by mutableIntStateOf(0)
         private set
     var origin by mutableStateOf(service.origin)
+        private set
+    internal var news by mutableStateOf(NewsReader(origin, viewModelScope))
         private set
     var room by mutableStateOf(store.lastChart())
         private set
@@ -230,7 +233,19 @@ class TriggerModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    internal fun openNews(market: String? = null, calendar: Boolean = false) {
+        if (busy) return
+        news.section = if (calendar) NewsSection.Calendar else NewsSection.Latest
+        news.select(market)
+        open(Page.News)
+    }
+
     fun selectMarket(next: String) {
+        if (history.getOrNull(history.lastIndex - 1) == Page.News && !busy) {
+            news.select(next)
+            back()
+            return
+        }
         val prior = history.getOrNull(history.lastIndex - 1) as? Page.Home
         chooseMarket(next, if (prior?.tab == Tab.CopyTrade) Tab.CopyTrade else Tab.Market)
     }
@@ -595,6 +610,7 @@ class TriggerModel(application: Application) : AndroidViewModel(application) {
         }
         store.setSession(next, url)
         session = next
+        if (url != origin) news = NewsReader(url, viewModelScope)
         origin = url
         service = Api(url, next?.token)
         if (changed) context.resetWidgets()

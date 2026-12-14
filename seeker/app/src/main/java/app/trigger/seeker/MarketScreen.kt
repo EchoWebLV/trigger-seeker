@@ -123,6 +123,7 @@ fun MarketScreen(model: TriggerModel, room: Room) {
                 Body(market.paperOnlyReason, PaperWhite)
                 Gap(10.dp)
             }
+            UpcomingNotice(model, market.symbol, onMarket = true)
             Rule()
             Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                 Stat(if (market.tokenized) "Token vol. 24h" else "Volume 24H", compact(market.volume))

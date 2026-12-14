@@ -17,6 +17,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.semantics.*
@@ -146,6 +147,7 @@ private fun Content(model: TriggerModel, page: Page) {
     when (page) {
         Page.Settings -> SettingsScreen(model)
         Page.Markets -> MarketsScreen(model)
+        Page.News -> NewsScreen(model)
         Page.Inbox -> AlertsScreen(model)
         is Page.Exit -> ExitScreen(model, page.alert)
         Page.Write -> WriteScreen(model)
@@ -183,17 +185,27 @@ private fun TopBar(model: TriggerModel) {
     Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(start = if (page is Page.Home) Pad else 6.dp, end = 8.dp),
         verticalAlignment = Alignment.CenterVertically) {
         if (page is Page.Home) {
-            Brand()
-            Spacer(Modifier.weight(1f))
-            val profile = page.tab == Tab.Profile
-            Row(Modifier.heightIn(min = 46.dp).clip(CircleShape)
-                .clickable(enabled = !model.busy, role = Role.Button) { model.home(Tab.Profile) }
-                .padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(5.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                val account = model.user
-                if (account == null) Glyph(IconArt.Profile, 18.dp)
-                else Avatar(account, 23.dp)
-                Text("Profile", fontSize = 14.sp, color = if (profile) PaperWhite else Muted, fontWeight = Strong)
+            // Keep News visible. On small screens collapse the wordmark and profile
+            // caption before compromising tap targets or clipping the settings icon.
+            BoxWithConstraints(Modifier.weight(1f)) {
+                val scale = LocalDensity.current.fontScale
+                val width = maxWidth
+                val full = width >= 106.dp + 155.dp * scale
+                val wordmark = width >= 104.dp + 110.dp * scale
+                val newsIcon = if (full) width >= 129.dp + 155.dp * scale
+                    else !wordmark || width >= 127.dp + 110.dp * scale
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    if (wordmark) Brand() else Mark()
+                    Spacer(Modifier.weight(1f))
+                    Row(Modifier.heightIn(min = 46.dp).clip(CircleShape)
+                        .clickable(enabled = !model.busy, role = Role.Button) { model.openNews() }
+                        .padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        if (newsIcon) Glyph(IconArt.News, 18.dp)
+                        Text("News", fontSize = 14.sp, fontWeight = Strong)
+                    }
+                    ProfileButton(model, page.tab == Tab.Profile, full)
+                }
             }
             Box {
                 TappableIcon(IconArt.Bell, "Alerts") { model.open(Page.Inbox) }
@@ -206,6 +218,7 @@ private fun TopBar(model: TriggerModel) {
             val title = when (page) {
                 Page.Settings -> "Settings"
                 Page.Markets -> "Markets"
+                Page.News -> "News"
                 Page.Inbox -> "Alerts"
                 is Page.Exit -> "${page.alert.symbol} exit"
                 Page.People -> "Participants"
@@ -218,9 +231,25 @@ private fun TopBar(model: TriggerModel) {
                 is Page.Trade -> if (page.source == null) "Trade ${model.symbol}" else "Copy ${model.symbol} · ${page.source.side}"
             }
             Text(title, Modifier.weight(1f), fontSize = 19.sp, fontWeight = Strong)
-            if (page != Page.Settings && page !is Page.Trade && page != Page.Write)
+            if (page == Page.News)
+                TappableIcon(IconArt.Refresh, "Refresh news", Muted) { model.news.current.refresh(force = true) }
+            else if (page != Page.Settings && page !is Page.Trade && page != Page.Write)
                 TappableIcon(IconArt.Refresh, "Refresh", Muted) { model.refresh() }
         }
+    }
+}
+
+@Composable
+private fun ProfileButton(model: TriggerModel, profile: Boolean, caption: Boolean) {
+    Row(Modifier.sizeIn(minWidth = 46.dp, minHeight = 46.dp).clip(CircleShape)
+        .clickable(enabled = !model.busy, role = Role.Button) { model.home(Tab.Profile) }
+        .semantics { if (!caption) contentDescription = "Profile" }
+        .padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically) {
+        val account = model.user
+        if (account == null) Glyph(IconArt.Profile, 18.dp)
+        else Avatar(account, 23.dp)
+        if (caption) Text("Profile", fontSize = 14.sp, color = if (profile) PaperWhite else Muted, fontWeight = Strong)
     }
 }
 

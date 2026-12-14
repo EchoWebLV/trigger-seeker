@@ -2,7 +2,7 @@
 
 **Is the trader still in?** Check whether a position is still open, compare the entry with today's price and watch for an exit. Try the same direction with a simulated trade in your browser.
 
-[Try Copy Trade](https://trigger-production-5dc72541.up.railway.app/copy) · [Watch the demo](https://trigger-production-5dc72541.up.railway.app/demo) · [Explore stocks](https://trigger-production-5dc72541.up.railway.app/stocks) · [Explore markets](https://trigger-production-5dc72541.up.railway.app/) · [Download MP4](https://github.com/EchoWebLV/trigger-seeker/releases/download/v1.3.0/Trigger-Demo.mp4) · [Release and checksum](https://github.com/EchoWebLV/trigger-seeker/releases/tag/v1.3.0)
+[Try Copy Trade](https://trigger-production-5dc72541.up.railway.app/copy) · [Watch the demo](https://trigger-production-5dc72541.up.railway.app/demo) · [Market news](https://trigger-production-5dc72541.up.railway.app/news) · [Explore stocks](https://trigger-production-5dc72541.up.railway.app/stocks) · [Explore markets](https://trigger-production-5dc72541.up.railway.app/) · [Download MP4](https://github.com/EchoWebLV/trigger-seeker/releases/download/v1.4.0/Trigger-Demo.mp4) · [Release and checksum](https://github.com/EchoWebLV/trigger-seeker/releases/tag/v1.4.0)
 
 Built for [Long Tail, Consumer Apps with CoinGecko Data](https://superteam.fun/earn/listing/long-tail-consumer-apps-with-coingecko-data/) in December 2026. Trigger's new Copy Trade feature connects a sample of public positions from Phoenix and Hyperliquid to CoinGecko market context, an independent simulation and an exit watch. The browser handles the full practice flow. The native Android app is optional.
 
@@ -15,6 +15,26 @@ Built for [Long Tail, Consumer Apps with CoinGecko Data](https://superteam.fun/e
 3. Compare **Avg. entry** with **Spot now**. The price gap is today's CoinGecko spot price divided by the trader's average entry, minus one. For example, an entry of $100 and a spot price of $105 give a +5% gap. This says nothing about leverage, fees or the trader's actual return.
 4. Choose **Watch exit** for a notification, or **Copy trade** to open a ticket. Keep **Paper trade** selected and enter your own amount. The copy uses the same direction once. A source change can require a fresh review. The simulation fills at the current server spot price and you choose when to close it in **Positions**.
 5. Check **SOL → Theses** for the labeled demo. Open the linked position to see its outcome. To reproduce an exit notification immediately, use a second browser profile to open a paper position and attach it to a thesis. Follow that profile from the first browser. Close the second profile's trade, then open the alert in **Notifications**.
+
+## News and upcoming events
+
+Open [News](https://trigger-production-5dc72541.up.railway.app/news) for a cross-market view or select the current ticker. Before reviewing a trade, check what is scheduled for the next seven UTC days. A calendar date never guarantees that an event has happened or that the price will move.
+
+![Trigger showing news, market prices and upcoming events](docs/news.png)
+
+| Label | How to read it |
+| --- | --- |
+| Headline | A publisher's report from [CoinGecko News](https://docs.coingecko.com/reference/news). Topic labels such as review or security describe the headline. Open the source for details. |
+| CoinGecko AI | A [CoinGecko-generated insight](https://docs.coingecko.com/reference/insights), shown separately from reported news. It may contain errors. An AI summary cannot set an event date or place a trade. |
+| Unlock | A release on a published schedule or on-chain vesting contract. Check the source, amount and basis. The estimate can change. |
+| Projected supply | A possible change inferred from past supply patterns. It is not a confirmed unlock. |
+| Calendar | Governance votes, economic releases and estimated earnings dates where available. Dates use UTC. Check the source for exact times. |
+
+[Data: PatternPlus](https://pattern.plus) provides unlocks and calendar events under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Trigger filters the data by exact market, formats dates and amounts, and distinguishes projections. [Phoenix](https://docs.phoenix.trade/api/exchange/list-markets) supplies earnings metadata. Crypto headlines are associated by CoinGecko ID. The initial unlock and projection list covers PUMP, RAY, SUI, JUP and SKR. The vote feed currently tracks AAVE. Stocks use their own calendar data. Missing source coverage never means a market is free of risk.
+
+News and events are for context only. A scheduled event can appear on the chart and ticket without changing the order, strategy or wallet checks. Stale calendar data cannot generate a new ticket warning. OpenRouter is not required or connected. No wallet address, thesis or trade details go to an external model.
+
+**Perp callouts.** The public build links to [Pump.fun](https://pump.fun/) and [FOMO](https://fomo.family/). Neither feed is connected by default. An optional [Pump developer integration](https://docs.pump.fun/) can display a limited, read-only sample after approval. Social posts do not prove a position is open. They never enter Copy Trade. FOMO requires authorized data access. Trigger does not scrape it.
 
 ## Stocks, ETFs and metals
 
@@ -58,7 +78,7 @@ Public positions are perpetual contracts. Trigger checks the exact [trade.xyz](h
 3. In **SOL → Theses**, open the labeled paper demo to see its linked outcome. Tap an author to follow future activity. **Alerts → Device alerts → Start for 1 hour** enables 20-second checks with an ongoing Android notification and a stop control. Normal background checks use Android scheduling and can be delayed.
 4. To reproduce a fresh exit, use two separate demo accounts. Open a paper trade on desktop, attach it to a thesis and follow that author from the phone. Close the desktop paper position. Tap the exit alert on the phone and inspect the original thesis. A follow never copies or closes your own position.
 
-Version 1.3.0 uses the same release certificate as 1.1.0 and 1.2.0. Android cannot install it over the old locally signed debug build. Save any guest-session information you need before deciding to remove a debug build. Local test data stays separate from the public service. The hosted app uses public profiles. Paper positions and posts are public. Sharing a Phoenix position also discloses associated wallet activity for that symbol.
+Version 1.4.0 uses the same release certificate as 1.1.0, 1.2.0 and 1.3.0. Android cannot install it over the old locally signed debug build. Save any guest-session information you need before deciding to remove a debug build. Local test data stays separate from the public service. The hosted app uses public profiles. Paper positions and posts are public. Sharing a Phoenix position also discloses associated wallet activity for that symbol.
 
 ## How CoinGecko API is used
 
@@ -91,11 +111,12 @@ npm run build
 npm start
 ```
 
-Open [Stocks](http://127.0.0.1:8787/stocks), [Copy Trade](http://127.0.0.1:8787/copy) or [Markets](http://127.0.0.1:8787/). The service binds to loopback by default. On macOS, `npm run mac` builds an ad hoc signed launcher beside a folder named `Trigger`. This requires Apple Command Line Tools. For local testing, keep the server key in your own private `.env`. For frontend development run `npm run dev` beside the API and use `http://127.0.0.1:5173`.
+Open [News](http://127.0.0.1:8787/news), [Stocks](http://127.0.0.1:8787/stocks), [Copy Trade](http://127.0.0.1:8787/copy) or [Markets](http://127.0.0.1:8787/). The service binds to loopback by default. On macOS, `npm run mac` builds an ad hoc signed launcher beside a folder named `Trigger`. This requires Apple Command Line Tools. For local testing, keep the server key in your own private `.env`. For frontend development run `npm run dev` beside the API and use `http://127.0.0.1:5173`.
 
 | Variable | Use |
 | --- | --- |
 | `COINGECKO_API_KEY` | Server-side Pro API key. Keep it out of clients, source control and build arguments. |
+| `PUMP_API_KEY` | Optional, server only. Use only after approval for this specific in-app display under [Pump’s terms](https://docs.pump.fun/terms/). Leave unset to skip Pump requests. |
 | `CG_DEMO=1` | Select the Demo endpoint for a Demo key. Access to the RWA endpoints depends on your plan. Only available quotes appear. |
 | `SOLANA_RPC_URL` | Optional trusted Solana mainnet RPC endpoint. The public RPC can throttle requests. |
 | `TRIGGER_DATA` | Persistent location for the SQLite file and price cache. Defaults to `data/`. |
@@ -158,7 +179,9 @@ node scripts/check-cards.mjs
 node scripts/check-insights.mjs
 node scripts/check-copy.mjs
 node scripts/check-stocks.mjs
+node scripts/check-news.mjs
+node scripts/check-news-expiry.mjs
 node --experimental-strip-types scripts/check-phoenix.mjs
 ```
 
-The live card checks need at least one active setup. The copy checks need a sampled SOL or NVDA position on the corresponding market that remains open and unchanged through review. A real quote change during a run can legitimately prevent submission. These tests use no seeded signals. To inspect coverage of all 42 markets on the main local service, use `node scripts/check-markets.mjs` with that service on port 8787. The final command above uses public network reads and unsigned simulation on a fresh, unfunded address. Tests never request a real wallet’s private key. See [API contract](API.md), [Android details](seeker/README.md) and [acknowledgements](NOTICE.md).
+The news check exercises the current CoinGecko news and insights feeds, the event calendar and a ticket warning when an unlock is imminent. The separate expiry check injects a local calendar fixture and advances the browser clock through midnight UTC. The live card checks need at least one active setup. The copy checks need a sampled SOL or NVDA position on the corresponding market that remains open and unchanged through review. A real quote change during a run can legitimately prevent submission. These tests use no seeded signals. To inspect coverage of all 42 markets on the main local service, use `node scripts/check-markets.mjs` with that service on port 8787. The final command above uses public network reads and unsigned simulation on a fresh, unfunded address. Tests never request a real wallet’s private key. See [API contract](API.md), [Android details](seeker/README.md) and [acknowledgements](NOTICE.md).

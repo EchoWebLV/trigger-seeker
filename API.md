@@ -11,6 +11,16 @@ Local service port 8787, JSON. Omit / at end. GET public, except account. Option
 - GET /api/tape/SOL returns {trades,updated} with up to 15 Phoenix fills, separate from app positions. GET /api/replay/SOL-breakout returns {trades,updated} with hourly samples {ts,px,exit,end,side,net} where net is an estimated percentage.
 - GET /api/me returns the authenticated user. POST /api/logout {} revokes only the supplied session. Setup alerts are created on a transition from Watching to Triggered, starting after the first fresh observation.
 
+## News and calendar
+
+`GET /api/news` reads the global feed. `GET /api/news?symbol=SOL` selects one exact supported ticker. `GET /api/events` serves only calendar data, with no social or headline requests. These routes require no account and have no trading authority.
+
+- News returns `{updated,items,events,cached,unavailable,calls,pumpStatus}`. Events returns `{updated,items,cached,unavailable}`. `cached` and `unavailable` list individual providers using old data or missing entirely. Do not treat an empty response as an all-clear.
+- Every story has `{id,kind,title,detail,source,url,symbols,at,labels,cached}`. News and AI use publication timestamps. Calendar dates refer to a UTC day only. `at` is midnight UTC in epoch milliseconds on that day. A macro event has no asset assignment. Keep `supply` projections separate from `unlock` schedules. Suppress stale or elapsed events on tickets. Keep article and AI labels distinct.
+- Calendar rows in both feeds include `expiresAt`, the source's exclusive freshness deadline in epoch milliseconds. Never use cached rows for warnings. At the deadline, mark the row cached even between polls. If an older server omits this field, expire the row by the next UTC midnight after `updated`. The 30-minute calendar age limit still applies.
+- Show a linked [Data: PatternPlus](https://pattern.plus) credit wherever the corresponding calendar data appears. The server filters and formats the source records. Include [Data by CoinGecko API](https://www.coingecko.com/en/api) for news and insights. An insight link can lead to the relevant asset on CoinGecko.
+- `pumpStatus` is `unconfigured`, `ready` or `unavailable`. With an approved key the server requests a single recent page from [Pump's official API](https://docs.pump.fun/openapi.public.json), filters for exact HyperCore perps and omits already closed or invalid records. It shows at most 12 posts per response. Display `{id,symbol,side,author,entry,at,text,url}` as social context with an estimated entry when available. The ID is separate from all Copy Trade IDs. There is no automatic copy or model processing of these posts. Without a key, no Pump request is made. FOMO is an external link only.
+
 ## Market categories
 
 - `category` is one of `Crypto`, `Stocks`, `ETFs` and `Commodities`. Use the internal symbol everywhere, including `GOLD` and `SILVER`. [The registry](desktop/rwa-markets.json) maps those to CoinGecko tickers XAU and XAG. `GET /api/room/NVDA?range=1D` opens a stock market.

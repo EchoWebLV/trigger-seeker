@@ -6,6 +6,8 @@ import { copyService } from './copy.js'
 import { createCopySources } from './copy-sources.js'
 import { sendRelease } from './downloads.js'
 import { discovery } from './discovery.js'
+import { createNews } from './news.js'
+import { createCallouts } from './callouts.js'
 import { scanner } from './signals.js'
 import { Social, check, validSymbol, setupId, requirePlan } from './social.js'
 import { preview, syncWallet, rpcUrl } from './phoenix.js'
@@ -25,6 +27,8 @@ const feed = createFeed({
 const copy = copyService(store, feed, createCopySources(feed))
 const solana = discovery({ key: process.env.COINGECKO_API_KEY })
 const opportunities = scanner(feed, store, universe)
+const news = createNews({ key: process.env.CG_DEMO === '1' ? undefined : process.env.COINGECKO_API_KEY })
+const callouts = createCallouts({ key: process.env.PUMP_API_KEY })
 async function selected(b) {
   validSymbol(b.symbol)
   const data = await feed.room(b.symbol, '1M')
@@ -81,6 +85,19 @@ async function route(req, url) {
     if (a === 'solana') {
       limit('pools:' + ip, 45)
       return solana((url.searchParams.get('mint') || '').trim())
+    }
+    if (a === 'events') {
+      limit('events:' + ip, 60)
+      return news.events()
+    }
+    if (a === 'news') {
+      limit('news:' + ip, 45)
+      const selected = url.searchParams.getAll('symbol')
+      check(selected.length <= 1, 'Choose one market.')
+      const symbol = selected[0]
+      if (symbol !== undefined) validSymbol(symbol)
+      const [coverage, social] = await Promise.all([news.list(symbol), callouts(symbol)])
+      return { ...coverage, ...social }
     }
     if (a === 'markets') return feed.list()
     if (a === 'opportunities') return opportunities(viewer)
@@ -218,7 +235,7 @@ const server = createServer(async (req, res) => {
       'Unexpected origin',
       403,
     )
-    if (['/copy/', '/stocks/'].includes(url.pathname)) {
+    if (['/copy/', '/stocks/', '/news/'].includes(url.pathname)) {
       res.writeHead(308, { Location: url.pathname.slice(0, -1) }).end()
       return
     }
@@ -230,7 +247,7 @@ const server = createServer(async (req, res) => {
     } else {
       const path = resolve(
         root,
-        '.' + (['/', '/copy', '/stocks'].includes(url.pathname) ? '/index.html' : url.pathname),
+        '.' + (['/', '/copy', '/stocks', '/news'].includes(url.pathname) ? '/index.html' : url.pathname),
       )
       check(
         path.startsWith(root + sep) && existsSync(path) && statSync(path).isFile(),

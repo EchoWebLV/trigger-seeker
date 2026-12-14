@@ -245,6 +245,7 @@ fun TradeScreen(model: TriggerModel, setup: Setup?, source: CopySource? = null) 
                 Body("Estimates exclude fees and slippage.")
             }
             Source(compact = true)
+            UpcomingNotice(model, symbol)
             when {
                 source != null && (changed || !model.fresh) -> {
                     Body("Waiting for fresh prices or source confirmation. Return to Copy Trade to refresh.", Down)
@@ -312,6 +313,7 @@ fun TradeScreen(model: TriggerModel, setup: Setup?, source: CopySource? = null) 
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     CopySummary(ticket.source, quote)
                     PairRow("Your order", money(ticket.usd))
+                    UpcomingNotice(model, ticket.symbol)
                     Gap(8.dp)
                     Body(if (changed || !model.fresh) COPY_CHANGED
                         else "Public simulation at the latest ${priceType.lowercase()} price. You must close it yourself. Following a trader never changes your order.")
@@ -322,9 +324,18 @@ fun TradeScreen(model: TriggerModel, setup: Setup?, source: CopySource? = null) 
             } },
             dismissButton = { TextButton(onClick = cancel) { Text("Cancel", color = Muted) } },
         )
-        else if (plan == null && quote != null) Confirm("Open paper ${ticket.side.lowercase()}?",
-            "${money(ticket.usd)} of $symbol at the latest ${priceType.lowercase()} quote. Estimated ${quantity(ticket.usd / quote.price)} $symbol at ${money(quote.price)}. No automatic exits. This simulation will be public.",
-            "Open paper trade", cancel, submit)
+        else if (plan == null && quote != null) AlertDialog(
+            onDismissRequest = cancel,
+            title = { Heading("Open paper ${ticket.side.lowercase()}?", 22) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Body("${money(ticket.usd)} of $symbol at the latest ${priceType.lowercase()} quote. Estimated ${quantity(ticket.usd / quote.price)} $symbol at ${money(quote.price)}. No automatic exits. This simulation will be public.")
+                    UpcomingNotice(model, ticket.symbol)
+                }
+            },
+            confirmButton = { TextButton(onClick = submit) { Text("Open paper trade") } },
+            dismissButton = { TextButton(onClick = cancel) { Text("Cancel", color = Muted) } },
+        )
         else if (plan != null) AlertDialog(
             onDismissRequest = cancel,
             title = { Heading("Open paper ${ticket.side.lowercase()}?", 22) },
@@ -337,6 +348,7 @@ fun TradeScreen(model: TriggerModel, setup: Setup?, source: CopySource? = null) 
                     Rule()
                     ticket.riskUsd?.let { PairRow("Risk budget", money(it)) }
                     ExposureRows(plan.estimate(ticket.usd))
+                    UpcomingNotice(model, ticket.symbol)
                     Gap(8.dp)
                     Body(if (changed || !model.fresh) "Setup changed. Return to the market for fresh levels."
                         else "Public simulation at the CoinGecko ${priceType.lowercase()} price. Sampled exits may differ. Estimates exclude fees and slippage. No funds move.")

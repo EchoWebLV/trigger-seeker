@@ -21,7 +21,7 @@ For distribution, supply your production origin at build time. The Gradle proper
 ./gradlew :app:assembleRelease -PtriggerOrigin=https://example.com
 ```
 
-Replace the example with your HTTPS origin. The 1.3.0 release (version code 4) is non-debuggable with shrinking disabled because R8 removed a Room constructor needed at startup by WorkManager. Before re-enabling shrinking, verify a clean install, scheduled alerts and wallet login. Sign the release APK with your Android certificate and publish Digital Asset Links for the chosen origin before distribution. The project includes no private keys.
+Replace the example with your HTTPS origin. The 1.4.0 release (version code 5) is non-debuggable with shrinking disabled because R8 removed a Room constructor needed at startup by WorkManager. Before re-enabling shrinking, verify a clean install, scheduled alerts and wallet login. Sign the release APK with your Android certificate and publish Digital Asset Links for the chosen origin before distribution. The project includes no private keys.
 
 ## Markets, opportunities and alerts
 
@@ -29,7 +29,7 @@ Replace the example with your HTTPS origin. The 1.3.0 release (version code 4) i
 - CoinGecko provides crypto spot prices and tokenized reference prices for stocks, ETFs and commodities. The charts, signals, replays and paper trades use these prices. Public exchange positions and live orders are perpetual contracts. Their prices can differ from the reference. Trading them gives you no ownership of the underlying asset.
 - Gold and silver require isolated margin on Phoenix. Trigger supports paper orders only for these markets. A restricted or unconfirmed Phoenix session also pauses live orders. A stale room pauses both paper and live entries.
 - **Market** shows up to three active setups. A market can have none. Open **Opportunities** or the **Explore** tab to see triggers across markets, with watched strategies first and newer signals next. Coverage shows how many markets completed the scan. A rank does not predict profitability.
-- **Explore** has separate **Setups** and **Solana** views. In Solana, browse trending pools or paste a full mint address and tap **Find**. Open a row to compare USD liquidity, volume and 24-hour activity, copy the exact mint or inspect the pool on GeckoTerminal. This research view uses CoinGecko data and cannot open a trade. Token names can repeat.
+- **Explore** has separate **Setups**, **Solana** and **News** views. In Solana, browse trending pools or paste a full mint address and tap **Find**. Open a row to compare USD liquidity, volume and 24-hour activity, copy the exact mint or inspect the pool on GeckoTerminal. This research view uses CoinGecko data and cannot open a trade. Token names can repeat.
 - Tap **Details** or any watchlist strategy for the trade rationale, RSI 14, EMA 9 and 21, volatility, support, resistance and relative volume. The volume ratio uses rolling 24-hour USD volume against its recent average. Every sample covers a day.
 - The 30-day hypothetical scorecard uses hourly CoinGecko spot or tokenized reference samples. It shows the completed sample count, win rate, mean net return and maximum drawdown. Open **30-day replay** for the underlying trades. The model omits funding, leverage and intrahour movements. **Signal history** shows the original levels and observed outcomes for signals recorded by this server.
 - Watch a strategy and enable **Device alerts** in the bell inbox. **Lock screen signals** is a separate opt-in for public setup notifications while the device is locked. Android notification settings still apply.
@@ -37,6 +37,15 @@ Replace the example with your HTTPS origin. The 1.3.0 release (version code 4) i
 - Open **Follow traders** in Alerts, tap a profile, then **Follow**. Select **Review exit** on a follower alert or tap its notification to see the closed position, earliest attached thesis from its lifetime and your open positions in the same market. Paper results are simulated. Phoenix records show their last sync and flag stale data after three minutes. A missing position never opens a substitute. Exit alerts never place orders.
 - Add **Trigger Opportunities** from the launcher's widgets menu. Its top signal, entry, TP, SL and update time are visible to anyone looking at the home screen. Tap the refresh icon to scan again. The open app checks for updates about every 15 seconds. Android schedules background work at roughly 15-minute intervals and can defer it.
 - Tapping a feed entry, signal notification or widget checks the exact signal against a fresh room before opening a paper ticket. Stale or expired links cannot select another trade. Switching accounts or servers clears notifications and resets the widget. No shortcut submits an order.
+
+## News and calendar
+
+Open **News** from the top bar or **Explore**. Choose **All markets** or a ticker. Changing the news filter leaves the trade market alone. Tap a market quote to open its chart.
+
+- **Latest** shows headlines and publisher links. **AI** shows summaries from CoinGecko. Topic labels come from headlines and can miss context.
+- **Calendar** shows available unlocks, projected supply changes, votes, macro releases and estimated earnings dates in UTC. Select a type to narrow the list. Check the linked source for timing and revisions.
+- An upcoming date for a market can appear on the chart and order review. These notices never submit or resize a trade. When coverage is missing or cached, check the source before acting.
+- The public release links to Pump.fun and FOMO for social posts. No approved callout feed is connected.
 
 ## Copy Trade
 

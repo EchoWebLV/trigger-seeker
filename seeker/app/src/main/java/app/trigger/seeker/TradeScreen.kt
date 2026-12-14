@@ -97,6 +97,7 @@ internal fun ReviewOrder(model: TriggerModel, order: Order, riskUsd: Double?, ch
         PairRow("Estimated fee", exactUsd(order.fee))
         PairRow("Stop tolerance", "1% + tick rounding")
         Rule()
+        UpcomingNotice(model, order.symbol)
         Gap(15.dp)
         Body("Cross margin can expose your entire balance to liquidation. Conditional exits may not fill. Network fees apply." +
             if (order.createsAccount) " Creating a conditional orders account may also require SOL for rent." else "")

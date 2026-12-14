@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { currentSource, currentSpot, type CopyItem } from './copy'
 import { ExitChart, Projection } from './ExitChart'
+import { EventStrip } from './News'
 import { riskSize, validLevels, requireFreshMark } from './risk'
 import { categoryOf, liveRestriction, ownershipLabel } from './markets'
 import { ArrowUpRight, ShieldCheck } from 'lucide-react'
@@ -328,6 +329,7 @@ export function Trade({
         submit()
       }}
     >
+      <EventStrip symbol={m.symbol} />
       {copy && (
         <div className="copyTicket">
           <div className="copyHead">

@@ -28,8 +28,8 @@ internal fun ageLabel(now: Long, then: Long): String {
 internal fun OpportunitiesScreen(model: TriggerModel) {
     var mode by rememberSaveable { mutableStateOf("Setups") }
     Column(Modifier.fillMaxSize()) {
-        Choices(listOf("Setups", "Solana"), mode, Modifier.fillMaxWidth().padding(horizontal = Pad, vertical = 6.dp)) {
-            mode = it
+        Choices(listOf("Setups", "News", "Solana"), mode, Modifier.fillMaxWidth().padding(horizontal = Pad, vertical = 6.dp)) {
+            if (it == "News") model.openNews() else mode = it
         }
         if (mode == "Solana") SolanaScreen(model.origin) else SetupFeed(model)
     }
