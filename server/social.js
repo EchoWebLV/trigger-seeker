@@ -93,6 +93,7 @@ export class Social {
       CREATE TABLE IF NOT EXISTS signal_status(target TEXT PRIMARY KEY, status TEXT);
       CREATE TABLE IF NOT EXISTS position(id TEXT PRIMARY KEY,uid TEXT,symbol TEXT,body TEXT);
       CREATE TABLE IF NOT EXISTS alerts(id TEXT PRIMARY KEY,uid TEXT,ts INTEGER,symbol TEXT,body TEXT);
+      CREATE TABLE IF NOT EXISTS alert_copy(alert TEXT PRIMARY KEY);
       CREATE TABLE IF NOT EXISTS alert_exit(alert TEXT PRIMARY KEY, authorId TEXT NOT NULL, positionId TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS follow_target ON following(target);
       CREATE INDEX IF NOT EXISTS linked_posts ON posts(uid,link,ts);
@@ -196,14 +197,14 @@ export class Social {
   }
   inbox(uid, since) {
     return this.all(
-      `SELECT a.id, a.ts time, a.body text, a.symbol,
+      `SELECT a.id, a.ts time, a.body text, a.symbol, c.alert copyMarker,
        coalesce(s.setupId,'') setupId, coalesce(s.signalId,'') signalId,
        coalesce(e.authorId,'') authorId, coalesce(e.positionId,'') positionId
-       FROM alerts a LEFT JOIN alert_signal s ON s.alert=a.id LEFT JOIN alert_exit e ON e.alert=a.id
+       FROM alerts a LEFT JOIN alert_signal s ON s.alert=a.id LEFT JOIN alert_exit e ON e.alert=a.id LEFT JOIN alert_copy c ON c.alert=a.id
        WHERE a.uid=? AND a.ts>? ORDER BY a.ts DESC, a.rowid DESC LIMIT 100`,
       uid,
       since,
-    )
+    ).map(({ copyMarker, ...rest }) => (copyMarker ? { ...rest, copyExit: true } : rest))
   }
   alert(uid, symbol, body, setup) {
     const key = id()
@@ -460,7 +461,7 @@ export class Social {
     this.notify(user, symbol, 'published a thesis on ' + symbol + '.')
     return { id: key }
   }
-  write(action, user, b, markets = [], plans = []) {
+  write(action, user, b, markets = [], plans = [], copiedSource = null) {
     const { symbol, side, thread, emoji, userId } = b,
       uid = user.id
     if (action === 'name') {
@@ -564,6 +565,23 @@ export class Social {
         record.events.push({
           time: now,
           text: plan.name + (record.custom ? ' · Custom' : '') + ' · TP $' + b.target + ' · SL $' + b.stop,
+        })
+      }
+      if (copiedSource) {
+        const { venue, wallet, entry } = copiedSource
+        record.copiedFrom = { venue, wallet, entry }
+        record.events.push({
+          time: now,
+          text:
+            'One-time copy · ' +
+            venue +
+            ' · ' +
+            wallet.slice(0, 5) +
+            '…' +
+            wallet.slice(-4) +
+            ' · Source average $' +
+            quoteText(entry) +
+            '. Close manually.',
         })
       }
       this.savePosition(uid, record)

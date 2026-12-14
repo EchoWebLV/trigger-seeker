@@ -53,7 +53,7 @@ internal fun OrderStatus(model: TriggerModel, attempt: Attempt, newOrder: () -> 
 }
 
 @Composable
-internal fun ReviewOrder(model: TriggerModel, order: Order, riskUsd: Double?, changed: Boolean, cancel: () -> Unit, submit: () -> Unit) {
+internal fun ReviewOrder(model: TriggerModel, order: Order, riskUsd: Double?, changed: Boolean, source: CopySource?, cancel: () -> Unit, submit: () -> Unit) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(order) {
         while (now < order.expires) {
@@ -68,11 +68,17 @@ internal fun ReviewOrder(model: TriggerModel, order: Order, riskUsd: Double?, ch
         Heading("${order.symbol} ${order.side} · Limit", 28, color = direction(order.side))
         Gap(10.dp)
         Body(when {
+            changed && source != null -> COPY_CHANGED
             changed -> "Setup changed. Return to the market for the latest levels."
             seconds == 0L -> "Quote expired. Request a new preview."
             else -> "Expires in $seconds seconds"
         }, PaperWhite)
         Gap(18.dp)
+        if (source != null) {
+            PairRow("Copy once · ${source.venue}", shorten(source.wallet))
+            Body("You control this Phoenix order. Source changes never adjust your exits.")
+            Gap(12.dp)
+        }
         Rule()
         PairRow("Wallet", shorten(order.address))
         val market = order.market

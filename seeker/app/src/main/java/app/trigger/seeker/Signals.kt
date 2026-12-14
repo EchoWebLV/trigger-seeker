@@ -26,7 +26,11 @@ internal fun Page.Strategy.displaySetup(room: Room?, now: Long): Setup {
     return setup.copy(status = UNAVAILABLE_SIGNAL, conviction = null, discussion = latest?.discussion ?: setup.discussion)
 }
 
-internal fun Alert.destination() = if (isExit || setupId.isBlank() && signalId.isBlank()) null
+internal fun Alert.copyMarket() = symbol.takeIf {
+    copyExit && !isExit && setupId.isBlank() && signalId.isBlank() && it in phoenixMarkets
+}
+
+internal fun Alert.destination() = if (copyExit || isExit || setupId.isBlank() && signalId.isBlank()) null
     else SignalTarget(symbol, setupId, signalId)
 
 // A cached room can still say Open after the profile has confirmed a close.

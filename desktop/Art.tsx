@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { price, stamp, percent, type Market, type Replay } from './model'
 import { ArrowDownRight, ArrowUpRight, Expand, Shrink } from 'lucide-react'
+import phoenixMarkets from './phoenix-markets.json'
 
 export function Logo({ word = false }: { word?: boolean }) {
   return (
@@ -26,23 +27,19 @@ export function Intro() {
     </div>
   )
 }
+// Original CoinGecko raster files. The matching IDs and checksums are in public/icons/sources.json.
+const jpegMarks = new Set(['FARTCOIN', 'HYPE', 'NEAR', 'PUMP', 'RAY', 'SKR', 'TAO'])
 export function Token({ symbol }: { symbol: string }) {
-  const custom: Record<string, string> = {
-    HYPE: 'M1 12C1 5 4 2 7 3Q10 3 12 9C13 13 14 13 16 8Q18 3 21 6C25 12 22 21 17 21Q14 21 12 15Q10 10 8 16C6 22 1 19 1 12Z',
-    SKR: 'M2 5H22L18 9H2ZM6 10H22V14H2ZM2 15H22V19H2L6 15Z',
-    PUMP: 'M4 20a6 6 0 0 1 0-8l8-8a5.66 5.66 0 0 1 8 8l-8 8a6 6 0 0 1-8 0M9 10l5 5 5-5a3.54 3.54 0 1 0-5-5Z',
-    JTO: 'M2 5L22 1V6L2 10ZM2 12L22 8V13L2 17ZM2 19L22 15V20L2 24Z',
-    ORCA: 'M1 15Q11 4 15 10Q19 11 22 4L20 12 23 14Q16 14 11 18Q6 21 1 15ZM8 12Q8 16 12 12Z',
-    FARTCOIN: 'M9 22A9 9 0 0 1 3 10Q5 15 7 10L11 1Q21 8 20 17L22 13Q23 19 16 22Q18 16 13 14Q8 17 9 22Z',
-  }
+  const [unavailable, setUnavailable] = useState<string>()
+  const known = Object.hasOwn(phoenixMarkets, symbol)
+  const src = '/icons/' + symbol + (jpegMarks.has(symbol) ? '.jpg' : '.png')
+  // The adjacent text already names the asset for screen readers.
   return (
-    <span className={'coin ' + symbol}>
-      {custom[symbol] ? (
-        <svg viewBox="0 0 24 24">
-          <path d={custom[symbol]} fill="currentColor" fillRule="evenodd" />
-        </svg>
+    <span className={known ? 'coin ' + symbol : 'coin'} aria-hidden="true">
+      {known && unavailable !== symbol ? (
+        <img key={symbol} src={src} width={30} height={30} alt="" onError={() => setUnavailable(symbol)} />
       ) : (
-        <img src={'/icons/' + symbol + '.svg'} alt="" />
+        <span className="coinFallback">{symbol.slice(0, 2)}</span>
       )}
     </span>
   )

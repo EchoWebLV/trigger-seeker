@@ -120,7 +120,7 @@ fun AlertPreferences(model: TriggerModel) {
         Column(Modifier.weight(1f)) {
             Text("Device alerts", fontWeight = Strong)
             Gap(4.dp)
-            Body("Get updates on setups, replies and exits from people you follow. Android checks about every 15 minutes and may delay alerts.")
+            Body("Get setup alerts, replies and exits from traders and positions you follow. Android checks about every 15 minutes and may delay alerts.")
         }
         Switch(model.notifying, onCheckedChange = { enabled ->
             if (enabled && Build.VERSION.SDK_INT >= 33 && !context.canNotify())
@@ -186,6 +186,7 @@ fun AlertsScreen(model: TriggerModel) {
         }
         items(model.alerts, key = { it.id }) { alert ->
             val label = when {
+                alert.copyMarket() != null -> " · Copy Trade"
                 alert.validExit -> " · Review exit"
                 alert.destination() != null -> " · Check signal"
                 else -> ""
@@ -226,7 +227,7 @@ fun Confirm(title: String, text: String, action: String, cancel: () -> Unit, con
 @Composable
 fun AuthDialog(model: TriggerModel) {
     AlertDialog(onDismissRequest = { model.authPrompt = false },
-        title = { Heading("Join the room", 23) },
+        title = { Heading("Join Trigger", 23) },
         text = { SignIn(model, full = false) },
         confirmButton = { TextButton(onClick = { model.authPrompt = false }) { Text("Cancel") } })
 }

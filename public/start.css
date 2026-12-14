@@ -1,0 +1,256 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  color: #fafafa;
+  background: #080808;
+  font:
+    16px/1.5 -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    sans-serif;
+}
+main,
+nav,
+footer {
+  max-width: 1280px;
+  margin: auto;
+  padding-inline: 5vw;
+}
+nav,
+footer,
+.brand,
+.links {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+nav {
+  padding-block: 36px;
+}
+.brand {
+  gap: 9px;
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -1px;
+  color: #fff;
+}
+a {
+  color: inherit;
+  text-decoration: none;
+}
+nav > a:last-child,
+footer,
+.links a:last-child {
+  color: #bbb;
+  font-size: 14px;
+}
+a:hover {
+  text-decoration: underline;
+  text-underline-offset: 5px;
+}
+main {
+  display: grid;
+  grid-template-columns: 0.87fr 1.13fr;
+  gap: 6%;
+  align-items: center;
+  padding-block: 9vh;
+}
+h1 {
+  font-size: clamp(54px, 5.25vw, 80px);
+  letter-spacing: -0.059em;
+  line-height: 1.04;
+  margin: 22px 0;
+}
+p {
+  font-size: 19px;
+  color: #acacac;
+  max-width: 460px;
+  margin: 0 0 34px;
+}
+small {
+  color: #8e8e8e;
+  font-size: 13px;
+  display: block;
+  margin-block: 12px;
+}
+.over {
+  font:
+    13px/1.5 ui-monospace,
+    Menlo,
+    monospace;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: #49dc9e;
+}
+.links {
+  justify-content: flex-start;
+  gap: 24px;
+  flex-wrap: wrap;
+}
+.button {
+  background: #fff;
+  color: #080808;
+  border-radius: 32px;
+  font-size: 16px;
+  font-weight: 650;
+  padding: 16px 27px;
+  display: inline-block;
+}
+.button:hover {
+  background: #dcdcdc;
+  text-decoration: none;
+}
+video,
+.demoCover {
+  width: 100%;
+  aspect-ratio: 16/9;
+  border-radius: 18px;
+  border: 1px solid #303030;
+  background: #111;
+  display: block;
+}
+.code {
+  display: flex;
+  gap: 20px;
+  align-items: center;
+  margin-top: 30px;
+}
+.code img {
+  border-radius: 8px;
+}
+.code div {
+  font-weight: 550;
+  letter-spacing: -0.03em;
+}
+.code small {
+  font-weight: 400;
+  letter-spacing: normal;
+  margin-block: 4px;
+}
+footer {
+  padding-block: 32px;
+  border-top: 1px solid #232323;
+  flex-wrap: wrap;
+}
+@media (max-width: 900px) {
+  main {
+    grid-template-columns: 1fr;
+    gap: 24px;
+    padding-top: 5vh;
+  }
+  p {
+    font-size: 17px;
+    margin-bottom: 24px;
+  }
+  nav {
+    padding-block: 22px;
+  }
+  .code {
+    display: none;
+  }
+  main,
+  nav,
+  footer {
+    max-width: 690px;
+  }
+  h1 {
+    font-size: clamp(46px, 10vw, 62px);
+  }
+}
+
+.consumer .brand img {
+  display: block;
+}
+.consumer .over {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.consumer .over::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #49dc9e;
+}
+.consumer main {
+  padding-block: clamp(36px, 6.5vh, 106px);
+}
+.consumer .watch {
+  min-width: 0;
+}
+.consumer video {
+  box-shadow: 0 24px 80px #0007;
+}
+.consumer .how {
+  max-width: 1280px;
+  margin: auto;
+  padding: 24px 5vw 58px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 40px;
+}
+.consumer .step {
+  border-top: 1px solid #2e2e2e;
+  padding-top: 22px;
+}
+.consumer .step b {
+  font-size: 19px;
+  letter-spacing: -0.03em;
+  font-weight: 600;
+}
+.consumer .step span {
+  font:
+    13px ui-monospace,
+    Menlo,
+    monospace;
+  color: #49dc9e;
+  margin-right: 12px;
+}
+.consumer .step p {
+  margin: 8px 0 0;
+  font-size: 15px;
+  line-height: 1.55;
+}
+.consumer .button {
+  display: inline-flex;
+  gap: 16px;
+  align-items: center;
+}
+.consumer .button::after {
+  content: '↗';
+  font-size: 18px;
+}
+.consumer .disclosure {
+  max-width: 1280px;
+  margin: auto;
+  padding: 0 5vw 28px;
+  color: #a3a3a3;
+  font-size: 13px;
+}
+@media (max-width: 900px) {
+  .consumer .how {
+    max-width: 690px;
+    grid-template-columns: 1fr;
+    gap: 22px;
+    padding-bottom: 34px;
+  }
+  .consumer .disclosure {
+    max-width: 690px;
+  }
+  .consumer main {
+    padding-block: 22px;
+  }
+  .consumer .step p {
+    max-width: 100%;
+  }
+  .consumer .button {
+    padding: 14px 21px;
+  }
+  .consumer .links {
+    gap: 16px;
+  }
+}

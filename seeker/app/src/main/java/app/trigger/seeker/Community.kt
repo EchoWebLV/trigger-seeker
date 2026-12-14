@@ -49,7 +49,7 @@ fun MarketTitle(model: TriggerModel, title: String) {
         Row(Modifier.clip(CircleShape).background(Panel).clickable { model.open(Page.Markets) }
             .padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            AssetMark(model.symbol, 20.dp)
+            AssetMark(model.symbol, 30.dp)
             Text(model.symbol, fontWeight = Strong, fontSize = 14.sp)
             Glyph(IconArt.Down, 14.dp)
         }

@@ -1,0 +1,195 @@
+.lower:has(.copyFeed) {
+  min-height: calc(100dvh - 110px);
+}
+.copyGuide {
+  margin: 4px 0 12px;
+  font-size: 13px;
+  line-height: 1.55;
+}
+.copyFeed {
+  padding: 16px var(--gutter) 26px;
+  container-type: inline-size;
+}
+.copyControls,
+.copyHead,
+.copyHead > div,
+.copyHead .side,
+.copyIdentity summary,
+.copyActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.copyControls,
+.copyHead {
+  justify-content: space-between;
+}
+.copyControls {
+  margin-bottom: 9px;
+}
+.copyControls .pills button {
+  height: 29px;
+}
+.copyList {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 338px), 1fr));
+  margin-top: 16px;
+}
+.copyCard,
+.copyTicket {
+  border-radius: 15px;
+  border: 1px solid #2b2b2b;
+  background: linear-gradient(147deg, #171717, #0e0e0e 83%);
+  padding: 17px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.copyCard {
+  display: flex;
+  flex-direction: column;
+  animation: card-in 0.26s ease-out backwards;
+}
+.copyCard:hover {
+  border-color: #494949;
+}
+.copyHead .side {
+  gap: 3px;
+  font-weight: 580;
+  color: var(--signal);
+}
+.copyHead strong {
+  font-size: 16px;
+  letter-spacing: -0.035em;
+}
+.copyHead .sub {
+  border-left: 1px solid #383838;
+  padding-left: 8px;
+  color: #c9c9c9;
+}
+.copyHead .copyTime {
+  font-size: 11px;
+}
+.copyIdentity summary {
+  list-style: none;
+  width: fit-content;
+  cursor: pointer;
+  gap: 3px;
+  padding: 5px 0;
+  color: #b6b6b6;
+  font-size: 11px;
+}
+.copyIdentity summary::-webkit-details-marker {
+  display: none;
+}
+.copyIdentity summary:hover {
+  color: white;
+}
+.copyIdentity summary span {
+  margin-left: 6px;
+  color: var(--low);
+}
+.copyIdentity svg.lucide,
+.copyActions svg.lucide {
+  width: 14px;
+  height: 14px;
+}
+.copyIdentity[open] svg {
+  transform: rotate(180deg);
+}
+.copyCard code,
+.copyTicket code {
+  font: 11px var(--mono);
+  color: #ccc;
+}
+.copyIdentity > code {
+  display: block;
+  user-select: all;
+  margin-bottom: 5px;
+}
+.copyPrices {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  font: 13px var(--mono);
+  padding: 11px 0;
+  border-block: 1px solid #ffffff14;
+  margin: 8px 0 11px;
+}
+.copyPrices > span:nth-child(2) {
+  text-align: center;
+}
+.copyPrices > span:last-child {
+  text-align: right;
+}
+.copyPrices small {
+  font:
+    11px 'Inter Variable',
+    sans-serif;
+  color: #a9a9a9;
+  margin-bottom: 5px;
+}
+.copyPrices b {
+  color: var(--signal);
+}
+.copyCard p,
+.copyChange {
+  margin: 0 0 8px;
+  line-height: 1.55;
+  font-size: 12px;
+}
+.copyCard p b,
+.copyThesis .link {
+  color: #f5f5f5;
+  margin-right: 4px;
+}
+.copyThesis {
+  border-left: 2px solid #484848;
+  padding-left: 10px;
+}
+.copyActions {
+  margin-top: auto;
+  padding-top: 8px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+.copyActions button {
+  font-size: 12px;
+  min-width: 0;
+  height: 36px;
+  padding-inline: 8px;
+  gap: 6px;
+}
+.copyActions button[aria-pressed='true'] {
+  border-color: #777;
+}
+.copyTicket {
+  margin: 0 0 15px;
+  padding: 14px;
+}
+.copyFoot {
+  margin-top: 15px;
+}
+@container (max-width: 352px) {
+  .copyControls .pills button {
+    padding-inline: 10px;
+  }
+  .copyCard {
+    padding: 13px;
+  }
+  .copyPrices {
+    font-size: 12px;
+  }
+  .copyActions button {
+    gap: 4px;
+  }
+}
+@media (max-width: 410px) {
+  .copyTicket .copyPrices {
+    font-size: 11.5px;
+  }
+  .copyTicket .copyPrices small {
+    font-size: 10.5px;
+  }
+}

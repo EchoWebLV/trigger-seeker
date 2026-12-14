@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#090909" />
+    <meta
+      name="description"
+      content="Check if a trade is still open, see how far the price has moved and practice with a simulated position. Try Trigger in any browser."
+    />
+    <title>Trigger · See the trade before you follow</title>
+    <link rel="icon" href="/mark.svg" />
+    <link rel="stylesheet" href="/start.css" />
+  </head>
+  <body class="consumer">
+    <nav>
+      <a class="brand" href="/"><img src="/mark.svg" width="38" alt="" />Trigger</a>
+      <a href="/">Explore markets ↗</a>
+    </nav>
+    <main>
+      <section>
+        <div class="over">SOL · Copy Trade</div>
+        <h1>Is the trader<br />still in?</h1>
+        <p>
+          Check whether a trade is still open. Compare today’s price with their entry, then practice with your
+          own amount.
+        </p>
+        <div class="links">
+          <a class="button" href="/copy">Try Copy Trade</a>
+          <a href="#how">How it works ↓</a>
+        </div>
+        <small>No wallet or deposit needed to practice.</small>
+      </section>
+      <section class="watch" aria-label="Watch the demo">
+        <video playsinline controls preload="metadata" poster="/demo-cover.jpg">
+          <source src="/Trigger-Demo.mp4" type="video/mp4" />
+          <track kind="captions" src="/demo.vtt" srclang="en" label="English" />
+          <a href="/Trigger-Demo.mp4"
+            ><img class="demoCover" src="/demo-cover.jpg" alt="Trigger demo" />Download demo MP4 ↗</a
+          >
+        </video>
+        <small>Browser walkthrough · Simulated trades · English captions</small>
+      </section>
+    </main>
+    <section class="how" id="how" aria-label="How it works">
+      <article class="step">
+        <b><span>01</span>Find a trade</b>
+        <p>
+          Choose an open position on Phoenix or Hyperliquid. Long means a bet on a rise. Short means a bet on
+          a fall.
+        </p>
+      </article>
+      <article class="step">
+        <b><span>02</span>Check the price gap</b>
+        <p>
+          CoinGecko shows what the asset costs now. The trader might have paid a very different price. Only a
+          thesis tells you their reasoning.
+        </p>
+      </article>
+      <article class="step">
+        <b><span>03</span>Practice or follow</b>
+        <p>
+          Keep Paper trade selected to try a simulated order. Choose Watch exit for an alert. You decide when
+          to close your position.
+        </p>
+      </article>
+    </section>
+    <aside class="disclosure">
+      Trigger shows a sample of public positions. Simulated trades and posts are public. Data and alerts can
+      be delayed. Live Phoenix orders require separate wallet approval and can lose money.
+    </aside>
+    <footer>
+      <a href="https://github.com/EchoWebLV/trigger-seeker">Source and setup ↗</a>
+      <a href="/seeker">Android companion ↗</a>
+      <a href="https://www.coingecko.com/en/api">Data by CoinGecko API ↗</a>
+    </footer>
+  </body>
+</html>

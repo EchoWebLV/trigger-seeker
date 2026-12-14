@@ -32,7 +32,8 @@ function releaseFiles(t) {
 test('the Seeker page only embeds a bundled video and links to the MP4 in source builds', async (t) => {
   const { dir, get } = releaseFiles(t)
   copyFileSync(new URL('../public/seeker.html', import.meta.url), join(dir, 'seeker.html'))
-  for (const route of ['/seeker', '/seeker.html']) {
+  copyFileSync(new URL('../public/demo.html', import.meta.url), join(dir, 'demo.html'))
+  for (const route of ['/seeker', '/seeker.html', '/demo', '/demo/', '/demo.html']) {
     const page = await get(route)
     assert.equal(page?.status, 200)
     assert.doesNotMatch(page.body, /<video\b/)
@@ -42,7 +43,7 @@ test('the Seeker page only embeds a bundled video and links to the MP4 in source
   assert.equal(redirect.status, 302)
   assert.equal(
     redirect.headers.Location,
-    'https://github.com/EchoWebLV/trigger-seeker/releases/download/v1.1.0/Trigger-Demo.mp4',
+    'https://github.com/EchoWebLV/trigger-seeker/releases/download/v1.2.0/Trigger-Demo.mp4',
   )
   writeFileSync(join(dir, 'Trigger-Demo.mp4'), 'example')
   const page = await get('/seeker')

@@ -34,7 +34,7 @@ import java.util.Base64
 import java.util.concurrent.TimeoutException
 
 enum class Tab(val title: String) {
-    Market("Market"), Explore("Explore"), Theses("Theses"), Positions("Positions"), Profile("Profile")
+    Market("Market"), Explore("Explore"), Theses("Theses"), CopyTrade("Copy Trade"), Positions("Positions"), Profile("Profile")
 }
 
 sealed interface Page {
@@ -50,7 +50,9 @@ sealed interface Page {
     data class History(val setup: Setup) : Page
     data class Thesis(val post: Post) : Page
     data class Details(val position: Position) : Page
-    data class Trade(val setup: Setup?) : Page
+    data class Trade(val setup: Setup?, val source: CopySource? = null) : Page {
+        init { require(setup == null || source == null) }
+    }
 }
 
 // A profile can open a position or thesis outside the selected market's room.
@@ -133,6 +135,14 @@ class TriggerModel(application: Application) : AndroidViewModel(application) {
         private set
     var opportunities by mutableStateOf<Opportunities?>(null)
         private set
+    internal var copies by mutableStateOf<CopyFeed?>(null)
+        private set
+    internal var copyError by mutableStateOf<String?>(null)
+        private set
+    internal var loadingCopies by mutableStateOf(false)
+        private set
+    private var copyJob: Job? = null
+    private var copyStarted = 0L
     var feedError by mutableStateOf<String?>(null)
         private set
     var scanning by mutableStateOf(false)
@@ -179,6 +189,7 @@ class TriggerModel(application: Application) : AndroidViewModel(application) {
             page.profileToRefresh(symbol, user?.id)?.let(::fetchProfile)
             (page as? Page.Exit)?.let { fetchExit(it, entering = true) }
             if (page == Page.Home(Tab.Explore)) fetchOpportunities()
+            if (page == Page.Home(Tab.CopyTrade)) fetchCopies()
         } else home(Tab.Market)
     }
 
@@ -186,6 +197,7 @@ class TriggerModel(application: Application) : AndroidViewModel(application) {
         notificationNavigation.cancel()
         history = listOf(Page.Home(tab))
         if (tab == Tab.Explore) fetchOpportunities()
+        if (tab == Tab.CopyTrade) fetchCopies()
         page.profileToRefresh(symbol, user?.id)?.let(::fetchProfile)
     }
 
@@ -203,9 +215,15 @@ class TriggerModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun selectMarket(next: String) {
+        val prior = history.getOrNull(history.lastIndex - 1) as? Page.Home
+        chooseMarket(next, if (prior?.tab == Tab.CopyTrade) Tab.CopyTrade else Tab.Market)
+    }
+
     fun chooseMarket(next: String, tab: Tab = Tab.Market) {
         if (busy || !next.matches(Regex("[A-Z0-9]{1,16}"))) return
         if (next != symbol) {
+            clearCopies()
             symbol = next
             room = null
             chartRange = ChartRange("1D")
@@ -278,8 +296,84 @@ class TriggerModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun clearCopies() {
+        copyJob?.cancel()
+        copyJob = null
+        copies = null
+        copyError = null
+        loadingCopies = false
+        copyStarted = 0L
+    }
+
+    private fun fetchCopies(periodic: Boolean = false) {
+        if (page != Page.Home(Tab.CopyTrade)) return
+        val now = SystemClock.elapsedRealtime()
+        if (periodic && (copyJob?.isActive == true || now - copyStarted < 28_000L)) return
+        val api = service
+        val market = symbol
+        copyJob?.cancel()
+        copyStarted = now
+        copyJob = viewModelScope.launch {
+            loadingCopies = true
+            try {
+                val result = api.get("copy/${segment(market)}").copyFeed(market)
+                ensureActive()
+                if (api == service && market == symbol && page == Page.Home(Tab.CopyTrade)) {
+                    copies = result
+                    copyError = null
+                }
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                ensureActive()
+                if (api == service && market == symbol && page == Page.Home(Tab.CopyTrade)) copyError = errorText(e)
+            } finally {
+                if (copyJob == coroutineContext[Job]) loadingCopies = false
+            }
+        }
+    }
+
+    internal fun watchCopy(source: CopySource) {
+        if (busy || page != Page.Home(Tab.CopyTrade) || source.symbol != symbol || copies?.items?.contains(source) != true) return
+        if (!source.following && (!fresh || copyError != null || source.venue in copies?.unavailable.orEmpty() ||
+                !source.canCopy(room, System.currentTimeMillis()))) {
+            notice(COPY_CHANGED)
+            refresh()
+            return
+        }
+        write("copy-watch", "symbol" to symbol, "copyId" to source.id, "enable" to !source.following) { result ->
+            val following = result.opt("following") as? Boolean
+            if (following == null) notice("Refresh Copy Trade to check this alert.")
+            else {
+                copies = copies?.let { feed -> feed.copy(items = feed.items.map {
+                    if (it.id == source.id) it.copy(following = following) else it
+                }) }
+                notice(if (following) "Following this position. Check Alerts for its exit." else "Exit alert removed.")
+            }
+        }
+    }
+
+    internal fun openCopy(source: CopySource) {
+        if (busy || page != Page.Home(Tab.CopyTrade)) return
+        if (attempt != null) {
+            open(Page.Trade(null))
+            return notice("Check your previous order first.")
+        }
+        if (copyError != null || source.venue in copies?.unavailable.orEmpty() || !fresh || source.symbol != symbol || copies?.items?.contains(source) != true ||
+            !source.canCopy(room, System.currentTimeMillis())) {
+            notice(COPY_CHANGED)
+            refresh()
+            return
+        }
+        open(Page.Trade(null, source))
+    }
+
     internal fun openAlert(alert: Alert) {
         if (busy || user == null || alert !in alerts) return
+        if (alert.copyExit) {
+            val market = alert.copyMarket() ?: return notice("This alert is incomplete. Check Copy Trade.")
+            chooseMarket(market, Tab.CopyTrade)
+            return
+        }
         if (alert.isExit) {
             if (!alert.validExit) return notice("This exit link is incomplete. Check your alerts.")
             open(Page.Exit(alert))
@@ -338,6 +432,7 @@ class TriggerModel(application: Application) : AndroidViewModel(application) {
                 return@runAction
             }
             polling?.cancel()
+            if (symbol != target.symbol) clearCopies()
             symbol = target.symbol
             room = next
             receivedAt = SystemClock.elapsedRealtime()
@@ -370,6 +465,7 @@ class TriggerModel(application: Application) : AndroidViewModel(application) {
         val selected = symbol
         val interval = chartRange.requested
         if (page == Page.Home(Tab.Explore)) fetchOpportunities()
+        if (page == Page.Home(Tab.CopyTrade)) fetchCopies(periodic)
         if (!periodic || markets.isEmpty()) fetchMarkets()
         polling = viewModelScope.launch {
             fetching = true
@@ -463,7 +559,11 @@ class TriggerModel(application: Application) : AndroidViewModel(application) {
             url != origin || next?.token != session?.token
         if (changed) {
             notificationNavigation.cancel()
-            if (!page.keepGuestInputs(user, next?.user, url == origin)) screenGeneration++
+            if (!page.keepGuestInputs(user, next?.user, url == origin)) {
+                screenGeneration++
+                if ((page as? Page.Trade)?.source != null) history = listOf(Page.Home(Tab.CopyTrade))
+            }
+            clearCopies()
             context.scheduleAlerts(false)
             feedJob?.cancel()
             feedJob = null
@@ -542,7 +642,13 @@ class TriggerModel(application: Application) : AndroidViewModel(application) {
                 block(api)
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
-                if (api == service) notice(errorText(e))
+                if (api == service) {
+                    if (e is ServerError && e.code == 409 && (page as? Page.Trade)?.source != null) {
+                        clearCopies()
+                        home(Tab.CopyTrade)
+                    }
+                    notice(errorText(e))
+                }
             } finally {
                 busy = false
             }
@@ -620,28 +726,35 @@ class TriggerModel(application: Application) : AndroidViewModel(application) {
             "positionId" to position.id) { notice("Phoenix position linked to ${setup.name}.") }
     }
 
+    private fun requireCurrent(ticket: Ticket) {
+        require(ticket.symbol == symbol && fresh) { "A fresh price is required." }
+        val source = ticket.source
+        if (source != null) {
+            require((page as? Page.Trade)?.source == source && source.canCopy(room, System.currentTimeMillis())) {
+                COPY_CHANGED
+            }
+        } else {
+            require(current(requireNotNull(ticket.original))) { "The setup changed. Check the latest levels." }
+        }
+    }
+
     internal fun preview(ticket: Ticket, ready: (Order) -> Unit) = runAction { api ->
-        val setup = requireNotNull(ticket.original)
+        val setup = ticket.original
         val levels = requireNotNull(ticket.levels)
         require(!ticket.paper && ticket.symbol == symbol)
         require(attempt == null) { "Check the previous order before requesting another preview." }
         val address = user?.address.orEmpty()
         require(address.isNotEmpty()) { "Connect a Solana wallet first." }
-        require(fresh) { "A fresh price is required." }
-        val symbol = symbol
-        require(current(setup)) {
-            "The setup changed. Go back and review the new levels."
-        }
-        require(setup.limit.isFinite() && setup.limit > 0) {
+        requireCurrent(ticket)
+        if (setup != null) require(setup.limit.isFinite() && setup.limit > 0) {
             "Phoenix limit unavailable. Refresh the market or open Phoenix."
         }
-        levels.phoenixIssue(symbol, setup, room?.market?.mark)?.let { throw IllegalArgumentException(it) }
+        levels.phoenixIssue(symbol, ticket.side, room?.market?.mark, setup)?.let { throw IllegalArgumentException(it) }
         val response = api.post("preview", *ticket.fields())
         if (service == api) {
-            val requested = setup.copy(entry = levels.entry, stop = levels.stop, target = levels.target)
-            val order = response.checkedOrder(address, symbol, requested, ticket.usd)
+            val order = response.checkedOrder(address, ticket.symbol, ticket.side, levels, ticket.usd)
             order.exposure().checkBudget(ticket.riskUsd)
-            require(current(setup)) { "This setup changed. Check the latest levels." }
+            requireCurrent(ticket)
             ready(order)
         }
     }
@@ -655,30 +768,36 @@ class TriggerModel(application: Application) : AndroidViewModel(application) {
     }
 
     internal fun submit(host: ComponentActivity, order: Order, ticket: Ticket) = runAction(host.lifecycleScope) { api ->
-        val setup = requireNotNull(ticket.original)
         require(!ticket.paper && ticket.symbol == order.symbol && ticket.side == order.side)
         order.exposure().checkBudget(ticket.riskUsd)
         val account = requireNotNull(user)
         require(attempt == null && account.address == order.address && symbol == order.symbol && fresh) {
             "The wallet or quote changed. Request a fresh preview."
         }
-        require(current(setup)) { "This setup changed. Go back and review the latest levels." }
+        requireCurrent(ticket)
         order.checkTime()
         val next = api.get("room/${segment(symbol)}?range=1D").room()
         require(api == service) { "Wallet session changed." }
+        val proof = ticket.source?.let { source ->
+            requireCurrent(ticket)
+            val result = api.get(source.checkPath())
+            require(api == service) { "Wallet session changed." }
+            requireCurrent(ticket)
+            result.copyProof(source, System.currentTimeMillis())
+        }
         order.checkTime()
         val key = attemptKey(api.origin, account)
-        ticket.requireWalletHandoff(next, System.currentTimeMillis())
+        ticket.requireWalletHandoff(next, System.currentTimeMillis(), proof)
         awaitingWallet = true
         try {
             wallet.transact(host) { auth ->
                 require(api == service && auth.accounts.first().address == order.address && auth.chain == "solana:mainnet") {
                     "Wrong wallet or network. Sign back in with the previewed account."
                 }
-                require(current(setup)) { "This setup changed. Go back and review the latest levels." }
+                requireCurrent(ticket)
                 order.checkTime()
                 val bytes = order.checkedBytes()
-                ticket.requireWalletHandoff(next, System.currentTimeMillis())
+                ticket.requireWalletHandoff(next, System.currentTimeMillis(), proof)
                 dispatchOrder(
                     pending = Attempt(order.symbol, order.side, System.currentTimeMillis()),
                     persist = { store.saveAttempt(key, it) },
@@ -686,6 +805,10 @@ class TriggerModel(application: Application) : AndroidViewModel(application) {
                 ) {
                     require(api == service) { "Wallet session changed." }
                     order.checkTime()
+                    if (ticket.source != null) {
+                        requireCurrent(ticket)
+                        ticket.requireWalletHandoff(next, System.currentTimeMillis(), proof)
+                    }
                     signAndSendTransactions(listOf(bytes)).single()
                 }
             }

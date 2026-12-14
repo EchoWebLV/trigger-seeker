@@ -188,7 +188,7 @@ internal fun SetupCard(model: TriggerModel, setup: Setup, opportunity: Opportuni
         .border(.8.dp, lerp(Line, tint, .18f), shape).padding(horizontal = 15.dp, vertical = 13.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (opportunity == null) Glyph(setup.icon(), 21.dp, tint, 1.8f)
-            else AssetMark(opportunity.symbol, 28.dp)
+            else AssetMark(opportunity.symbol, 30.dp)
             Spacer(Modifier.width(8.dp))
             if (opportunity == null) Heading(setup.name, 20, Modifier.weight(1f))
             else Column(Modifier.weight(1f)) {
@@ -438,7 +438,7 @@ fun MarketsScreen(model: TriggerModel) {
             } else Empty("No results", "Try another name or symbol.", IconArt.Market)
         }
         items(filtered, key = { it.symbol }) { market ->
-            Row(Modifier.fillMaxWidth().clickable { model.chooseMarket(market.symbol) }
+            Row(Modifier.fillMaxWidth().clickable { model.selectMarket(market.symbol) }
                 .padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 AssetMark(market.symbol)

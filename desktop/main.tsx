@@ -31,6 +31,8 @@ import {
 import { Chart, Intro, Logo, Mini, Pattern, Token, Returns, tone } from './Art'
 import { Discovery } from './Discovery'
 import { Trade } from './Trade'
+import { CopyTrade } from './CopyTrade'
+import type { CopyItem } from './copy'
 import { Scorecard, Participation, Indicators, Timeline, RecordSummary, Opportunities } from './Insights'
 import {
   activeSession,
@@ -75,6 +77,7 @@ import '@fontsource-variable/inter'
 import '@fontsource/ibm-plex-mono/latin-400.css'
 import './style.css'
 import './insights.css'
+import './copy.css'
 
 type Modal =
   | {
@@ -95,7 +98,7 @@ type Modal =
     }
   | { type: 'profile'; id: string }
   | { type: 'thread'; item: Setup | Post }
-  | { type: 'trade'; strategy?: Setup; side?: Side }
+  | { type: 'trade'; strategy?: Setup; side?: Side; copy?: CopyItem }
   | { type: 'history'; item: Setup }
   | { type: 'position'; item: Position }
   | { type: 'exit'; item: Position; thesis?: Post }
@@ -147,8 +150,9 @@ function Direction({ side }: { side: string }) {
 function Empty({ children }: { children: ReactNode }) {
   return <div className="empty">{children}</div>
 }
+const copyLanding = window.location.pathname === '/copy'
 function App() {
-  const [symbol, choose] = useState(storage('symbol', 'SOL'))
+  const [symbol, choose] = useState(copyLanding ? 'SOL' : storage('symbol', 'SOL'))
   const [range, period] = useState('1D')
   const [displayedRange, displayRange] = useState('1D')
   const [markets, setMarkets] = useState<Market[]>([])
@@ -159,7 +163,7 @@ function App() {
   const [offline, setOffline] = useState('')
   const [flash, notify] = useState('')
   const [modal, open] = useState<Modal | null>(null)
-  const [tab, setTab] = useState('Strategies')
+  const [tab, setTab] = useState(copyLanding ? 'Copy Trade' : 'Strategies')
   const [saved, setSaved] = useState<string[]>(storage('saved', []))
   const [favOnly, favs] = useState(false)
   const [expanded, enlarge] = useState(false)
@@ -183,6 +187,10 @@ function App() {
   const [emoji, pick] = useState('')
   const [handle, rename] = useState('')
   const col = useRef<HTMLDivElement>(null)
+  const lower = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (tab === 'Copy Trade') lower.current?.scrollIntoView({ block: 'start' })
+  }, [tab, room?.market.symbol])
   const user = session?.user
   const refresh = () => redraw((v) => v + 1)
   const applySession = (s: Session | null) => {
@@ -218,8 +226,9 @@ function App() {
     refresh()
     return s
   }
-  const send = async <T = any,>(action: string, payload: object): Promise<T> => {
+  const send = async <T = any,>(action: string, payload: object, guard?: () => void): Promise<T> => {
     const displayed = await account()
+    guard?.()
     const r = await api<T>(action, displayed, payload)
     if (action === 'post') setDrafts((all) => ({ ...all, [JSON.stringify([displayed.user.id, symbol])]: '' }))
     refresh()
@@ -249,9 +258,9 @@ function App() {
     setProfile(undefined)
     rename(user?.name || '')
   }
-  function select(s: string) {
+  function select(s: string, nextTab = 'Strategies') {
     show(null)
-    setTab('Strategies')
+    setTab(nextTab)
     enlarge(false)
     if (s !== symbol) {
       save('symbol', s)
@@ -261,7 +270,8 @@ function App() {
       setOffline('')
       period('1D')
     }
-    col.current?.scrollTo({ top: 0 })
+    if (s === symbol && nextTab === 'Copy Trade') lower.current?.scrollIntoView({ block: 'start' })
+    else col.current?.scrollTo({ top: 0 })
   }
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -719,7 +729,7 @@ function App() {
     return items.map((m) => (
       <button
         key={m.symbol}
-        onClick={() => select(m.symbol)}
+        onClick={() => select(m.symbol, tab === 'Copy Trade' ? tab : 'Strategies')}
         className={'coinRow ' + (m.symbol === symbol ? 'selected' : '')}
       >
         <Token symbol={m.symbol} />
@@ -821,10 +831,17 @@ function App() {
             <a className="link" href="/seeker" target="_blank" rel="noreferrer">
               Get the Seeker app and watch the demo <ArrowUpRight />
             </a>
-            <b>One room per market</b>
+            <b>Theses and positions</b>
             <p>
               Share a thesis, compare positions and follow the people behind them. Wallet signatures prove
               control of an address. They don’t verify opinions.
+            </p>
+            <b>Copy Trade</b>
+            <p>
+              Compare a sample of public positions from Phoenix and Hyperliquid. Market context comes from
+              CoinGecko. Only the trader can explain their reasons. Each copy opens a separate ticket using
+              your amount at current prices. Hyperliquid is read-only. Live orders require a Phoenix account
+              and your wallet approval. Watching an exit sends an alert and never places a trade.
             </p>
             <b>How trade ideas appear</b>
             <p>
@@ -954,7 +971,7 @@ function App() {
         return display(
           'Notifications',
           <>
-            <p>Follow traders or tap the bell on a setup to get updates here.</p>
+            <p>Follow traders, watch an exit in Copy Trade or tap the bell on a setup for updates.</p>
             {alerts.length ? (
               alerts.map((a) => (
                 <button
@@ -965,7 +982,7 @@ function App() {
                       ? visitExit(a)
                       : a.setupId && a.signalId
                         ? visitSignal(a.symbol, a.setupId, a.signalId)
-                        : select(a.symbol)
+                        : select(a.symbol, a.copyExit ? 'Copy Trade' : 'Strategies')
                   }
                 >
                   <span>
@@ -994,7 +1011,7 @@ function App() {
           'Share ' + symbol + ' positions',
           <>
             <p>
-              Publish the open {symbol} positions in {short(user?.address || '')} to this room. This includes
+              Share the open {symbol} positions in {short(user?.address || '')} with everyone. This includes
               positions opened in other Phoenix apps.
             </p>
             <div className="note">
@@ -1378,13 +1395,13 @@ function App() {
         )
       case 'trade':
         return display(
-          'Trade ' + symbol,
+          (modal.copy ? 'Copy ' : 'Trade ') + symbol,
           room && (
             <Trade
               key={
                 symbol +
                 ':' +
-                modal.strategy?.signalId +
+                (modal.copy?.id ?? modal.strategy?.signalId) +
                 ':' +
                 modal.strategy?.entry +
                 ':' +
@@ -1395,6 +1412,7 @@ function App() {
               market={room.market}
               series={room.chart}
               stale={room.stale || !!offline}
+              copy={modal.copy}
               strategy={modal.strategy}
               latest={room.strategies.find((s) => s.id === modal.strategy?.id)}
               updateSetup={(s) => show({ type: 'trade', strategy: s })}
@@ -1405,7 +1423,9 @@ function App() {
               onDone={() => {
                 show(null)
                 setTab('Positions')
-                notify('Paper position opened')
+                notify(
+                  modal.copy ? 'Paper copy opened · Close manually in Positions' : 'Paper position opened',
+                )
               }}
             />
           ),
@@ -1417,7 +1437,9 @@ function App() {
             {room?.following.length ? (
               room.following.map((uid) => <FollowRow key={uid} id={uid} open={profileOf} session={session} />)
             ) : (
-              <Empty>Open a trader’s profile in the room to follow their theses and trades.</Empty>
+              <Empty>
+                Open a trader’s profile from Theses or Positions to follow their theses and trades.
+              </Empty>
             )}
           </>,
         )
@@ -1470,20 +1492,8 @@ function App() {
       }
     }
   }
-  const community = room && m && (
+  const activity = m && (
     <>
-      <div className="sectionTitle">
-        <h2>{symbol} room</h2>
-        <span className="live">
-          <i /> {room.people.length} {room.people.length === 1 ? 'trader' : 'traders'}
-        </span>
-      </div>
-      <button className="prompt" onClick={() => publish()}>
-        <PenLine />
-        <span>Write a thesis…</span>
-        <Plus />
-      </button>
-      {room.posts.slice(0, 5).map((p) => post(p))}
       <div className="brief">
         <div className="flex">
           <div className="author">
@@ -1551,6 +1561,23 @@ function App() {
           <Empty>No recent Phoenix fills available.</Empty>
         )}
       </div>
+    </>
+  )
+  const community = room && m && (
+    <>
+      <div className="sectionTitle">
+        <h2>{symbol} activity</h2>
+        <span className="live">
+          <i /> {room.people.length} {room.people.length === 1 ? 'trader' : 'traders'}
+        </span>
+      </div>
+      <button className="prompt" onClick={() => publish()}>
+        <PenLine />
+        <span>Write a thesis…</span>
+        <Plus />
+      </button>
+      {room.posts.slice(0, 5).map((p) => post(p))}
+      {activity}
     </>
   )
   return (
@@ -1671,15 +1698,10 @@ function App() {
                   trade={() => openTrade()}
                 />
               </section>
-              <section className="lower">
+              <section className="lower" ref={lower}>
                 <div className="tabs">
-                  {['Strategies', 'Positions', 'Theses', 'Room'].map((t) => (
-                    <button
-                      className={t === 'Room' ? 'roomTab' : ''}
-                      key={t}
-                      aria-pressed={tab === t}
-                      onClick={() => setTab(t)}
-                    >
+                  {['Strategies', 'Positions', 'Theses', 'Copy Trade'].map((t) => (
+                    <button key={t} aria-pressed={tab === t} onClick={() => setTab(t)}>
                       {t}
                       {t === 'Positions' && !!room.positions.length && (
                         <span>{room.positions.filter((p) => !p.closed && !syncDelayed(p)).length}</span>
@@ -1732,9 +1754,7 @@ function App() {
                       </span>
                       {share}
                     </div>
-                    {!room.positions.length && (
-                      <Empty>Share a Phoenix position or open a paper trade to start the room.</Empty>
-                    )}
+                    {!room.positions.length && <Empty>Share a Phoenix position or open a paper trade.</Empty>}
                     {room.positions.map(pos)}
                   </>
                 )}
@@ -1748,9 +1768,26 @@ function App() {
                     ) : (
                       <Empty>Be the first to publish a view on {symbol}.</Empty>
                     )}
+                    <section className="mobileActivity">
+                      <div className="sectionTitle">
+                        <h2>Market activity</h2>
+                      </div>
+                      {activity}
+                    </section>
                   </div>
                 )}
-                {tab === 'Room' && <div className="mobileRoom">{community}</div>}
+                {tab === 'Copy Trade' && (
+                  <CopyTrade
+                    market={m}
+                    session={session}
+                    stale={!fresh}
+                    paused={!!modal}
+                    send={send}
+                    review={(copy) => show({ type: 'trade', copy })}
+                    profile={(id) => show({ type: 'profile', id })}
+                    notify={notify}
+                  />
+                )}
               </section>
             </div>
           ) : offline ? (
@@ -1772,8 +1809,11 @@ function App() {
           {offline || room?.stale ? 'Cached' : m?.mark ? 'Phoenix connected' : 'Connecting to Phoenix'}
         </span>
         <span className="footerText">Solana mainnet</span>
+        <a className="link" href="/demo" target="_blank" rel="noreferrer">
+          Demo <ArrowUpRight />
+        </a>
         <a className="link" href="/seeker" target="_blank" rel="noreferrer">
-          Get Seeker app <ArrowUpRight />
+          Seeker app <ArrowUpRight />
         </a>
         <Credit />
         <button className="link" onClick={() => show({ type: 'about' })}>

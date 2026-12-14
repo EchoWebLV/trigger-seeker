@@ -163,10 +163,11 @@ private fun Content(model: TriggerModel, page: Page) {
             val p = page.position
             PositionScreen(model, p.latestDetails(room?.positions.orEmpty(), model.profiles[p.author.id]?.positions.orEmpty()))
         }
-        is Page.Trade -> TradeScreen(model, page.setup)
+        is Page.Trade -> TradeScreen(model, page.setup, page.source)
         is Page.Home -> when {
             page.tab == Tab.Profile -> ProfileScreen(model, model.user)
             page.tab == Tab.Explore -> OpportunitiesScreen(model)
+            page.tab == Tab.CopyTrade -> CopyTradeScreen(model)
             room == null && model.failure == null -> Loading()
             room == null -> SettingsScreen(model, onboarding = true)
             page.tab == Tab.Market -> MarketScreen(model, room)
@@ -184,6 +185,16 @@ private fun TopBar(model: TriggerModel) {
         if (page is Page.Home) {
             Brand()
             Spacer(Modifier.weight(1f))
+            val profile = page.tab == Tab.Profile
+            Row(Modifier.heightIn(min = 46.dp).clip(CircleShape)
+                .clickable(enabled = !model.busy, role = Role.Button) { model.home(Tab.Profile) }
+                .padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                val account = model.user
+                if (account == null) Glyph(IconArt.Profile, 18.dp)
+                else Avatar(account, 23.dp)
+                Text("Profile", fontSize = 14.sp, color = if (profile) PaperWhite else Muted, fontWeight = Strong)
+            }
             Box {
                 TappableIcon(IconArt.Bell, "Alerts") { model.open(Page.Inbox) }
                 if (model.hasUnread) Box(Modifier.align(Alignment.TopEnd).padding(10.dp).size(7.dp)
@@ -204,7 +215,7 @@ private fun TopBar(model: TriggerModel) {
                 is Page.Strategy -> "${model.symbol} setup"
                 is Page.Thesis -> "${page.post.symbol} thesis"
                 is Page.Details -> "${page.position.symbol} position"
-                is Page.Trade -> "Trade ${model.symbol}"
+                is Page.Trade -> if (page.source == null) "Trade ${model.symbol}" else "Copy ${model.symbol} · ${page.source.side}"
             }
             Text(title, Modifier.weight(1f), fontSize = 19.sp, fontWeight = Strong)
             if (page != Page.Settings && page !is Page.Trade && page != Page.Write)
@@ -218,7 +229,7 @@ private fun Tabs(active: Tab, onTab: (Tab) -> Unit) {
     val haptic = LocalHapticFeedback.current
     Rule()
     Row(Modifier.fillMaxWidth()) {
-        Tab.entries.forEach { tab ->
+        Tab.entries.filterNot { it == Tab.Profile }.forEach { tab ->
             val selected = active == tab
             val tint by animateColorAsState(if (selected) PaperWhite else Color(0xFF909090), tween(175))
             Column(Modifier.weight(1f).clickable(role = Role.Tab) {
@@ -230,11 +241,13 @@ private fun Tabs(active: Tab, onTab: (Tab) -> Unit) {
                     Tab.Market -> IconArt.Market
                     Tab.Explore -> IconArt.Explore
                     Tab.Theses -> IconArt.Voices
+                    Tab.CopyTrade -> IconArt.Copy
                     Tab.Positions -> IconArt.Positions
                     Tab.Profile -> IconArt.Profile
                 }, 23.dp, tint, if (selected) 2f else 1.6f)
                 Gap(4.dp)
-                Text(tab.title, color = tint, fontSize = 12.sp, fontWeight = if (selected) Strong else FontWeight.Normal)
+                Text(tab.title, color = tint, fontSize = 12.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    lineHeight = 14.sp, fontWeight = if (selected) Strong else FontWeight.Normal)
             }
         }
     }

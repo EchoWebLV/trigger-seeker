@@ -117,7 +117,14 @@ data class Order(
 fun JSONObject.checkedOrder(
     expectedAddress: String, expectedSymbol: String, requested: Setup, amount: Double,
     now: Long = System.currentTimeMillis(),
+): Order = checkedOrder(expectedAddress, expectedSymbol, requested.side,
+    Levels(requested.entry, requested.stop, requested.target), amount, now)
+
+internal fun JSONObject.checkedOrder(
+    expectedAddress: String, expectedSymbol: String, expectedSide: String, requested: Levels, amount: Double,
+    now: Long = System.currentTimeMillis(),
 ): Order {
+    require(requested.valid(expectedSide)) { REJECT }
     val quote = Order(
         getString("transaction"), getString("address"), getString("symbol"), getString("side"),
         getDouble("size"), getDouble("usd"), getDouble("fee"), getDouble("entry"), getDouble("stop"),
@@ -126,7 +133,7 @@ fun JSONObject.checkedOrder(
         getString("targetTicks").toLong(), getString("baseLots").toLong(),
     )
     with(quote) {
-        require(address == expectedAddress && symbol == expectedSymbol && side == requested.side) { REJECT }
+        require(address == expectedAddress && symbol == expectedSymbol && side == expectedSide) { REJECT }
         require(listOf(size, usd, entry, stop, target).all { it.isFinite() && it > 0 }) { REJECT }
         require(fee.isFinite() && fee >= 0 && usd <= amount + 1e-6 && abs(usd - size * entry) < 1e-6) { REJECT }
         val rounding = if (side == "Long") RoundingMode.FLOOR else RoundingMode.CEILING

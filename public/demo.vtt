@@ -1,161 +1,164 @@
 WEBVTT
 
-00:00:00.680 --> 00:00:02.123
-A trader posts a call.
+00:00:00.650 --> 00:00:03.050
+Someone posts a large Solana trade.
 
-00:00:02.123 --> 00:00:03.565
-You can see the entry.
+00:00:03.050 --> 00:00:06.003
+By the time you see it, the price has
+moved.
 
-00:00:03.565 --> 00:00:05.861
-But would you know if they got out?
+00:00:06.003 --> 00:00:08.157
+Is the trade even open anymore?
 
-00:00:05.861 --> 00:00:08.221
-That's the question Trigger answers.
+00:00:08.157 --> 00:00:10.925
+Trigger lets you check before you
+decide.
 
-00:00:10.555 --> 00:00:12.765
-Here is a fresh Android install.
+00:00:12.858 --> 00:00:14.857
+Open Copy Trade in a browser.
 
-00:00:12.765 --> 00:00:16.771
-Trigger opens the wallet, which
-verifies the app's domain.
+00:00:14.857 --> 00:00:17.947
+These are sampled public positions
+from Phoenix
 
-00:00:16.771 --> 00:00:21.191
-I'm using Solana Mobile's test
-wallet to sign one login message.
+00:00:17.947 --> 00:00:19.764
+on Solana and Hyperliquid.
 
-00:00:21.191 --> 00:00:22.158
-No funds move.
+00:00:19.764 --> 00:00:21.461
+A long looks for a rise.
 
-00:00:24.513 --> 00:00:28.923
-Back in Trigger, I can see Solana's
-spot chart, alongside funding
+00:00:21.461 --> 00:00:23.217
+A short looks for a fall.
 
-00:00:28.923 --> 00:00:31.025
-and open interest from Phoenix.
+00:00:25.150 --> 00:00:27.537
+Compare the trader's average entry
+with
 
-00:00:31.025 --> 00:00:34.824
-If the market has no active setup, I
-can watch and wait.
+00:00:27.537 --> 00:00:29.647
+today's spot price from CoinGecko.
 
-00:00:37.180 --> 00:00:40.052
-A ticker can belong to more than one
-token.
+00:00:29.647 --> 00:00:31.978
+The gap shows how far price has moved.
 
-00:00:40.052 --> 00:00:44.594
-I can check the exact mint,
-liquidity, and twenty four hour
-activity
+00:00:31.978 --> 00:00:34.643
+It doesn't tell you what that trader
+earned.
 
-00:00:44.594 --> 00:00:46.932
-with CoinGecko's onchain pool data.
+00:00:36.567 --> 00:00:39.286
+When we know the opening time, we
+check the
 
-00:00:46.932 --> 00:00:49.470
-Discovery stays separate from
-trading.
+00:00:39.286 --> 00:00:41.021
+market before that moment.
 
-00:00:51.805 --> 00:00:56.425
-Across twenty supported markets,
-Trigger uses CoinGecko prices and
+00:00:41.021 --> 00:00:43.393
+Otherwise we show current conditions.
 
-00:00:56.425 --> 00:00:58.315
-volume to calculate setups.
+00:00:43.393 --> 00:00:46.690
+Only a trader's own post can explain
+their reasoning.
 
-00:00:58.315 --> 00:01:02.655
-I can inspect the technical
-reasoning and a thirty day replay,
+00:00:48.608 --> 00:00:51.068
+Watch exit follows a single position.
 
-00:01:02.655 --> 00:01:05.105
-including losses and assumed costs.
+00:00:51.068 --> 00:00:53.228
+Trigger checks the source again.
 
-00:01:07.472 --> 00:01:11.837
-Here I can move the stop or target,
-and enter a dollar risk budget
+00:00:53.228 --> 00:00:56.948
+If the exchange stops responding, we
+wait for confirmation
 
-00:01:11.837 --> 00:01:13.159
-to recalculate size.
+00:00:56.948 --> 00:00:58.988
+instead of announcing an exit.
 
-00:01:13.159 --> 00:01:15.011
-Actual losses can be larger.
+00:01:00.900 --> 00:01:03.443
+I'll practice with twenty five
+dollars.
 
-00:01:15.011 --> 00:01:19.376
-A live Phoenix order needs a
-separate review and wallet
-signature.
+00:01:03.443 --> 00:01:05.690
+This copies the direction once, at
 
-00:01:21.722 --> 00:01:25.446
-This trader attached a paper
-position to a public thesis.
+00:01:05.690 --> 00:01:07.583
+the current simulated price.
 
-00:01:25.446 --> 00:01:29.627
+00:01:07.583 --> 00:01:08.943
+There's no deposit.
+
+00:01:08.943 --> 00:01:11.367
+A live Phoenix order needs a separate
+
+00:01:11.367 --> 00:01:13.201
+review and wallet approval.
+
+00:01:15.108 --> 00:01:17.148
+Here's my simulated position.
+
+00:01:17.148 --> 00:01:19.311
+It stays open until I close it.
+
+00:01:19.311 --> 00:01:22.648
+A trader changing their mind never
+moves my money.
+
+00:01:24.567 --> 00:01:26.447
+Here's a second demo account.
+
+00:01:26.447 --> 00:01:29.808
+Their paper trade is attached to a
+thesis about Solana.
+
+00:01:29.808 --> 00:01:33.569
 I can read what would change their
-mind, open their profile, and
+mind and follow the trader.
 
-00:01:29.627 --> 00:01:30.411
-follow them.
+00:01:35.483 --> 00:01:38.572
+The second account just closed its
+simulation.
 
-00:01:30.411 --> 00:01:34.396
-Paper results and shared Phoenix
-positions are kept separate.
+00:01:38.572 --> 00:01:42.464
+In notifications I can open that
+exact exit, see the result
 
-00:01:36.763 --> 00:01:41.180
-For the demo, I open a separate
-paper position in the same market.
+00:01:42.464 --> 00:01:44.873
+and read the original thesis again.
 
-00:01:41.180 --> 00:01:44.726
-Following someone never lets them
-control my account.
+00:01:46.775 --> 00:01:49.224
+My own practice position is still
+here.
 
-00:01:44.726 --> 00:01:47.269
-I decide my own size and when to
-exit.
+00:01:49.224 --> 00:01:51.274
+I decide to close it separately.
 
-00:01:49.638 --> 00:01:53.571
-I'll enable live alerts for the next
-hour and return to the home
+00:01:51.274 --> 00:01:54.007
+The position history keeps the source
+and my
 
-00:01:53.571 --> 00:01:54.002
-screen.
+00:01:54.007 --> 00:01:55.659
+own entry for comparison.
 
-00:01:54.002 --> 00:01:58.180
-Trigger checks for updates every
-twenty seconds during this session.
+00:01:57.567 --> 00:02:00.287
+Strategies uses CoinGecko prices and
 
-00:01:58.180 --> 00:01:59.594
-I can stop it any time.
+00:02:00.287 --> 00:02:03.008
+volume to identify potential setups.
 
-00:02:01.930 --> 00:02:05.042
-The other account just closed its
-paper position.
+00:02:03.008 --> 00:02:07.361
+I can review a historical replay,
+including losses, or check
 
-00:02:05.042 --> 00:02:07.710
-Here's the actual notification on
-Android.
+00:02:07.361 --> 00:02:11.511
+liquidity for smaller Solana tokens
+before going further.
 
-00:02:07.710 --> 00:02:11.203
-Tapping it takes me straight to the
-trade that changed.
+00:02:13.442 --> 00:02:14.791
+See what is open.
 
-00:02:13.555 --> 00:02:18.251
-I can compare their entry, exit and
-result with the original thesis.
+00:02:14.791 --> 00:02:16.719
+Understand what's changed.
 
-00:02:18.251 --> 00:02:20.737
-Below it, my position is still open.
+00:02:16.719 --> 00:02:19.226
+Follow the exit, or practice first.
 
-00:02:20.737 --> 00:02:24.950
-I can review it myself, even after
-the other trader has left.
-
-00:02:27.305 --> 00:02:29.948
-Trigger brings the whole trade into
-view.
-
-00:02:29.948 --> 00:02:34.202
-What traders shared, why they took
-the position, and when they got
-
-00:02:34.202 --> 00:02:34.459
-out.
-
-00:02:34.459 --> 00:02:36.264
-Try it on Seeker or desktop.
+00:02:19.226 --> 00:02:23.404
+You can try Trigger in a browser
+right now, without a wallet.

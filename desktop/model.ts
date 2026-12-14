@@ -119,6 +119,7 @@ export type Profile = {
   following: boolean
 }
 export type Alert = {
+  copyExit?: boolean
   authorId?: string
   positionId?: string
   setupId?: string
@@ -236,7 +237,9 @@ export async function api<T>(path: string, displayed: Session | null, body?: obj
       save('session', null)
       window.dispatchEvent(new Event('triggerSessionChanged'))
     }
-    throw Error((await res.json().catch(() => ({}))).error || 'Could not reach Trigger')
+    throw Object.assign(Error((await res.json().catch(() => ({}))).error || 'Could not reach Trigger'), {
+      status: res.status,
+    })
   }
   const result = await res.json()
   if (path !== 'logout') assertSession(displayed)

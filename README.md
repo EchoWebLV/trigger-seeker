@@ -1,26 +1,48 @@
 # Trigger
 
-**Is the trader still in?** Trigger lets you follow a trade from its original thesis to the exit. On Seeker, an exit notification takes you back to the exact position, the trader’s reasoning and your own open positions in that market.
+**Is the trader still in?** Check whether a position is still open, compare the entry with today's price and watch for an exit. Try the same direction with a simulated trade in your browser.
 
-[Install the signed APK](https://github.com/EchoWebLV/trigger-seeker/releases/download/v1.1.0/Trigger-Seeker.apk) · [Open the desktop app](https://trigger-production-5dc72541.up.railway.app/) · [Watch the demo](https://trigger-production-5dc72541.up.railway.app/seeker) · [Download MP4](https://github.com/EchoWebLV/trigger-seeker/releases/download/v1.1.0/Trigger-Demo.mp4) · [Release and checksum](https://github.com/EchoWebLV/trigger-seeker/releases/tag/v1.1.0)
+[Try Copy Trade](https://trigger-production-5dc72541.up.railway.app/copy) · [Watch the demo](https://trigger-production-5dc72541.up.railway.app/demo) · [Explore markets](https://trigger-production-5dc72541.up.railway.app/) · [Download MP4](https://github.com/EchoWebLV/trigger-seeker/releases/download/v1.2.0/Trigger-Demo.mp4) · [Release and checksum](https://github.com/EchoWebLV/trigger-seeker/releases/tag/v1.2.0)
 
-Built for [Long Tail, Seeker Mobile Apps](https://superteam.fun/earn/listing/long-tail-seeker-mobile-apps-with-coingecko-data/). The desktop client is a companion to the native Android entry. Trigger was built for the hackathon in December 2026 using the official Solana Mobile Kotlin Compose starter.
+Built for [Long Tail, Consumer Apps with CoinGecko Data](https://superteam.fun/earn/listing/long-tail-consumer-apps-with-coingecko-data/) in December 2026. Trigger's new Copy Trade feature connects a sample of public positions from Phoenix and Hyperliquid to CoinGecko market context, an independent simulation and an exit watch. The browser handles the full practice flow. The native Android app is optional.
 
-<p>
-<img src="docs/market.png" alt="SOL market on Seeker" width="23%">
-<img src="docs/pools.png" alt="Solana pool discovery" width="23%">
-<img src="docs/ticket.png" alt="A simulated ticket with editable risk levels" width="23%">
-<img src="docs/exit.png" alt="Review the original thesis, exit and remaining position" width="23%">
-</p>
+![Trigger on the web with SOL positions, price gaps and a paper thesis](docs/copy-trade.png)
 
-## Try it on your phone
+## Try it in a minute
+
+1. Open [SOL Copy Trade](https://trigger-production-5dc72541.up.railway.app/copy) in any modern browser. No wallet, install or deposit is needed to practice. A guest profile is created on your first action. Paper trades and posts are public.
+2. Pick a position. Long means a bet on a rise, short on a fall. The big dollar figure is the size of the position. It tells you nothing about the trader's profit or confidence.
+3. Compare **Avg. entry** with **Spot now**. The price gap is today's CoinGecko spot price divided by the trader's average entry, minus one. For example, an entry of $100 and a spot price of $105 give a +5% gap. This says nothing about leverage, fees or the trader's actual return.
+4. Choose **Watch exit** for a notification, or **Copy trade** to open a ticket. Keep **Paper trade** selected and enter your own amount. The copy uses the same direction once. A source change can require a fresh review. The simulation fills at the current server spot price and you choose when to close it in **Positions**.
+5. Check **SOL → Theses** for the labeled demo. Open the linked position to see its outcome. To reproduce an exit notification immediately, use a second browser profile to open a paper position and attach it to a thesis. Follow that profile from the first browser. Close the second profile's trade, then open the alert in **Notifications**.
+
+## How to read the four tabs
+
+| Tab | What it shows |
+| --- | --- |
+| Strategies | Setups derived from CoinGecko prices and volume, with entry, stop, target and a historical replay. |
+| Positions | Trades people shared in Trigger, including labeled simulations and verified Phoenix positions. |
+| Theses | Traders' own posts, trade links, replies and reactions. Market activity adds recent Phoenix fills and a market summary. |
+| Copy Trade | Sampled open positions, venue filters, price gaps, market context, exit watches and a paper-first one-time ticket. |
+
+## Where the copy data comes from
+
+- **Solana and Phoenix.** Trigger samples [Phoenix fills](https://docs.phoenix.trade/api/exchange/get-market-fills.md), looks up confirmed transactions on Solana, checks the program and market, resolves the trader authority and queries the open position. Only supported orders and primary trader accounts with complete records qualify. Fresh shared positions can also appear. A trade fill alone does not establish a current position.
+- **Hyperliquid.** Recent public trades identify candidate wallets. The [perpetuals account snapshot](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/info-endpoint/perpetuals) verifies the side, size and average entry. This integration is read-only. The snapshot lacks a stable per-trade identifier and opening time. A wallet closing and reopening in the same direction between checks can appear continuous.
+- **CoinGecko.** The app compares each entry to live spot. With a known opening time and 25 consecutive hourly samples available before entry, it describes the preceding 24-hour price move and compares rolling volume with its prior average. Otherwise the card shows current context or a data gap. A separately labeled thesis appears only for an exact match to the wallet owner's linked Phoenix position. No model guesses why a position exists. It could be part of a hedge.
+- **Coverage.** A scan shows up to eight sampled positions per venue plus those you watch. Unavailable venues, provider limits and tokens with no recent qualifying trades can leave a market empty. Size ranks the sample and does not rank skill. The service rechecks watched positions in bounded batches. Missing discovery or an outage cannot trigger an exit. A confirmed close or reversal ends the watch. Notifications can lag and the source can change between checks.
+- **Your decision.** A changed side, changed size or changed average requires a new review. A copy never mirrors later orders. A live trade on Phoenix is a separate Solana order with your own size, entry and exits. Trigger requires a fresh source check, a simulation, a risk review and explicit wallet approval. Orders can fail to fill. No live Hyperliquid orders, delegated signing or automatic exits based on other traders.
+
+## Optional Android companion
+
+[Install the signed APK](https://github.com/EchoWebLV/trigger-seeker/releases/latest/download/Trigger-Seeker.apk) · [Phone setup](https://trigger-production-5dc72541.up.railway.app/seeker) · [Android source](seeker/)
 
 1. Download **Trigger-Seeker.apk** on Android 8 or later. Open the download and follow the Android installation prompts. This release uses the hosted HTTPS service. No cable or computer is required.
-2. Open **Profile → Connect wallet**. Review the wallet authorization and sign the Trigger login message. No payment, funded account or trade is needed to sign in. The demo uses an Android emulator with Solana Mobile’s Fake Wallet. A guest can also explore and paper trade.
+2. Open **Profile → Connect wallet**. Review the wallet authorization and sign the Trigger login message. No payment, funded account or trade is needed to sign in. A guest can also explore and paper trade.
 3. In **SOL → Theses**, open the labeled paper demo to see its linked outcome. Tap an author to follow future activity. **Alerts → Device alerts → Start for 1 hour** enables 20-second checks with an ongoing Android notification and a stop control. Normal background checks use Android scheduling and can be delayed.
 4. To reproduce a fresh exit, use two separate demo accounts. Open a paper trade on desktop, attach it to a thesis and follow that author from the phone. Close the desktop paper position. Tap the exit alert on the phone and inspect the original thesis. A follow never copies or closes your own position.
 
-Version 1.1.0 has a dedicated signing certificate. Android cannot install it over the old locally signed debug build. Save any guest-session information you need before deciding to remove a debug build. Local test data stays separate from the public service. The hosted app uses public profiles. Paper positions and posts are public. Sharing a Phoenix position also discloses associated wallet activity for that symbol.
+Version 1.2.0 uses the same dedicated signing certificate as 1.1.0. Android cannot install it over the old locally signed debug build. Save any guest-session information you need before deciding to remove a debug build. Local test data stays separate from the public service. The hosted app uses public profiles. Paper positions and posts are public. Sharing a Phoenix position also discloses associated wallet activity for that symbol.
 
 ## How CoinGecko API is used
 
@@ -38,7 +60,7 @@ The phone app is Kotlin and Jetpack Compose. Seeker Connect uses the available w
 - In a selected ticket, drag either TP or SL. Use the number fields or arrow keys on desktop. **Dollar risk** sets a target loss at the stop. Size equals risk times entry divided by the stop distance, rounded down to cents. Review dollar gain and loss before confirming. The estimate excludes slippage, fees, gaps and funding. Actual losses can exceed it. Edits change your order only.
 - Open a paper position. Select it in Positions, write a thesis and attach the trade. A second account can comment, react and follow. Close the simulation and revisit the original post to see the outcome.
 - On Seeker, add the **Trigger** widget from the home screen and enable **Device alerts** in Alerts. Public lock-screen signals are a separate opt-in. The widget and signal alerts recheck the selected signal and open a prefilled ticket. Old links cannot trade a replacement signal.
-- The room lists participants who shared positions or wrote a thesis. The separate recent fills panel on desktop shows public Phoenix activity across the venue. Neither the app nor the API populates rooms with sample traders.
+- The market activity panel shows public Phoenix fills separately from posts and shared positions. Only explicitly labeled paper examples were posted for the demo.
 
 ## Run from source
 
@@ -53,7 +75,7 @@ npm run build
 npm start
 ```
 
-Open [Trigger](http://127.0.0.1:8787/). The service binds to loopback by default. On macOS, `npm run mac` builds an ad hoc signed launcher beside a folder named `Trigger`. This requires Apple Command Line Tools. For local testing, keep the server key in your own private `.env`. For frontend development run `npm run dev` beside the API and use `http://127.0.0.1:5173`.
+Open [Copy Trade](http://127.0.0.1:8787/copy) or [Markets](http://127.0.0.1:8787/). The service binds to loopback by default. On macOS, `npm run mac` builds an ad hoc signed launcher beside a folder named `Trigger`. This requires Apple Command Line Tools. For local testing, keep the server key in your own private `.env`. For frontend development run `npm run dev` beside the API and use `http://127.0.0.1:5173`.
 
 | Variable | Use |
 | --- | --- |
@@ -118,7 +140,8 @@ npm run e2e
 node scripts/check-wallet.mjs
 node scripts/check-cards.mjs
 node scripts/check-insights.mjs
+node scripts/check-copy.mjs
 node --experimental-strip-types scripts/check-phoenix.mjs
 ```
 
-The two live card checks need at least one active setup. A real quote change during a run can legitimately prevent submission. These tests use no seeded signals. To inspect coverage of all 20 markets on the main local service, use `node scripts/check-markets.mjs` with that service on port 8787. The final command above uses public network reads and unsigned simulation on a fresh, unfunded address. Tests never request a real wallet’s private key. See [API contract](API.md), [Android details](seeker/README.md) and [acknowledgements](NOTICE.md).
+The live card checks need at least one active setup. The copy flow needs an available SOL position which remains open and unchanged through review. A real quote change during a run can legitimately prevent submission. These tests use no seeded signals. To inspect coverage of all 20 markets on the main local service, use `node scripts/check-markets.mjs` with that service on port 8787. The final command above uses public network reads and unsigned simulation on a fresh, unfunded address. Tests never request a real wallet’s private key. See [API contract](API.md), [Android details](seeker/README.md) and [acknowledgements](NOTICE.md).

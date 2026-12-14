@@ -1,0 +1,122 @@
+{
+  "SOL": {
+    "id": "solana",
+    "file": "SOL.png",
+    "source": "https://coin-images.coingecko.com/coins/images/4128/large/solana.png?1718769756",
+    "sha256": "78ee4d656f4f152a90d733f4eaaa4e1685e25bc654087acdb62bfe494d668976"
+  },
+  "BTC": {
+    "id": "bitcoin",
+    "file": "BTC.png",
+    "source": "https://coin-images.coingecko.com/coins/images/1/large/bitcoin.png?1696501400",
+    "sha256": "1eb4e75d64a76a5d1fba301715ae227c683b34e8f75291670cdf7ae2a59de86f"
+  },
+  "ETH": {
+    "id": "ethereum",
+    "file": "ETH.png",
+    "source": "https://coin-images.coingecko.com/coins/images/279/large/ethereum.png?1696501628",
+    "sha256": "d90e937d915ab0c865ff6e335361386c56524d4d33fb66f2f04defe1500082eb"
+  },
+  "HYPE": {
+    "id": "hyperliquid",
+    "file": "HYPE.jpg",
+    "source": "https://coin-images.coingecko.com/coins/images/50882/large/hyperliquid.jpg?1729431300",
+    "sha256": "83dc5d30805ef25dab066f2ee2f37b98e8d965a98ed6801aae67e344961f4387"
+  },
+  "JUP": {
+    "id": "jupiter-exchange-solana",
+    "file": "JUP.png",
+    "source": "https://coin-images.coingecko.com/coins/images/34188/large/jup.png?1704266489",
+    "sha256": "e220edacf548d1dac6a10bafcecdb0e5c55991138605b530af1c02c2d73baa9b"
+  },
+  "SKR": {
+    "id": "seeker",
+    "file": "SKR.jpg",
+    "source": "https://coin-images.coingecko.com/coins/images/70974/large/seeker-logo.jpg?1764922774",
+    "sha256": "677c2f7b943a03e60c310c477ab400fdfce10d0cc4c74b842f433af43e4debab"
+  },
+  "PUMP": {
+    "id": "pump-fun",
+    "file": "PUMP.jpg",
+    "source": "https://coin-images.coingecko.com/coins/images/67164/large/pump.jpg?1751949376",
+    "sha256": "5f836ab6c463f4ae31d40c21c850ff14df73b9a8950ea736bf141fd797fea028"
+  },
+  "RAY": {
+    "id": "raydium",
+    "file": "RAY.jpg",
+    "source": "https://coin-images.coingecko.com/coins/images/13928/large/PSigc4ie_400x400.jpg?1696513668",
+    "sha256": "0f8ad2491e7ec7d4e4a99a01cdffa15e0f996949866e80b29d62d8b0d95f24ad"
+  },
+  "JTO": {
+    "id": "jito-governance-token",
+    "file": "JTO.png",
+    "source": "https://coin-images.coingecko.com/coins/images/33228/large/jto.png?1701137022",
+    "sha256": "43cf1567c7aeefc471dc820ca629ca5c3951e0139c5a24c45af92a724e034d8d"
+  },
+  "SUI": {
+    "id": "sui",
+    "file": "SUI.png",
+    "source": "https://coin-images.coingecko.com/coins/images/26375/large/sui-ocean-square.png?1727791290",
+    "sha256": "0ee671f74cdc25b815784e56d7048c2cb7c3fdf245907df5580738ccb5a3fb67"
+  },
+  "DOGE": {
+    "id": "dogecoin",
+    "file": "DOGE.png",
+    "source": "https://coin-images.coingecko.com/coins/images/5/large/dogecoin.png?1696501409",
+    "sha256": "dfd796d328361fe576c6cffe68b37eebcc32697c769356429b83e38d1bc122c5"
+  },
+  "XRP": {
+    "id": "ripple",
+    "file": "XRP.png",
+    "source": "https://coin-images.coingecko.com/coins/images/44/large/xrp-symbol-white-128.png?1696501442",
+    "sha256": "3672b3785d85e582ef497a6588dbe75cef4c60f982f678549f309fe784400a2b"
+  },
+  "LINK": {
+    "id": "chainlink",
+    "file": "LINK.png",
+    "source": "https://coin-images.coingecko.com/coins/images/877/large/Chainlink_Logo_500.png?1760023405",
+    "sha256": "191802e85520793ab9ce22367d36aacd56dd2067b0e5db8daf83216694673ddd"
+  },
+  "AVAX": {
+    "id": "avalanche-2",
+    "file": "AVAX.png",
+    "source": "https://coin-images.coingecko.com/coins/images/12559/large/Avalanche_Circle_RedWhite_Trans.png?1696512369",
+    "sha256": "1a66b294ff06fde6dfddee7b700b4dc1a6e54ff9e38b3b42ce2458c68b84301c"
+  },
+  "ZEC": {
+    "id": "zcash",
+    "file": "ZEC.png",
+    "source": "https://coin-images.coingecko.com/coins/images/486/large/Brandmark-Yellow_%281%29.png?1785810558",
+    "sha256": "986527ef2114e02c1018ecf772beee5c7e46eee4d6ffa35eb72dada86ea73902"
+  },
+  "FARTCOIN": {
+    "id": "fartcoin",
+    "file": "FARTCOIN.jpg",
+    "source": "https://coin-images.coingecko.com/coins/images/50891/large/fart.jpg?1729503972",
+    "sha256": "bdbe282097b8142c522a79a59940cd061774bb01e960c13849fe17f668eb4b36"
+  },
+  "TAO": {
+    "id": "bittensor",
+    "file": "TAO.jpg",
+    "source": "https://coin-images.coingecko.com/coins/images/28452/large/ARUsPeNQ_400x400.jpeg?1696527447",
+    "sha256": "21f1d1c924f99e88aae02475431cc46dcf734ab426ad27ae235bf0d77e35eaa3"
+  },
+  "AAVE": {
+    "id": "aave",
+    "file": "AAVE.png",
+    "source": "https://coin-images.coingecko.com/coins/images/12645/large/aave-token-round.png?1720472354",
+    "sha256": "7ad5bcef2935069bff0dc7329dd8d4300a7893483a647accb75d6a55c9f30feb"
+  },
+  "NEAR": {
+    "id": "near",
+    "file": "NEAR.jpg",
+    "source": "https://coin-images.coingecko.com/coins/images/10365/large/near.jpg?1696510367",
+    "sha256": "ebbdcfe1f67279e0bd590d3032f0807ce4113d0f7c17834680591153da6f7a11"
+  },
+  "ORCA": {
+    "id": "orca",
+    "file": "ORCA.png",
+    "source": "https://coin-images.coingecko.com/coins/images/17547/large/Orca_Logo.png?1696517083",
+    "sha256": "a4dbdcd2d7e017115c278df959f41d6b16975397a156893862c753d6c8922726"
+  }
+}

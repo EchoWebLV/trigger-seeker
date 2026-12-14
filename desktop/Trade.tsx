@@ -1,12 +1,15 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { currentSource, currentSpot, type CopyItem } from './copy'
 import { ExitChart, Projection } from './ExitChart'
 import { riskSize, validLevels, requireFreshMark } from './risk'
 import { ArrowUpRight, ShieldCheck } from 'lucide-react'
 import {
   api,
   assertSession,
+  levelPrice,
   number,
   price,
+  short,
   sendOrder,
   storage,
   save,
@@ -21,12 +24,13 @@ type Props = {
   series: [number, number][]
   market: Market
   stale: boolean
+  copy?: CopyItem
   strategy?: Setup
   latest?: Setup
   updateSetup: (s: Setup) => void
   initialSide?: Side
   session: Session | null
-  send: <T>(path: string, body: object) => Promise<T>
+  send: <T>(path: string, body: object, guard?: () => void) => Promise<T>
   onWallet: () => void
   onDone: () => void
 }
@@ -34,6 +38,7 @@ export function Trade({
   market: m,
   series,
   stale,
+  copy,
   strategy,
   latest,
   updateSetup,
@@ -44,7 +49,11 @@ export function Trade({
   onDone,
 }: Props) {
   const mounted = useRef(false)
-  useEffect(() => {
+  const marketState = useRef({ m, stale })
+  useLayoutEffect(() => {
+    marketState.current = { m, stale }
+  }, [m, stale])
+  useLayoutEffect(() => {
     mounted.current = true
     return () => {
       mounted.current = false
@@ -62,7 +71,8 @@ export function Trade({
       strategy.target !== latest.target ||
       strategy.stop !== latest.stop)
   const [mode, choose] = useState<'paper' | 'phoenix'>('paper')
-  const [side, direct] = useState<Side>(strategy?.side || initialSide || 'Long')
+  const [side, direct] = useState<Side>(copy?.side || strategy?.side || initialSide || 'Long')
+  const [sourceRejected, rejectSource] = useState(false)
   const [order, amount] = useState('100')
   const [riskMode, setRiskMode] = useState(false)
   const [budget, setBudget] = useState('5')
@@ -89,6 +99,7 @@ export function Trade({
   const invalid = exits && !validLevels(side, reference, +stop, +target)
   const oversized = usd < 1 || usd > (live ? 100000 : 1000000) || !Number.isFinite(usd)
   const params = {
+    ...(copy ? { copyId: copy.id } : {}),
     ...(risk ? { riskUsd: +budget } : {}),
     ...(strategy
       ? {
@@ -112,10 +123,25 @@ export function Trade({
   }
   const remaining = preview ? Math.max(0, Math.floor((preview.expires - time) / 1000)) : 0
   useEffect(() => {
-    if (!preview) return
-    const id = setInterval(() => tick(Date.now()), 500)
+    if (!preview && !copy) return
+    const id = setInterval(() => tick(Date.now()), preview ? 500 : 1000)
     return () => clearInterval(id)
-  }, [preview])
+  }, [preview, copy])
+  const copyExpired = !!copy && (sourceRejected || !currentSource(copy, m.symbol))
+  const priceStale =
+    stale ||
+    (!!copy &&
+      (!navigator.onLine ||
+        !currentSpot(m) ||
+        (live && !(m.mark > 0 && Math.abs(Date.now() - m.markTime) < 20000))))
+  function requireActiveReview() {
+    if (!mounted.current) throw Error('The review was closed.')
+    if (!copy) return
+    const { m: market, stale: delayed } = marketState.current
+    if (sourceRejected || copy.side !== side || !currentSource(copy, market.symbol))
+      throw Error('Choose a fresh position from Copy Trade.')
+    if (delayed || !navigator.onLine || !currentSpot(market)) throw Error('Waiting for fresh prices.')
+  }
   function switchSide(d: Side) {
     if (d !== side) {
       cut(target)
@@ -124,24 +150,42 @@ export function Trade({
     }
   }
   async function submit() {
-    if (busy || changed || stale || invalid || oversized) return
+    if (busy || changed || priceStale || copyExpired || invalid || oversized) return
     setBusy(true)
     warn('')
     try {
+      requireActiveReview()
       if (!live) {
-        await send('paper', {
-          symbol: m.symbol,
-          side,
-          usd: +usd,
-          ...(strategy ? { ...params, stop: +stop, target: +target } : {}),
-        })
-        onDone()
+        await send(
+          'paper',
+          {
+            symbol: m.symbol,
+            side,
+            usd: +usd,
+            ...(copy ? { copyId: copy.id } : {}),
+            ...(strategy ? { ...params, stop: +stop, target: +target } : {}),
+          },
+          requireActiveReview,
+        )
+        if (mounted.current) onDone()
       } else if (!user?.address) onWallet()
       else if (preview && remaining) {
         if (!approved) throw Error('Please confirm the risk first.')
         const fresh = await api<import('./model').Room>('room/' + m.symbol + '?range=1M', session)
         if (!mounted.current) return
         requireFreshMark(preview, fresh.market)
+        if (copy) {
+          requireActiveReview()
+          if (fresh.stale || !currentSpot(fresh.market))
+            throw Error('Spot data is delayed. Review the order again.')
+          const checked = await api<{ ok: boolean }>(
+            'copy-check/' + m.symbol + '?id=' + encodeURIComponent(copy.id),
+            session,
+          )
+          requireActiveReview()
+          if (checked.ok !== true)
+            throw Object.assign(Error('The source could not be verified.'), { status: 409 })
+        }
         if (strategy) {
           if (
             fresh.stale ||
@@ -161,7 +205,7 @@ export function Trade({
         }
         const signature = await sendOrder(preview, request, () => {
           assertSession(session)
-          if (!mounted.current) throw Error('The review was closed.')
+          requireActiveReview()
           requireFreshMark(preview, fresh.market)
           if (storage(receiptKey, ''))
             throw Error('A previous order may still be pending. Check Phoenix first.')
@@ -173,22 +217,33 @@ export function Trade({
         save(receiptKey, signature)
         receipt(signature)
       } else {
-        const result = await send<Preview>('preview', {
-          symbol: m.symbol,
-          side,
-          usd: +usd,
-          ...params,
-          entry: +entry,
-          stop: +stop,
-          target: +target,
-        })
+        const result = await send<Preview>(
+          'preview',
+          {
+            symbol: m.symbol,
+            side,
+            usd: +usd,
+            ...params,
+            entry: +entry,
+            stop: +stop,
+            target: +target,
+          },
+          requireActiveReview,
+        )
         const { checkedOrder } = await import('./order')
+        requireActiveReview()
         checkedOrder(result, request)
         set(result)
         accept(false)
         tick(Date.now())
       }
     } catch (e) {
+      if (!mounted.current) return
+      if (copy) {
+        if ((e as { status?: number }).status === 409) rejectSource(true)
+        set(undefined)
+        accept(false)
+      }
       warn((e as Error).message)
     } finally {
       setBusy(false)
@@ -259,6 +314,40 @@ export function Trade({
         submit()
       }}
     >
+      {copy && (
+        <div className="copyTicket">
+          <div className="copyHead">
+            <div>
+              <span className={'side ' + copy.side}>{copy.side}</span>
+              <strong>{copy.venue}</strong>
+              <code title={copy.wallet}>{short(copy.wallet)}</code>
+            </div>
+          </div>
+          <div className="copyPrices">
+            <span>
+              <small>Their average</small>
+              {levelPrice(copy.entry)}
+            </span>
+            <span>
+              <small>Spot now</small>
+              {!stale && currentSpot(m) ? levelPrice(m.price) : 'Unavailable'}
+            </span>
+            <span>
+              <small>{live ? 'Your limit' : 'Your estimate'}</small>
+              {live
+                ? +entry > 0
+                  ? levelPrice(preview?.entry ?? +entry)
+                  : 'N/A'
+                : !priceStale
+                  ? levelPrice(m.price)
+                  : 'N/A'}
+            </span>
+          </div>
+          <small>
+            One-time copy · Choose your own size. The trader’s next move won’t change your position.
+          </small>
+        </div>
+      )}
       {!preview ? (
         <fieldset disabled={busy}>
           <div className="pills large">
@@ -291,13 +380,15 @@ export function Trade({
               <p>{strategy.ta}</p>
             </div>
           ) : (
-            <div className="sides">
-              {(['Long', 'Short'] as const).map((s) => (
-                <button type="button" key={s} onClick={() => switchSide(s)} aria-pressed={s === side}>
-                  {s}
-                </button>
-              ))}
-            </div>
+            !copy && (
+              <div className="sides">
+                {(['Long', 'Short'] as const).map((s) => (
+                  <button type="button" key={s} onClick={() => switchSide(s)} aria-pressed={s === side}>
+                    {s}
+                  </button>
+                ))}
+              </div>
+            )
           )}
           {exits && (
             <>
@@ -445,8 +536,13 @@ export function Trade({
             fill. Network fees{preview.createsAccount ? ' and account rent' : ''} apply.
           </p>
           <label className="accept">
-            <input type="checkbox" checked={approved} onChange={(e) => accept(e.target.checked)} />I reviewed
-            the amounts and risk. My wallet will ask for approval.
+            <input
+              type="checkbox"
+              disabled={busy}
+              checked={approved}
+              onChange={(e) => accept(e.target.checked)}
+            />
+            I reviewed the amounts and risk. My wallet will ask for approval.
           </label>
           <button
             type="button"
@@ -466,6 +562,11 @@ export function Trade({
           {error}
         </p>
       )}
+      {copyExpired && (
+        <div className="note" role="status">
+          This position needs a fresh check. Close this ticket and select it again in Copy Trade.
+        </div>
+      )}
       {changed && (
         <div className="note" role="status">
           This setup changed.{' '}
@@ -480,21 +581,31 @@ export function Trade({
       )}
       <button
         className="primary wide"
-        disabled={changed || stale || busy || invalid || oversized || !!(preview && remaining && !approved)}
+        disabled={
+          changed ||
+          priceStale ||
+          copyExpired ||
+          busy ||
+          invalid ||
+          oversized ||
+          !!(preview && remaining && !approved)
+        }
       >
-        {stale
-          ? 'Waiting for fresh prices'
-          : busy
-            ? 'Please wait…'
-            : !live
-              ? 'Open paper ' + side.toLowerCase()
-              : !user?.address
-                ? 'Connect wallet'
-                : !preview
-                  ? 'Simulate & review order'
-                  : remaining
-                    ? 'Review in wallet · ' + remaining + 's'
-                    : 'Refresh preview'}
+        {copyExpired
+          ? 'Review expired'
+          : priceStale
+            ? 'Waiting for fresh prices'
+            : busy
+              ? 'Please wait…'
+              : !live
+                ? 'Open paper ' + side.toLowerCase()
+                : !user?.address
+                  ? 'Connect wallet'
+                  : !preview
+                    ? 'Simulate & review order'
+                    : remaining
+                      ? 'Review in wallet · ' + remaining + 's'
+                      : 'Refresh preview'}
         <ShieldCheck />
       </button>
       {live && link}

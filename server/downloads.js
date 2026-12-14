@@ -7,7 +7,8 @@ const files = new Map([
   ['/Trigger-Demo.mp4', 'video/mp4'],
 ])
 export function sendRelease(path, root, req, res) {
-  const page = path === '/seeker' || path === '/seeker.html'
+  const demo = ['/demo', '/demo/', '/demo.html'].includes(path)
+  const page = demo || path === '/seeker' || path === '/seeker.html'
   const type = files.get(path)
   if (!page && !type) return false
   if (!['HEAD', 'GET'].includes(req.method)) {
@@ -15,7 +16,7 @@ export function sendRelease(path, root, req, res) {
     return true
   }
   if (page) {
-    const file = join(root, 'seeker.html')
+    const file = join(root, demo ? 'demo.html' : 'seeker.html')
     if (!existsSync(file)) return false
     let html = readFileSync(file, 'utf8')
     // Expose the player's ordinary fallback link instead of embedding a cross-origin redirect.
@@ -34,7 +35,7 @@ export function sendRelease(path, root, req, res) {
   if (!existsSync(file)) {
     res
       .writeHead(302, {
-        Location: 'https://github.com/EchoWebLV/trigger-seeker/releases/download/v1.1.0' + path,
+        Location: 'https://github.com/EchoWebLV/trigger-seeker/releases/download/v1.2.0' + path,
       })
       .end()
     return true

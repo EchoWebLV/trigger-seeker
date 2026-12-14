@@ -99,7 +99,7 @@ data class Profile(
 data class Alert(
     val id: String, val time: Long, val text: String, val symbol: String,
     val setupId: String = "", val signalId: String = "",
-    val positionId: String = "", val authorId: String = "",
+    val positionId: String = "", val authorId: String = "", val copyExit: Boolean = false,
 ) {
     val isExit get() = positionId.isNotBlank() || authorId.isNotBlank()
 }
@@ -238,7 +238,8 @@ fun JSONObject.profile() = Profile(getJSONObject("user").user(), posts(), positi
     })
 fun JSONObject.alerts() = getJSONArray("alerts").list {
     Alert(it.getString("id"), it.getLong("time"), it.getString("text"), it.getString("symbol"),
-        it.optionalId("setupId"), it.optionalId("signalId"), it.optionalId("positionId"), it.optionalId("authorId"))
+        it.optionalId("setupId"), it.optionalId("signalId"), it.optionalId("positionId"), it.optionalId("authorId"),
+        it.opt("copyExit") == true)
 }.sortedByDescending { it.time }.distinctBy { it.id }
 
 private fun decimal(value: Double, places: Int = 2): String = String.format(Locale.US, "%,.${places}f", value)

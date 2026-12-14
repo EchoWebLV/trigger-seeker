@@ -56,13 +56,17 @@ internal fun Order.exposure() = exposure(
 internal fun validAmount(usd: Double, paper: Boolean) = usd in 1.0..(if (paper) 1_000_000.0 else 100_000.0)
 
 // Check the fixed levels against the current mark at preview and again at wallet handoff.
-internal fun Levels.phoenixIssue(symbol: String, plan: Setup, mark: Double?): String? {
+internal fun Levels.phoenixIssue(symbol: String, plan: Setup, mark: Double?) =
+    phoenixIssue(symbol, plan.side, mark, plan)
+
+internal fun Levels.phoenixIssue(symbol: String, side: String, mark: Double?, plan: Setup? = null): String? {
+    if (!valid(side) || (plan != null && plan.side != side)) return "Check the limit and exits."
     val market = phoenixMarkets[symbol] ?: return "No pinned Phoenix market for $symbol."
-    val long = plan.side == "Long"
+    val long = side == "Long"
     if (mark == null || !mark.isFinite() || mark <= 0.0 || abs(1 - entry / mark) >= .15)
         return "Refresh the Phoenix mark and request a new preview."
-    if ((if (long) entry > plan.entry else entry < plan.entry) ||
-        abs(plan.entry - entry) >= abs(plan.entry - plan.stop))
+    if (plan != null && ((if (long) entry > plan.entry else entry < plan.entry) ||
+        abs(plan.entry - entry) >= abs(plan.entry - plan.stop)))
         return "The selected limit is outside the original plan. Check the latest setup."
     val ticks = try {
         val limit = market.ticks(entry, if (long) RoundingMode.FLOOR else RoundingMode.CEILING)
@@ -72,7 +76,7 @@ internal fun Levels.phoenixIssue(symbol: String, plan: Setup, mark: Double?): St
     } catch (_: ArithmeticException) {
         return "Price outside Phoenix tick bounds."
     }
-    if (!ticks.valid(plan.side)) return "Widen the exits. Prices must remain distinct after ${exactUsd(market.tick)} tick rounding."
+    if (!ticks.valid(side)) return "Widen the exits. Prices must remain distinct after ${exactUsd(market.tick)} tick rounding."
     if (if (long) ticks.entry > mark else ticks.entry < mark)
         return "The limit would cross the mark. Review the latest setup."
     return null
@@ -80,11 +84,15 @@ internal fun Levels.phoenixIssue(symbol: String, plan: Setup, mark: Double?): St
 
 internal data class Ticket(
     val symbol: String, val side: String, val usd: Double, val paper: Boolean,
-    val original: Setup?, val levels: Levels?, val riskUsd: Double?,
+    val original: Setup?, val levels: Levels?, val riskUsd: Double?, val source: CopySource? = null,
 ) {
     init {
         require(validAmount(usd, paper) && side in listOf("Long", "Short"))
-        if (original == null) {
+        if (source != null) {
+            require(source.id.isNotBlank() && source.symbol == symbol && source.side == side && symbol in phoenixMarkets)
+            require(original == null && riskUsd == null)
+            if (paper) require(levels == null) else require(levels != null && levels.valid(side))
+        } else if (original == null) {
             require(paper && levels == null && riskUsd == null)
         } else {
             require(original.side == side && original.tradable && original.discussion.id.startsWith("$symbol-"))
@@ -98,20 +106,26 @@ internal data class Ticket(
         }
     }
 
-    fun requireWalletHandoff(next: Room, now: Long) {
-        require(!paper && original != null && levels != null)
-        val match = SignalTarget(symbol, original.discussion.id, original.signalId).match(next, now)
-        require(original.stillTriggered(match)) { "This signal changed. Request a fresh preview." }
+    fun requireWalletHandoff(next: Room, now: Long, proof: CopyProof? = null) {
+        require(!paper && levels != null)
+        if (source != null) {
+            require(proof?.current(source, now) == true && source.canCopy(next, now)) { COPY_CHANGED }
+        } else {
+            require(original != null)
+            val match = SignalTarget(symbol, original.discussion.id, original.signalId).match(next, now)
+            require(original.stillTriggered(match)) { "This signal changed. Request a fresh preview." }
+        }
         require(next.market.markTime > 0 && abs(now - next.market.markTime) < 20_000) {
             "The Phoenix mark is stale or unavailable. Request a fresh preview."
         }
         // A server refresh can suggest a different passive limit. Check the one
         // the user reviewed, without modifying its entry or either exit.
-        levels.phoenixIssue(symbol, original, next.market.mark)?.let { throw IllegalArgumentException(it) }
+        levels.phoenixIssue(symbol, side, next.market.mark, original)?.let { throw IllegalArgumentException(it) }
     }
 
     fun fields(): Array<Pair<String, Any?>> = arrayOf(
         "symbol" to symbol, "side" to side, "usd" to usd,
+        "copyId" to source?.id,
         "setupId" to original?.discussion?.id, "signalId" to original?.signalId,
         "originalEntry" to original?.entry, "originalStop" to original?.stop, "originalTarget" to original?.target,
         "entry" to levels?.entry?.takeUnless { paper }, "stop" to levels?.stop, "target" to levels?.target,

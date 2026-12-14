@@ -17,6 +17,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.semantics.*
@@ -73,6 +74,7 @@ enum class IconArt(val path: String) {
     Explore("M2 12 A10 10 0 1 1 22 12 A10 10 0 1 1 2 12 M17 7 L14 14 L7 17 L10 10 Z"),
     Market("M2 17 L8 11 L12 14 L21 5 M15 5 L21 5 L21 11"),
     Voices("M4 3 H20 Q22 3 22 5 V16 Q22 18 20 18 H10 L4 22 V18 Q2 18 2 16 V5 Q2 3 4 3 M7 9 H17 M7 13 H13"),
+    Copy("M15 5 V4 Q15 2 13 2 H4 Q2 2 2 4 V13 Q2 15 4 15 H5 M10 8 H20 Q22 8 22 10 V20 Q22 22 20 22 H10 Q8 22 8 20 V10 Q8 8 10 8 M11 17 L14 14 L16 16 L19 12"),
     Positions("M3 19 V10 H7 V19 Z M10 19 V4 H14 V19 Z M17 19 V7 H21 V19 Z"),
     Profile("M8 7 A4 4 0 1 1 16 7 A4 4 0 1 1 8 7 M4 21 C4 12 20 12 20 21"),
     Bell("M4 17 Q6 14 6 9 A6 6 0 0 1 18 9 Q18 14 20 17 Z M10 20 Q12 23 14 20"),
@@ -147,27 +149,44 @@ fun TappableIcon(art: IconArt, label: String, color: Color = PaperWhite, onClick
     }
 }
 
+// These exact CoinGecko files are listed in public/icons/sources.json. Only
+// pinned markets use this map. A pool's ticker alone cannot identify its mint.
+internal val marketLogos = mapOf(
+    "AAVE" to R.drawable.market_aave,
+    "AVAX" to R.drawable.market_avax,
+    "BTC" to R.drawable.market_btc,
+    "DOGE" to R.drawable.market_doge,
+    "ETH" to R.drawable.market_eth,
+    "FARTCOIN" to R.drawable.market_fartcoin,
+    "HYPE" to R.drawable.market_hype,
+    "JTO" to R.drawable.market_jto,
+    "JUP" to R.drawable.market_jup,
+    "LINK" to R.drawable.market_link,
+    "NEAR" to R.drawable.market_near,
+    "ORCA" to R.drawable.market_orca,
+    "PUMP" to R.drawable.market_pump,
+    "RAY" to R.drawable.market_ray,
+    "SKR" to R.drawable.market_skr,
+    "SOL" to R.drawable.market_sol,
+    "SUI" to R.drawable.market_sui,
+    "TAO" to R.drawable.market_tao,
+    "XRP" to R.drawable.market_xrp,
+    "ZEC" to R.drawable.market_zec,
+)
+
 @Composable
 fun AssetMark(symbol: String, size: Dp = 32.dp) {
-    Box(Modifier.size(size).background(PaperWhite, CircleShape), contentAlignment = Alignment.Center) {
-        if (symbol == "SOL") {
-            Canvas(Modifier.size(size * .58f)) {
-                val w = this.size.width
-                repeat(3) {
-                    val y = w * (.12f + it * .29f)
-                    val slant = w * .16f
-                    val from = if (it == 1) 0f else slant
-                    val to = slant - from
-                    drawPath(Path().apply {
-                        moveTo(from, y)
-                        relativeLineTo(w - slant, 0f)
-                        lineTo(w - slant + to, y + w * .18f)
-                        lineTo(to, y + w * .18f)
-                        close()
-                    }, CanvasBlack)
-                }
-            }
-        } else Text(symbol.take(1), fontWeight = FontWeight.Bold, color = CanvasBlack)
+    val logo = marketLogos[symbol]
+    val backing = when (symbol) {
+        "ETH", "XRP", "JTO" -> PaperWhite
+        else -> Panel
+    }
+    Box(Modifier.size(size).clip(CircleShape).background(backing)
+        .border(.65.dp, PaperWhite.copy(alpha = .14f), CircleShape),
+        contentAlignment = Alignment.Center) {
+        if (logo != null) {
+            Image(painterResource(logo), contentDescription = null, modifier = Modifier.fillMaxSize())
+        } else Glyph(IconArt.Market, size * .58f, Muted)
     }
 }
 

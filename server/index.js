@@ -2,6 +2,8 @@ import { createServer } from 'node:http'
 import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs'
 import { extname, resolve, sep } from 'node:path'
 import { createFeed, report, symbols as universe } from './markets.js'
+import { copyService } from './copy.js'
+import { createCopySources } from './copy-sources.js'
 import { sendRelease } from './downloads.js'
 import { discovery } from './discovery.js'
 import { scanner } from './signals.js'
@@ -20,6 +22,7 @@ const feed = createFeed({
   dir: dir + '/cache',
   onSpot: (markets, updated) => store.settleSpot(markets, updated),
 })
+const copy = copyService(store, feed, createCopySources(feed))
 const solana = discovery({ key: process.env.COINGECKO_API_KEY })
 const opportunities = scanner(feed, store, universe)
 async function selected(b) {
@@ -81,6 +84,15 @@ async function route(req, url) {
     }
     if (a === 'markets') return feed.list()
     if (a === 'opportunities') return opportunities(viewer)
+    if (kind === 'copy') {
+      limit('copy:' + ip, 24)
+      return copy.list(param, viewer)
+    }
+    if (kind === 'copy-check') {
+      limit('copy-check:' + ip, 20)
+      await copy.verify({ symbol: param, copyId: url.searchParams.get('id') }, true)
+      return { ok: true }
+    }
     if (kind === 'tape') {
       validSymbol(param)
       const prev = tape.get(param)
@@ -121,6 +133,15 @@ async function route(req, url) {
   }
   check(viewer, 'Reconnect to Trigger', 401)
   limit(viewer.id, 60)
+  if (a === 'copy-watch') return copy.watch(viewer, body)
+  const copying = body.copyId !== undefined
+  if (copying) {
+    check(a === 'preview' || a === 'paper', 'Copy Trade requires a new ticket.')
+    limit('copy-tickets:' + ip, 20)
+    const source = await copy.verify(body)
+    check(store.session(token)?.id === viewer.id, 'Please sign in again.', 401)
+    if (a === 'paper') return copy.paper(viewer, body, source)
+  }
   const phoenixPost = a === 'post' && body.positionId && store.attachment(viewer, body).mode === 'phoenix'
   if (a === 'sync' || a === 'preview' || a === 'link' || phoenixPost) {
     limit('wallet-' + viewer.id, 10)
@@ -128,6 +149,7 @@ async function route(req, url) {
       const verify = async () => requirePlan(body, (await selected(body)).strategies, body.entry, true)
       if (body.setupId !== undefined || body.signalId !== undefined) await verify()
       const result = await preview(feed, viewer, body)
+      if (copying) await copy.verify(body)
       if (body.setupId !== undefined) await verify()
       check(store.session(token)?.id === viewer.id, 'Please sign in again.', 401)
       return result
@@ -196,13 +218,17 @@ const server = createServer(async (req, res) => {
       'Unexpected origin',
       403,
     )
+    if (url.pathname === '/copy/') {
+      res.writeHead(308, { Location: '/copy' }).end()
+      return
+    }
     if (sendRelease(url.pathname, root, req, res)) return
     if (url.pathname.startsWith('/api/')) {
       const result = await route(req, url)
       res.writeHead(200, { 'Content-Type': 'application/json;charset=utf-8' })
       res.end(JSON.stringify(result))
     } else {
-      const path = resolve(root, '.' + (url.pathname === '/' ? '/index.html' : url.pathname))
+      const path = resolve(root, '.' + (['/', '/copy'].includes(url.pathname) ? '/index.html' : url.pathname))
       check(
         path.startsWith(root + sep) && existsSync(path) && statSync(path).isFile(),
         'Asset not found',
@@ -259,6 +285,9 @@ server.listen(port, host, () => {
   feed.room('SOL', '1D').catch(() => console.warn('Waiting for CoinGecko.'))
   refresh()
   setInterval(refresh, 35000).unref()
+  const checkExits = () => copy.monitor().catch(() => console.warn('Copy exit checks delayed.'))
+  checkExits()
+  setInterval(checkExits, 20000).unref()
 })
 for (const event of ['SIGINT', 'SIGTERM'])
   process.on(event, () => {

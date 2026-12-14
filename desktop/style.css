@@ -377,38 +377,44 @@ aside {
   opacity: 0.85;
 }
 .coin {
-  border-radius: 50%;
   width: 30px;
   height: 30px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  background: #212121;
+  overflow: hidden;
+  border-radius: 50%;
+  background: #16191d;
+}
+.coin img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: contain;
+}
+.coin:is(.SOL, .SKR, .FARTCOIN) {
+  background: #050608;
+  outline: 1px solid #ffffff26;
+  outline-offset: -1px;
+}
+.coin.ETH {
+  background: #e6eaff;
+}
+.coin.SUI {
+  background: #0c2644;
+}
+.coin.JTO {
+  background: #9af4c9;
+}
+.coinFallback {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  background: #25272a;
   color: #fff;
-  border: 1px solid #343434;
-}
-.coin img,
-.coin svg {
-  width: 69%;
-  height: 69%;
-}
-.coin.SOL,
-.coin.BTC,
-.coin.HYPE,
-.coin.SUI,
-.coin.XRP,
-.coin.ZEC,
-.coin.PUMP {
-  color: #111;
-  background: #f3f3f3;
-  border-color: transparent;
-}
-.coin:is(.SOL, .BTC, .SUI, .XRP, .ZEC) img {
-  filter: invert(1);
-}
-.coin.SKR svg {
-  width: 55%;
+  font: 600 11px var(--mono);
 }
 .spark {
   width: 100%;
@@ -603,8 +609,11 @@ aside {
 .tabs .icon {
   margin-left: auto;
 }
-.roomTab {
+.mobileActivity {
   display: none;
+}
+.expanded .mobileActivity {
+  display: block;
 }
 .setup {
   border-bottom: 1px solid var(--edge);
@@ -744,7 +753,7 @@ aside {
   border-left: 1px solid var(--edge);
 }
 .rightCol > .sectionTitle,
-.mobileRoom > .sectionTitle {
+.mobileActivity > .sectionTitle {
   margin: 19px 22px 15px;
 }
 .live {
@@ -1391,8 +1400,8 @@ label input {
   .rightCol {
     display: none;
   }
-  .roomTab {
-    display: flex;
+  .mobileActivity {
+    display: block;
   }
   nav {
     gap: 16px;
@@ -1465,6 +1474,11 @@ label input {
   }
   .center {
     padding-bottom: 54px;
+  }
+  .toast {
+    bottom: 96px;
+    width: max-content;
+    pointer-events: none;
   }
   nav button svg.lucide {
     display: block;
@@ -1582,7 +1596,13 @@ label input {
 }
 @media (max-width: 410px) {
   .tabs {
-    gap: 14px;
+    gap: clamp(8px, 3.4vw, 14px);
+    justify-content: space-between;
+    padding-inline: 14px;
+  }
+  .tabs button:not(.icon) {
+    font-size: clamp(12px, 3.45vw, 13px);
+    white-space: nowrap;
   }
   .setupBar {
     flex-wrap: wrap;
@@ -1608,8 +1628,8 @@ label input {
   .setup:not(.full) .glyph {
     display: none;
   }
-  .footerText,
-  footer > .link {
+  footer .live,
+  footer > button.link {
     display: none;
   }
   .sheet .position .author {

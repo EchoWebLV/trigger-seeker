@@ -21,7 +21,7 @@ For distribution, supply your production origin at build time. The Gradle proper
 ./gradlew :app:assembleRelease -PtriggerOrigin=https://example.com
 ```
 
-Replace the example with your HTTPS origin. The 1.1.0 release is non-debuggable with shrinking disabled because R8 removed a Room constructor needed at startup by WorkManager. Before re-enabling shrinking, verify a clean install, scheduled alerts and wallet login. Sign the release APK with your Android certificate and publish Digital Asset Links for the chosen origin before distribution. The project includes no private keys.
+Replace the example with your HTTPS origin. The 1.2.0 release is non-debuggable with shrinking disabled because R8 removed a Room constructor needed at startup by WorkManager. Before re-enabling shrinking, verify a clean install, scheduled alerts and wallet login. Sign the release APK with your Android certificate and publish Digital Asset Links for the chosen origin before distribution. The project includes no private keys.
 
 ## Markets, opportunities and alerts
 
@@ -35,10 +35,20 @@ Replace the example with your HTTPS origin. The 1.1.0 release is non-debuggable 
 - Add **Trigger Opportunities** from the launcher's widgets menu. Its top signal, entry, TP, SL and update time are visible to anyone looking at the home screen. Tap the refresh icon to scan again. The open app checks for updates about every 15 seconds. Android schedules background work at roughly 15-minute intervals and can defer it.
 - Tapping a feed entry, signal notification or widget checks the exact signal against a fresh room before opening a paper ticket. Stale or expired links cannot select another trade. Switching accounts or servers clears notifications and resets the widget. No shortcut submits an order.
 
+## Copy Trade
+
+- Go to **Copy Trade** beside **Theses**. Tap the symbol to change markets. **Positions** shows trades shared in Trigger, **Theses** collects traders’ published reasoning, and **Copy Trade** tracks a sample of public Phoenix and Hyperliquid positions. You can reach **Profile** in the top bar.
+- Filter by venue. A position’s USD value and average entry belong to the source trader. **Spot vs. average** compares the current CoinGecko spot quote with their average entry. It does not account for position direction, fees or funding. Market context describes observed conditions. A trader’s own thesis appears separately when available.
+- **Follow exit** subscribes to that position until it closes. **Unfollow** removes the alert even if its data is delayed. Exit notifications reopen Copy Trade on the relevant market. They never close your position. Monitoring and Android notification delivery can be delayed.
+- **Copy once** opens a paper ticket for the same market and direction with an editable $100 amount. Review the simulation before confirming. You must close it manually. The source trader’s size and future changes do not adjust your trade.
+- To request a separate real order, select **Phoenix**, enter your own limit, take profit, stop loss and amount, then review the preview. Hyperliquid is read-only. An account on Phoenix, a compatible Solana wallet and explicit approval are required for live orders. The actual entry may differ from the source trade.
+- The active list refreshes about every 30 seconds. A source must have been observed within the last two minutes to be copied. Trigger checks the exact source version again before a wallet request. If the position changes or the check expires, return to Copy Trade and review fresh data.
+- A private server needs the Copy Trade endpoints under `/api`, including `copy/{symbol}`, `copy-watch`, `copy-check/{symbol}`, and source validation for `paper` and `preview`.
+
 ## Accounts and orders
 
 - Read market rooms without an account. Guests can post, follow and paper trade. Signing out loses access to a guest account.
-- Seeker Connect uses the certified wallet when available and falls back to Mobile Wallet Adapter. Android 1.1.0 requests a one-time challenge from `POST /api/nonce` before opening the wallet and submits the signed login message after Trigger returns to the foreground. Private servers must support that endpoint. The wallet controls its own keys.
+- Seeker Connect uses the certified wallet when available and falls back to Mobile Wallet Adapter. Trigger requests a one-time challenge from `POST /api/nonce` before opening the wallet and submits the signed login message after Trigger returns to the foreground. Private servers must support that endpoint. The wallet controls its own keys.
 - **Open long** or **Open short** starts a paper ticket with an editable $100 amount. Entry and direction are fixed. Drag the green take profit (TP) and red stop loss (SL) lines, edit either price directly, or use **Reset levels**. A change to the original signal plan invalidates the ticket.
 - Choose **Dollar risk** to size the order. The estimated notional is the USD risk times entry divided by the distance from entry to stop, rounded down to cents. Paper uses spot and Phoenix uses the selected passive limit. The app checks risk again at the actual rounded Phoenix prices and quantity. These estimates exclude fees, gaps and slippage. A stop cannot guarantee a maximum loss.
 - Paper trades simulate execution at the server’s current spot quote. They are public. For setup trades the server closes the simulation on the first sampled TP or SL crossing. Gaps and polling delays affect the result. Manual paper trades from **Trade** have no automatic exits.
@@ -58,4 +68,4 @@ Replace the example with your HTTPS origin. The 1.1.0 release is non-debuggable 
 ./gradlew :app:test :app:lintDebug :app:assembleDebug :app:assembleRelease
 ```
 
-The JVM tests cover JSON parsing, exact signal and exit routing, thesis timing, delayed Phoenix syncs, bounded live polling, Solana mint and pool validation, scorecards, participant eligibility, drag limits, risk sizing, custom exits and rounded orders. They also cover safe server selection, wallet challenges and signatures, interrupted requests, account isolation, chart direction and range failures, and long and short Phoenix wire packets with and without account creation. The tests never load a wallet or submit transactions.
+The JVM tests cover JSON parsing, venue filters, source identity and expiry, one-time copy order fields, exact signal and exit routing, thesis timing, delayed Phoenix syncs, bounded live polling, Solana mint and pool validation, scorecards, participant eligibility, drag limits, risk sizing, custom exits and rounded orders. They also cover safe server selection, wallet challenges and signatures, interrupted requests, account isolation, chart direction and range failures, and long and short Phoenix wire packets with and without account creation. The tests never load a wallet or submit transactions.
