@@ -1,0 +1,268 @@
+import { createServer } from 'node:http'
+import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs'
+import { extname, resolve, sep } from 'node:path'
+import { createFeed, report, symbols as universe } from './markets.js'
+import { sendRelease } from './downloads.js'
+import { discovery } from './discovery.js'
+import { scanner } from './signals.js'
+import { Social, check, validSymbol, setupId, requirePlan } from './social.js'
+import { preview, syncWallet, rpcUrl } from './phoenix.js'
+
+const port = Number(process.env.PORT || 8787),
+  host = process.env.HOST || '127.0.0.1'
+const root = resolve('dist'),
+  dir = process.env.TRIGGER_DATA || 'data'
+mkdirSync(dir, { recursive: true })
+const store = new Social(dir + '/trigger.sqlite')
+const feed = createFeed({
+  key: process.env.COINGECKO_API_KEY,
+  rpc: rpcUrl,
+  dir: dir + '/cache',
+  onSpot: (markets, updated) => store.settleSpot(markets, updated),
+})
+const solana = discovery({ key: process.env.COINGECKO_API_KEY })
+const opportunities = scanner(feed, store, universe)
+async function selected(b) {
+  validSymbol(b.symbol)
+  const data = await feed.room(b.symbol, '1M')
+  check(!data.stale, 'Waiting for fresh CoinGecko data', 503)
+  return { ...data, strategies: store.evaluate(data) }
+}
+const mime = {
+  '.vtt': 'text/vtt;charset=utf-8',
+  '.jpg': 'image/jpeg',
+  '.json': 'application/json',
+  '.html': 'text/html;charset=utf-8',
+  '.css': 'text/css',
+  '.js': 'text/javascript',
+  '.svg': 'image/svg+xml',
+  '.ico': 'image/x-icon',
+  '.woff2': 'font/woff2',
+  '.png': 'image/png',
+  '.webmanifest': 'application/manifest+json',
+}
+const limits = new Map(),
+  tape = new Map()
+function limit(key, cap) {
+  const n = 1 + (limits.get(key) || 0)
+  limits.set(key, n)
+  check(n <= cap, 'Too many requests. Try again in a minute.', 429)
+}
+setInterval(() => limits.clear(), 60000).unref()
+
+async function readBody(req) {
+  check(req.headers['content-type']?.split(';')[0] === 'application/json', 'JSON required', 415)
+  const parts = []
+  let bytes = 0
+  for await (const chunk of req) {
+    bytes += chunk.length
+    check(bytes <= 16384, 'Body too large', 413)
+    parts.push(chunk)
+  }
+  try {
+    const body = JSON.parse(Buffer.concat(parts).toString())
+    if (body && typeof body === 'object' && !Array.isArray(body)) return body
+  } catch {}
+  check(false, 'Invalid JSON')
+}
+
+async function route(req, url) {
+  const a = url.pathname.slice(5),
+    [kind, param] = a.split('/')
+  const token = req.headers.authorization?.replace(/^Bearer /, '')
+  const viewer = store.session(token)
+  const ip = (process.env.RAILWAY_SERVICE_ID && req.headers['x-real-ip']) || req.socket.remoteAddress
+  limit('api:' + ip, 600)
+  if (req.method === 'GET') {
+    if (a === 'health') return { name: 'Trigger', ready: true }
+    if (a === 'solana') {
+      limit('pools:' + ip, 45)
+      return solana((url.searchParams.get('mint') || '').trim())
+    }
+    if (a === 'markets') return feed.list()
+    if (a === 'opportunities') return opportunities(viewer)
+    if (kind === 'tape') {
+      validSymbol(param)
+      const prev = tape.get(param)
+      if (prev && Date.now() - prev.updated < 12000) return prev
+      const { data } = await feed.client.api.trades().getMarketFills(param, { limit: 15 })
+      const snapshot = { trades: data, updated: Date.now() }
+      tape.set(param, snapshot)
+      return snapshot
+    }
+    if (kind === 'room') {
+      validSymbol(param)
+      const range = url.searchParams.get('range') || '1D'
+      check(['1D', '1W', '1M'].includes(range))
+      return store.room(await feed.room(param, range), viewer)
+    }
+    if (kind === 'profile' && param) return store.profile(param, viewer, (await feed.list()).markets)
+    if (kind === 'replay' && setupId(param)) {
+      const symbol = param.split('-')[0]
+      const series = await feed.series(symbol, 30)
+      const { trades, score } = report(symbol, series)[param]
+      return { trades, score, updated: series.at }
+    }
+    if (a === 'alerts' || a === 'me') {
+      check(viewer, 'Reconnect to Trigger', 401)
+      if (a === 'me') return { user: viewer }
+      const since = Number(url.searchParams.get('since') || 0)
+      check(Number.isFinite(since))
+      return { alerts: store.inbox(viewer.id, since) }
+    }
+    check(false, 'Unknown route', 404)
+  }
+  check(req.method === 'POST', 'Method unavailable', 405)
+  limit(ip, 180)
+  const body = await readBody(req)
+  if (a === 'guest' || a === 'nonce' || a === 'challenge' || a === 'login') {
+    limit(ip + 'auth', 40)
+    return a === 'guest' ? store.issue() : store[a](body)
+  }
+  check(viewer, 'Reconnect to Trigger', 401)
+  limit(viewer.id, 60)
+  const phoenixPost = a === 'post' && body.positionId && store.attachment(viewer, body).mode === 'phoenix'
+  if (a === 'sync' || a === 'preview' || a === 'link' || phoenixPost) {
+    limit('wallet-' + viewer.id, 10)
+    if (a === 'preview') {
+      const verify = async () => requirePlan(body, (await selected(body)).strategies, body.entry, true)
+      if (body.setupId !== undefined || body.signalId !== undefined) await verify()
+      const result = await preview(feed, viewer, body)
+      if (body.setupId !== undefined) await verify()
+      check(store.session(token)?.id === viewer.id, 'Please sign in again.', 401)
+      return result
+    }
+    try {
+      if (a === 'link' || phoenixPost) {
+        const verified = new Set()
+        await syncWallet(feed.client, store, viewer, body.symbol, {
+          refresh: true,
+          verified,
+          positionId: body.positionId,
+        })
+        const current = phoenixPost ? null : await selected(body)
+        check(store.session(token)?.id === viewer.id, 'Please sign in again.', 401)
+        if (phoenixPost) return store.post(viewer, body, verified)
+        return store.link(viewer, body, current.strategies, verified)
+      }
+      return await syncWallet(feed.client, store, viewer, body.symbol)
+    } catch (e) {
+      if (e.status >= 400 && e.status < 500) throw e
+      check(false, 'Phoenix sync unavailable. Try again shortly.', 503)
+    }
+  }
+  if (a === 'logout') {
+    store.logout(token)
+    return { ok: true }
+  }
+  if (a === 'watch' && setupId(body.thread)) {
+    const result = store.write(a, viewer, body)
+    const symbol = body.thread.split('-')[0]
+    void observeSymbol(symbol)
+    return result
+  }
+  if (a === 'paper' && body.setupId !== undefined) {
+    const current = await selected(body)
+    check(store.session(token)?.id === viewer.id, 'Please sign in again.', 401)
+    return store.write(a, viewer, body, current.markets, current.strategies)
+  }
+  const quoteRequired = ['paper', 'close'].includes(a)
+  return store.write(a, viewer, body, quoteRequired ? (await feed.list()).markets : [])
+}
+
+const server = createServer(async (req, res) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff')
+  res.setHeader('Referrer-Policy', 'no-referrer')
+  res.setHeader('X-Frame-Options', 'DENY')
+  res.setHeader('Cache-Control', 'no-store')
+  res.setHeader(
+    'Content-Security-Policy',
+    "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; img-src 'self' data:; connect-src 'self'",
+  )
+  try {
+    const url = new URL(req.url, 'http://127.0.0.1')
+    const origin = req.headers.origin
+    if (host === '127.0.0.1')
+      check(
+        ['127.0.0.1', 'localhost', '[::1]'].includes(req.headers.host?.split(':')[0]),
+        'Use localhost',
+        403,
+      )
+    check(
+      !origin ||
+        (process.env.PUBLIC_ORIGIN
+          ? origin === process.env.PUBLIC_ORIGIN
+          : origin === 'http://' + req.headers.host || origin === 'https://' + req.headers.host),
+      'Unexpected origin',
+      403,
+    )
+    if (sendRelease(url.pathname, root, req, res)) return
+    if (url.pathname.startsWith('/api/')) {
+      const result = await route(req, url)
+      res.writeHead(200, { 'Content-Type': 'application/json;charset=utf-8' })
+      res.end(JSON.stringify(result))
+    } else {
+      const path = resolve(root, '.' + (url.pathname === '/' ? '/index.html' : url.pathname))
+      check(
+        path.startsWith(root + sep) && existsSync(path) && statSync(path).isFile(),
+        'Asset not found',
+        404,
+      )
+      res.writeHead(200, { 'Content-Type': mime[extname(path)] || 'application/octet-stream' })
+      res.end(readFileSync(path))
+    }
+  } catch (e) {
+    const status = Number.isInteger(e.status) && e.status >= 400 && e.status <= 599 ? e.status : 500
+    res.writeHead(status, { 'Content-Type': 'application/json;charset=utf-8' })
+    res.end(
+      JSON.stringify({
+        error: status === 500 ? 'Service unavailable. Please try again.' : e.message.slice(0, 200),
+      }),
+    )
+  }
+})
+
+// Share upstream work across users and avoid idle polling of unwatched setups.
+async function observeSymbol(symbol) {
+  try {
+    store.evaluate(await feed.room(symbol, '1M'))
+  } catch {
+    /* Retry with the next refresh after a feed outage. */
+  }
+}
+let busy = false
+async function refresh() {
+  if (busy) return
+  busy = true
+  try {
+    if (store.monitored().length) await feed.list().catch(() => {})
+    const watched = store.all('SELECT uid,target FROM watching')
+    const monitored = store.all('SELECT DISTINCT symbol FROM signals WHERE ended=0')
+    const symbols = [
+      ...new Set([...watched.map((w) => w.target.split('-')[0]), ...monitored.map((r) => r.symbol)]),
+    ]
+    for (const symbol of symbols) await observeSymbol(symbol)
+    const active = store.all(
+      "SELECT DISTINCT uid,symbol FROM position WHERE json_extract(body,'$.mode')='phoenix' AND json_extract(body,'$.closed')=0",
+    )
+    for (const { uid, symbol } of active) {
+      try {
+        await syncWallet(feed.client, store, store.user(uid), symbol, { refresh: true })
+      } catch {}
+    }
+  } finally {
+    busy = false
+  }
+}
+server.listen(port, host, () => {
+  console.log('Trigger running at http://' + host + ':' + port)
+  feed.room('SOL', '1D').catch(() => console.warn('Waiting for CoinGecko.'))
+  refresh()
+  setInterval(refresh, 35000).unref()
+})
+for (const event of ['SIGINT', 'SIGTERM'])
+  process.on(event, () => {
+    server.close()
+    feed.dispose()
+    process.exit(0)
+  })

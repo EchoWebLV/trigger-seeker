@@ -1,0 +1,102 @@
+{
+  "PUMP": {
+    "baseLotsDecimals": -2,
+    "tickSize": 10,
+    "marketPubkey": "EwveokQBpaTiGkwCHm2yVdwogHm26PRwponFDt7EjEhz"
+  },
+  "RAY": {
+    "baseLotsDecimals": 1,
+    "tickSize": 10,
+    "marketPubkey": "GjjXL4ZG2jSS8sF2vA9eUZg2t7Hoa7Z3YfSp2Q3km3kS"
+  },
+  "SUI": {
+    "baseLotsDecimals": 0,
+    "tickSize": 10,
+    "marketPubkey": "GQS3qn9EjKYpqoLwpvPVbeW9o1bjFYhc1SRMZYw4iNru"
+  },
+  "ETH": {
+    "baseLotsDecimals": 3,
+    "tickSize": 100,
+    "marketPubkey": "9u7aqptdRFbsnnoHtjK13E5JkeM14EW5fAKTRPidVF88"
+  },
+  "SOL": {
+    "baseLotsDecimals": 2,
+    "tickSize": 100,
+    "marketPubkey": "71Si24E4uc3oCaPbPZTozC1ptSNNqygjjebxSmErSsC2"
+  },
+  "JUP": {
+    "baseLotsDecimals": 0,
+    "tickSize": 10,
+    "marketPubkey": "9vhQ2yo3b23vQ75iK7qQTRcVkqtpLjaWuphkZ2TQiYEE"
+  },
+  "SKR": {
+    "baseLotsDecimals": 0,
+    "tickSize": 1,
+    "marketPubkey": "HnKUNWrcrpYqK5Uworv2wH6Ki3ciDVDDYqicE5SRAAWs"
+  },
+  "JTO": {
+    "baseLotsDecimals": 1,
+    "tickSize": 10,
+    "marketPubkey": "AJCsYQYT9ezpdcq28yzVkXos5RKhaWrRbDFASgJxNtu9"
+  },
+  "DOGE": {
+    "baseLotsDecimals": 0,
+    "tickSize": 1,
+    "marketPubkey": "Hqt5Vom5L3X3RcKysKnBmLAvjYgo6TGAwoheW658h5cz"
+  },
+  "LINK": {
+    "baseLotsDecimals": 1,
+    "tickSize": 10,
+    "marketPubkey": "U33LNenCZH4dZpHyfvcBFGEcvPZ3AsWfLkjhspiEoLK"
+  },
+  "AVAX": {
+    "baseLotsDecimals": 2,
+    "tickSize": 10,
+    "marketPubkey": "8sd8Di5kn94xWXjDGZNQ3wAH1SWjsoLBoY639j9yZN53"
+  },
+  "FARTCOIN": {
+    "baseLotsDecimals": 0,
+    "tickSize": 10,
+    "marketPubkey": "ERTPfrA1VzpnefeGWUtoWRuE9r8wak5KL3Mm4EYCVgc7"
+  },
+  "NEAR": {
+    "baseLotsDecimals": 0,
+    "tickSize": 100,
+    "marketPubkey": "AHLLA4oggZssMt1M3sfyZ1z2XWt9m6JjNzjS5getE78q"
+  },
+  "ZEC": {
+    "baseLotsDecimals": 2,
+    "tickSize": 100,
+    "marketPubkey": "FTbbqCP2N2NkUHw1nMPpBhiQCrYGiMQAhK7g1G8NJKEt"
+  },
+  "HYPE": {
+    "baseLotsDecimals": 2,
+    "tickSize": 10,
+    "marketPubkey": "CEx9Mgz5cAmWwy6D5H2xGrhmwKeC5L7KtYhFhVGtiBaZ"
+  },
+  "TAO": {
+    "baseLotsDecimals": 3,
+    "tickSize": 100,
+    "marketPubkey": "CoshgxCZygQnS5jJLi24DkuJN4hddRNdPVSmTWrURbHu"
+  },
+  "BTC": {
+    "baseLotsDecimals": 4,
+    "tickSize": 100,
+    "marketPubkey": "AXFz1MuzMUBHi5UKJuK3FDCQ73o3rSzubGU2mPr4LLU7"
+  },
+  "AAVE": {
+    "baseLotsDecimals": 2,
+    "tickSize": 100,
+    "marketPubkey": "A6CdPuNY3mp4tsY1ifQoesHKfwYdVv3wqcaKirEGtaMS"
+  },
+  "ORCA": {
+    "baseLotsDecimals": 1,
+    "tickSize": 10,
+    "marketPubkey": "Cm5wBBtANNaMVjujv7pvzFnKNSDeqeQ5DfnnjnuehX62"
+  },
+  "XRP": {
+    "baseLotsDecimals": 2,
+    "tickSize": 10,
+    "marketPubkey": "CwaHtR69D287PLnoX8zzzk1zqwNQKVJiJQTNs6JrVyna"
+  }
+}

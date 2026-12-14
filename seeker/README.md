@@ -1,0 +1,61 @@
+# Trigger for Seeker
+
+Native Kotlin and Jetpack Compose, Android 8 or later. The application ID is `app.trigger.seeker`.
+
+## Run locally
+
+Use JDK 21, the Android SDK with platform 37.0, and a connected Android device or emulator. Set `ANDROID_HOME` and `JAVA_HOME` for your installation. Start the Trigger service from the repository root as described in the main README, then run these commands from `seeker/`.
+
+```sh
+./gradlew :app:assembleDebug
+adb reverse tcp:8787 tcp:8787
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb shell am start -n app.trigger.seeker/.MainActivity
+```
+
+Debug builds initially request `http://127.0.0.1:8787`. The top right settings control accepts a trusted HTTPS origin. Changing servers signs you out and discards local account state. Cleartext requests are limited to debug builds and loopback hosts.
+
+For distribution, supply your production origin at build time. The Gradle property accepts HTTPS with an optional port and trailing slash. Paths, credentials, query strings and fragments are rejected. The generated default is used only when there is no saved server. Without the property, release builds ask for a trusted HTTPS origin on first launch.
+
+```sh
+./gradlew :app:assembleRelease -PtriggerOrigin=https://example.com
+```
+
+Replace the example with your HTTPS origin. The 1.1.0 release is non-debuggable with shrinking disabled because R8 removed a Room constructor needed at startup by WorkManager. Before re-enabling shrinking, verify a clean install, scheduled alerts and wallet login. Sign the release APK with your Android certificate and publish Digital Asset Links for the chosen origin before distribution. The project includes no private keys.
+
+## Markets, opportunities and alerts
+
+- **Market** shows up to three active setups. A market can have none. Open **Opportunities** or the **Explore** tab to see triggers across markets, with watched strategies first and newer signals next. Coverage shows how many markets completed the scan. A rank does not predict profitability.
+- **Explore** has separate **Setups** and **Solana** views. In Solana, browse trending pools or paste a full mint address and tap **Find**. Open a row to compare USD liquidity, volume and 24-hour activity, copy the exact mint or inspect the pool on GeckoTerminal. This research view uses CoinGecko data and cannot open a trade. Token names can repeat.
+- Tap **Details** or any watchlist strategy for the trade rationale, RSI 14, EMA 9 and 21, volatility, support, resistance and relative volume. The volume ratio uses rolling 24-hour USD volume against its recent average. Every sample covers a day.
+- The 30-day hypothetical scorecard uses hourly CoinGecko spot samples. It shows the completed sample count, win rate, mean net return and maximum drawdown. Open **30-day replay** for the underlying trades. The model omits funding, leverage and intrahour movements. **Signal history** shows the original levels and observed outcomes for signals recorded by this server.
+- Watch a strategy and enable **Device alerts** in the bell inbox. **Lock screen signals** is a separate opt-in for public setup notifications while the device is locked. Android notification settings still apply.
+- Enable **Live alerts** from the inbox or Settings for up to one hour. The foreground service checks about every 20 seconds, uses extra battery and displays a notification with a **Stop** action. It also stops on logout, a server change or loss of notification access. Delivery can be delayed. No session restarts automatically. The 15-minute WorkManager schedule remains in place.
+- Open **Follow traders** in Alerts, tap a profile, then **Follow**. Select **Review exit** on a follower alert or tap its notification to see the closed position, earliest attached thesis from its lifetime and your open positions in the same market. Paper results are simulated. Phoenix records show their last sync and flag stale data after three minutes. A missing position never opens a substitute. Exit alerts never place orders.
+- Add **Trigger Opportunities** from the launcher's widgets menu. Its top signal, entry, TP, SL and update time are visible to anyone looking at the home screen. Tap the refresh icon to scan again. The open app checks for updates about every 15 seconds. Android schedules background work at roughly 15-minute intervals and can defer it.
+- Tapping a feed entry, signal notification or widget checks the exact signal against a fresh room before opening a paper ticket. Stale or expired links cannot select another trade. Switching accounts or servers clears notifications and resets the widget. No shortcut submits an order.
+
+## Accounts and orders
+
+- Read market rooms without an account. Guests can post, follow and paper trade. Signing out loses access to a guest account.
+- Seeker Connect uses the certified wallet when available and falls back to Mobile Wallet Adapter. Android 1.1.0 requests a one-time challenge from `POST /api/nonce` before opening the wallet and submits the signed login message after Trigger returns to the foreground. Private servers must support that endpoint. The wallet controls its own keys.
+- **Open long** or **Open short** starts a paper ticket with an editable $100 amount. Entry and direction are fixed. Drag the green take profit (TP) and red stop loss (SL) lines, edit either price directly, or use **Reset levels**. A change to the original signal plan invalidates the ticket.
+- Choose **Dollar risk** to size the order. The estimated notional is the USD risk times entry divided by the distance from entry to stop, rounded down to cents. Paper uses spot and Phoenix uses the selected passive limit. The app checks risk again at the actual rounded Phoenix prices and quantity. These estimates exclude fees, gaps and slippage. A stop cannot guarantee a maximum loss.
+- Paper trades simulate execution at the server’s current spot quote. They are public. For setup trades the server closes the simulation on the first sampled TP or SL crossing. Gaps and polling delays affect the result. Manual paper trades from **Trade** have no automatic exits.
+- For a live preview, open a triggered setup ticket and choose **Phoenix**. The passive limit can differ from the spot estimate. An eligible, funded account is required. Review size, fees and conditional exits before opening your wallet. Trigger requests a signature only after explicit review. Check the transaction shown by your wallet and manage fills or cancellations on Phoenix.
+- The client checks the legacy transaction’s single signer, Phoenix program, instruction types, market account, direction, ticks, lots and conditional exit payloads. The app pins 20 Phoenix market addresses and their price and quantity scales. Review uses exact USD prices and base units calculated from those pins. A missing or mismatched market is rejected. The configured service provides fee estimates, simulation and public position updates. Use only a server you trust.
+- Before signing, Trigger records a pending attempt privately on the device, scoped to the current wallet, user and server. An interruption can leave the result unknown. Check Phoenix open orders and recent fills before starting another order. Trigger never resubmits automatically. Choose **New order** to clear the local receipt and start a blank form. This does not cancel any Phoenix orders.
+- To regenerate the Android registry after reviewing the SDK market data, run `node scripts/pin-markets.mjs` from `seeker/`. It reads `../desktop/phoenix-markets.json`. Inspect the generated `PhoenixMarkets.kt` diff and run the tests before distribution.
+
+## Shared results
+
+- Choose **Sync Phoenix positions** and confirm to publicly share open positions for that wallet and symbol. Submission alone does not sync. In a signal's **Details**, choose a shared open position in the same direction opened since the signal started. Confirming the link is permanent. Phoenix verifies the position. The trader declares the link.
+- Participant counts cover unique traders in the current signal with open paper positions or recently verified open Phoenix positions. Profiles separate public records by mode. Closed P&L covers shared positions only. Attach an open position when publishing a thesis to show its result after close.
+
+## Verification
+
+```sh
+./gradlew :app:test :app:lintDebug :app:assembleDebug :app:assembleRelease
+```
+
+The JVM tests cover JSON parsing, exact signal and exit routing, thesis timing, delayed Phoenix syncs, bounded live polling, Solana mint and pool validation, scorecards, participant eligibility, drag limits, risk sizing, custom exits and rounded orders. They also cover safe server selection, wallet challenges and signatures, interrupted requests, account isolation, chart direction and range failures, and long and short Phoenix wire packets with and without account creation. The tests never load a wallet or submit transactions.

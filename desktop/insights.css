@@ -1,0 +1,586 @@
+.noTrade,
+.participation,
+.original,
+.recordRow,
+.budgetRow,
+.projection,
+.scoreRow,
+.indicatorGrid {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.noTrade {
+  padding: 18px;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  gap: 14px;
+  background: linear-gradient(115deg, #161616, #0d0d0d);
+}
+.noTrade > svg {
+  color: #aaa;
+}
+.noTrade button {
+  margin-left: auto;
+  height: 35px;
+  font-size: 12px;
+}
+.noTrade small {
+  display: block;
+  color: #a6a6a6;
+  font-size: 12px;
+  margin-top: 3px;
+}
+.participation {
+  gap: 6px;
+  color: #b9b9b9;
+  font-size: 11.5px;
+}
+.participation > span {
+  margin-left: auto;
+  color: #999;
+}
+.scoreRow,
+.sheet .scoreRow.levels {
+  display: grid;
+  grid-template-columns: repeat(4, auto);
+  justify-content: space-between;
+  gap: 5px;
+  text-align: left;
+}
+.scoreRow > span:last-child {
+  text-align: right;
+}
+.scoreRow small,
+.projection small,
+.indicatorGrid small,
+.recordRow small {
+  display: block;
+  color: #a4a4a4;
+  font-size: 11px;
+}
+.scoreRow b[data-tone] {
+  color: var(--signal);
+}
+.scoreRow b,
+.projection b,
+.indicatorGrid b {
+  font-weight: 520;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.compactScore {
+  border-top: 1px solid #ffffff13;
+  padding-top: 10px;
+  line-height: 1.55;
+}
+.compactScore small {
+  font-size: 10px;
+}
+.compactScore b {
+  font-size: 12px;
+}
+.sheet .setup.full {
+  display: block;
+}
+.sheet .setup.full > .participation {
+  margin: 10px 0 4px;
+}
+.sheet .setup.full .setupBar {
+  padding-top: 10px;
+}
+.indicatorGrid,
+.record,
+.logged {
+  border: 1px solid #292929;
+  border-radius: 12px;
+  padding: 13px;
+  background: #0b0b0b;
+  margin: 14px 0;
+}
+.indicatorGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 15px 7px;
+}
+.indicatorGrid b {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.record h3 {
+  margin-top: 0;
+}
+.recordRow {
+  display: grid;
+  grid-template-columns: 1.45fr 1fr 1fr;
+  font-size: 12px;
+  gap: 5px;
+  padding: 13px 0;
+  border-bottom: 1px solid #252525;
+  margin-bottom: 8px;
+}
+.recordRow > :last-child {
+  text-align: right;
+}
+.original {
+  font-family: var(--mono);
+  font-size: 11px;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  margin: 9px 0;
+}
+.logged .flex {
+  margin-bottom: 4px;
+  font-size: 13px;
+}
+.signalLog {
+  margin-top: 18px;
+}
+dialog:has(.opportunity) {
+  width: min(94vw, 850px);
+}
+.opportunity {
+  margin-bottom: 18px;
+}
+.opportunity > .flex {
+  margin-top: -10px;
+}
+.opportunity .filters {
+  margin: 12px 0;
+}
+.scanGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(345px, 100%), 1fr));
+  gap: 13px;
+  margin-top: 16px;
+}
+.scanCard {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  background: linear-gradient(150deg, #1b1b1b, #101010 85%);
+  border: 1px solid #343434;
+  border-radius: 17px;
+  padding: 17px 19px;
+  animation: card-in 0.25s backwards ease-out;
+}
+.scanCard:hover {
+  border-color: #515151;
+}
+.scanAsset .mono {
+  font-size: 12px;
+  color: #989898;
+  margin-right: 4px;
+}
+.scanAsset b {
+  font-size: 16px;
+}
+.scanAsset .coin {
+  width: 24px;
+  height: 24px;
+}
+.scanHeadline {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  font-size: 15px;
+}
+.scanCard .ta {
+  font-size: 12px;
+  min-height: 1.5em;
+}
+.scanCard .original {
+  margin: 0 0 4px;
+  font-size: 11.3px;
+}
+.scanCard .flex:last-child {
+  padding-top: 12px;
+  border-top: 1px solid #ffffff13;
+  margin-top: auto;
+}
+.scanCard .ideaCTA {
+  height: 34px;
+  padding: 7px 14px;
+}
+.scanCard .ideaCTA:hover {
+  filter: brightness(1.13);
+}
+dialog:has(.tradeForm) {
+  width: min(94vw, 524px);
+}
+.tradeForm .orderSetup h3 {
+  display: inline-flex;
+  gap: 5px;
+  margin: 12px 0 0;
+}
+.orderSetup p {
+  display: inline;
+  color: #bcbcbc;
+  margin-left: 10px;
+  font-size: 12px;
+}
+.tradeForm .pills.large {
+  width: 100%;
+}
+.tradeForm .pills button {
+  flex: 1;
+}
+.tradeForm .primary.wide {
+  margin-top: 14px;
+}
+.editHead {
+  color: #aaa;
+  font-size: 12px;
+  margin: 9px 0 7px;
+}
+.editHead .link {
+  font-size: 12px;
+}
+.exitPlot {
+  position: relative;
+  height: clamp(145px, 19vh, 200px);
+  border: 1px solid #282828;
+  background: #080808;
+  border-radius: 11px;
+  overflow: hidden;
+  margin-bottom: 10px;
+  isolation: isolate;
+}
+.exitPlot > svg {
+  width: 100%;
+  height: 100%;
+  position: absolute;
+  inset: 0;
+}
+.midline,
+.exitHandle {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 26px;
+  margin-top: -13px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  width: 100%;
+  padding-right: 7px;
+  line-height: 1;
+  border-radius: 0;
+}
+.midline {
+  justify-content: flex-start;
+  padding: 0 0 0 7px;
+}
+.midline:before,
+.exitHandle:before {
+  content: '';
+  position: absolute;
+  inset: 50% 0 auto;
+  border-top: 1px dashed currentColor;
+  opacity: 0.65;
+}
+.exitHandle > span,
+.midline > span {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  border-radius: 6px;
+  padding: 5px 8px;
+  font-size: 11.5px;
+  font-weight: 630;
+  letter-spacing: 0.01em;
+  font-variant-numeric: tabular-nums;
+}
+.midline > span {
+  background: #272727;
+  color: #fcfcfc;
+}
+.exitHandle {
+  touch-action: none;
+  user-select: none;
+  cursor: ns-resize;
+}
+.exitHandle.TP {
+  color: var(--gain);
+}
+.exitHandle.SL {
+  color: var(--loss);
+}
+.exitHandle > span {
+  background: currentColor;
+}
+.exitHandle.TP > span {
+  color: #062617;
+  background: var(--gain);
+}
+.exitHandle.SL > span {
+  color: #310709;
+  background: var(--loss);
+}
+.exitHandle:hover:before,
+.exitHandle:focus-visible:before {
+  border-top-style: solid;
+  opacity: 1;
+}
+.exitHandle:focus-visible {
+  outline-offset: -2px;
+}
+.exitHandle:active {
+  transform: none;
+}
+.tradeInputs input[readonly] {
+  color: #ababab;
+}
+.tradeForm .riskSwitch {
+  display: flex;
+  width: 100%;
+  margin: 2px 0 0;
+}
+.tradeForm .riskSwitch button {
+  font-size: 12px;
+  padding: 6px;
+}
+.budgetRow {
+  justify-content: space-between;
+  gap: 19px;
+}
+.budgetRow label {
+  margin: 10px 0 12px;
+  width: 50%;
+}
+.budgetRow .right b {
+  font-size: 14px;
+  font-weight: 580;
+}
+.budgetRow .right small {
+  display: block;
+}
+.projection {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  border-block: 1px solid #292929;
+  padding: 10px 0;
+  margin: 0 0 10px;
+}
+.projection div:last-child {
+  text-align: right;
+}
+.projection b {
+  overflow-wrap: anywhere;
+}
+@container (max-width:440px) {
+  .noTrade {
+    flex-wrap: wrap;
+  }
+  .noTrade > svg {
+    display: none;
+  }
+  .noTrade button {
+    margin-left: 0;
+  }
+}
+@media (min-width: 676px) and (max-width: 1220px) {
+  nav {
+    gap: 14px;
+    margin-left: 12px;
+  }
+  .find {
+    width: 34px;
+    padding: 5px;
+    border: 0;
+    background: none;
+  }
+  .find span,
+  .find kbd {
+    display: none;
+  }
+}
+@media (min-width: 676px) and (max-width: 965px) {
+  nav button svg.lucide {
+    display: none;
+  }
+  nav {
+    gap: 11px;
+    margin-left: 3px;
+  }
+  nav button {
+    font-size: 12px;
+  }
+  .connect {
+    padding: 0 9px;
+  }
+  header {
+    gap: 7px;
+  }
+}
+@media (max-width: 675px) {
+  nav {
+    gap: 0;
+  }
+  nav button {
+    font-size: 11px;
+    gap: 4px;
+    flex-direction: column;
+  }
+  nav button svg.lucide {
+    height: 15px;
+  }
+  .sheet:has(.tradeForm) {
+    padding: 15px;
+  }
+  .sheet .orderSetup p {
+    display: block;
+    margin-left: 0;
+  }
+  .tradeInputs label input {
+    font-size: 12px;
+    padding: 7px 3px;
+  }
+  .sheet .tradeInputs {
+    gap: 4px;
+  }
+  .indicatorGrid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .scanCard {
+    padding: 14px;
+  }
+  .scanCard .original {
+    font-size: 10px;
+  }
+  .scoreRow b,
+  .scoreRow small {
+    font-size: 11px;
+  }
+  .sheet .scoreRow b {
+    font-size: 12px;
+  }
+}
+@media (max-width: 365px) {
+  .scanCard .original {
+    flex-direction: column;
+    align-items: start;
+  }
+  .recordRow {
+    grid-template-columns: 1fr 1fr;
+  }
+  .recordRow div:first-of-type {
+    grid-column: span 2;
+  }
+  .compactScore b,
+  .compactScore small {
+    font-size: 10px;
+  }
+  .projection {
+    font-size: 11px;
+  }
+  .exitHandle > span,
+  .midline > span {
+    font-size: 10px;
+    padding: 4px;
+  }
+}
+.setup.waiting .waitingScore {
+  width: min(44%, 325px);
+  justify-content: flex-start;
+  display: flex;
+}
+.waitingScore .scoreRow {
+  width: 100%;
+  border: 0;
+  padding: 0;
+}
+.waitingScore .scoreRow b {
+  font-size: 11.5px;
+}
+.waitingScore .scoreRow small {
+  font-size: 10px;
+}
+.waitingScore:hover small {
+  color: white;
+}
+@container (max-width:700px) {
+  .setup.waiting {
+    flex-wrap: wrap;
+    gap: 7px 12px;
+  }
+  .setup.waiting .waitingScore {
+    order: 6;
+    width: 100%;
+    display: block;
+  }
+  .waitingScore .scoreRow {
+    width: 100%;
+    margin: 5px 0 0;
+    text-align: left;
+  }
+}
+
+.poolLookup,
+.poolBody {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.poolLookup form,
+.poolHead,
+.mint {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.poolLookup form input {
+  flex: 1;
+  min-width: 0;
+}
+.poolLookup .pool {
+  border-top: 1px solid var(--edge);
+  min-width: 0;
+}
+.poolHead {
+  width: 100%;
+  text-align: left;
+  padding-top: 12px;
+}
+.poolHead > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.poolHead .right {
+  margin-left: auto;
+  max-width: 60%;
+  white-space: nowrap;
+}
+.poolHead small {
+  display: block;
+}
+.poolHead small[data-tone] {
+  color: var(--signal);
+}
+.poolBody {
+  margin-top: 14px;
+  overflow-wrap: anywhere;
+}
+.poolBody .secondary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.mint {
+  text-align: left;
+  overflow-wrap: anywhere;
+  color: #bbb;
+  font: 12px var(--mono);
+  user-select: text;
+  justify-content: space-between;
+}
+.mint svg {
+  flex-shrink: 0;
+}
+.sheet .poolBody .levels {
+  gap: 5px;
+  font-size: 13px;
+}

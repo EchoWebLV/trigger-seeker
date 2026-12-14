@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:background="@drawable/widget_surface"
+    android:paddingStart="17dp" android:paddingEnd="12dp" android:paddingBottom="10dp" android:gravity="center_vertical">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="38dp"
+        android:gravity="center_vertical" android:orientation="horizontal">
+        <ImageView android:layout_width="24dp" android:layout_height="24dp"
+            android:src="@drawable/ic_notification" android:contentDescription="@null" />
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_marginStart="6dp" android:text="@string/app_name" android:textStyle="bold"
+            android:textSize="15sp" android:textColor="#FAFAFA" />
+        <TextView android:id="@+id/widget_updated" android:layout_width="0dp" android:layout_height="wrap_content"
+            android:gravity="end" android:layout_weight="1" android:textSize="11sp" android:textColor="#BABABA" />
+        <ImageButton android:id="@+id/widget_refresh" android:layout_width="40dp" android:layout_height="40dp"
+            android:background="@android:color/transparent" android:contentDescription="@string/widget_refresh"
+            android:src="@drawable/widget_refresh" />
+    </LinearLayout>
+    <TextView android:id="@+id/widget_title" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:text="@string/widget_title" android:maxLines="1" android:ellipsize="end"
+        android:textStyle="bold" android:textSize="19sp" android:textColor="#FFFFFF" />
+    <TextView android:id="@+id/widget_levels" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="2dp" android:maxLines="1" android:ellipsize="end"
+        android:textSize="15sp" android:textColor="#F8F8F8" />
+    <TextView android:id="@+id/widget_details" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="2dp" android:maxLines="1" android:ellipsize="end"
+        android:textSize="13sp" android:textColor="#BABABA" />
+    <TextView android:id="@+id/widget_source" android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:layout_marginTop="3dp" android:text="@string/widget_source" android:textSize="11sp" android:textColor="#BABABA" />
+</LinearLayout>

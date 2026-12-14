@@ -1,0 +1,11 @@
+<resources>
+    <string name="app_name">Trigger</string>
+    <string name="widget_title">Trigger Opportunities</string>
+    <string name="widget_description">See the top active setup. Tap to check the latest levels before reviewing a trade.</string>
+    <string name="widget_refresh">Refresh opportunities</string>
+    <string name="widget_source">Data by CoinGecko API</string>
+    <plurals name="reply_count">
+        <item quantity="one">%1$d reply</item>
+        <item quantity="other">%1$d replies</item>
+    </plurals>
+</resources>

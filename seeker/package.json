@@ -1,0 +1,10 @@
+{
+  "name": "trigger-seeker",
+  "description": "Trigger for Android and Seeker",
+  "private": true,
+  "scripts": {
+    "build": "./gradlew build",
+    "ci": "npm run build",
+    "test": "./gradlew test"
+  }
+}

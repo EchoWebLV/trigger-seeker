@@ -1,0 +1,101 @@
+package app.trigger.seeker
+
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
+
+@Composable
+internal fun OrderStatus(model: TriggerModel, attempt: Attempt, newOrder: () -> Unit) {
+    val context = LocalContext.current
+    val signature = attempt.signature
+    val awaiting = signature == null && model.awaitingWallet
+    var acknowledge by remember { mutableStateOf(false) }
+    ScrollPage {
+        Label("${attempt.symbol} · ${attempt.side} · ${timeLabel(attempt.time)}", color = direction(attempt.side))
+        val title = when {
+            awaiting -> "Waiting for wallet"
+            signature != null -> "Order submitted"
+            else -> "Order status unknown"
+        }
+        val message = when {
+            awaiting -> "Complete the request in your wallet. Trigger won’t retry this order."
+            signature != null -> "Check Phoenix for confirmation and fills. A submitted order can remain unfilled."
+            else -> "The wallet didn’t return a submission receipt. Check Phoenix orders and fills first. Retrying could place a duplicate order."
+        }
+        Empty(title, message, IconArt.Clock) {
+            if (awaiting) return@Empty
+            if (signature != null) {
+                LinkRow("View transaction", shorten(signature), IconArt.UpRight) {
+                    context.browse("https://explorer.solana.com/tx/" + segment(signature))
+                }
+                Rule()
+            }
+            LinkRow("Check Phoenix", "Review ${attempt.symbol} orders and fills.", IconArt.UpRight) {
+                context.browse(phoenixUrl(attempt.symbol))
+            }
+            Gap()
+            Action("New order", Modifier.fillMaxWidth(), enabled = !model.busy) {
+                if (signature == null) acknowledge = true else newOrder()
+            }
+            Gap(12.dp)
+            SyncAction(model, attempt.symbol)
+        }
+    }
+    if (acknowledge) Confirm("Checked Phoenix?",
+        "Check open orders and recent fills before continuing. Starting a new order won’t cancel the previous one.",
+        "I checked Phoenix", { acknowledge = false }) {
+        acknowledge = false
+        newOrder()
+    }
+}
+
+@Composable
+internal fun ReviewOrder(model: TriggerModel, order: Order, riskUsd: Double?, changed: Boolean, cancel: () -> Unit, submit: () -> Unit) {
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(order) {
+        while (now < order.expires) {
+            delay(250)
+            now = System.currentTimeMillis()
+        }
+    }
+    val seconds = ((order.expires - now + 999) / 1000).coerceAtLeast(0)
+    ScrollPage {
+        Label("Mainnet · cross margin")
+        Gap(7.dp)
+        Heading("${order.symbol} ${order.side} · Limit", 28, color = direction(order.side))
+        Gap(10.dp)
+        Body(when {
+            changed -> "Setup changed. Return to the market for the latest levels."
+            seconds == 0L -> "Quote expired. Request a new preview."
+            else -> "Expires in $seconds seconds"
+        }, PaperWhite)
+        Gap(18.dp)
+        Rule()
+        PairRow("Wallet", shorten(order.address))
+        val market = order.market
+        val units = market.units(order.baseLots)
+        PairRow("Notional", exactUsd(units * market.price(order.entryTicks)))
+        PairRow("Size", "${units.stripTrailingZeros().toPlainString()} ${order.symbol}")
+        PairRow("Limit", exactUsd(market.price(order.entryTicks)))
+        PairRow("Take profit", exactUsd(market.price(order.targetTicks)), Up)
+        PairRow("Stop trigger", exactUsd(market.price(order.stopTicks)), Down)
+        riskUsd?.let { PairRow("Risk budget", money(it)) }
+        ExposureRows(order.exposure())
+        PairRow("Estimated fee", exactUsd(order.fee))
+        PairRow("Stop tolerance", "1% + tick rounding")
+        Rule()
+        Gap(15.dp)
+        Body("Cross margin can expose your entire balance to liquidation. Conditional exits may not fill. Network fees apply." +
+            if (order.createsAccount) " Creating a conditional orders account may also require SOL for rent." else "")
+        Gap(12.dp)
+        Body("Estimates exclude fees and slippage. Review the transaction in your wallet. You can choose to sync and share positions after submission.")
+        Gap(20.dp)
+        Action("Review in wallet", Modifier.fillMaxWidth(), enabled = !model.busy && seconds > 0 && model.fresh && !changed,
+            loading = model.busy, icon = IconArt.Wallet, onClick = submit)
+        Gap(10.dp)
+        Action("Back to order", Modifier.fillMaxWidth(), bright = false, enabled = !model.busy, onClick = cancel)
+    }
+}

@@ -1,0 +1,132 @@
+import { chromium } from 'playwright'
+import assert from 'node:assert/strict'
+import { randomBytes } from 'node:crypto'
+import { mkdirSync } from 'node:fs'
+
+const origin = 'http://127.0.0.1:8789'
+const artifacts = process.env.QA_OUTPUT || 'data/testing'
+mkdirSync(artifacts, { recursive: true })
+const browser = await chromium.launch({ channel: process.env.CHROME_CHANNEL || 'chrome', headless: true })
+const errors = []
+async function open() {
+  const p = await browser.newPage({ viewport: { width: 1440, height: 940 } })
+  p.setDefaultTimeout(7500)
+  p.on('pageerror', (e) => errors.push(e.message))
+  p.on('response', (r) => {
+    if (r.status() >= 400) errors.push([r.status(), r.url()])
+  })
+  await p.goto(origin)
+  await p.locator('.intro').waitFor({ state: 'detached' })
+  await p.locator('.hero').waitFor()
+  return p
+}
+const shot = (p, n) => p.screenshot({ path: artifacts + '/' + n + '.png' })
+const button = (p, name) => p.getByRole('button', { name, exact: true })
+async function close(p) {
+  await p.locator('dialog .sheetTitle button').click()
+}
+const key = randomBytes(4).toString('hex')
+const thesis = 'Testing a pullback on SOL, session ' + key
+let p, q
+try {
+  p = await open()
+  await button(p, 'Search markets').click()
+  await p.locator('dialog input').fill('bitcoin')
+  await p.locator('dialog .coinRow').click()
+  await button(p, 'Trade BTC').waitFor()
+  await button(p, '1W').click()
+  await p.waitForResponse((r) => r.url().includes('room/BTC?range=1W'))
+  await button(p, 'Save market').click()
+  await button(p, 'Show saved markets').click()
+  assert.equal(await p.locator('.marketList button').count(), 1)
+  await button(p, 'Show saved markets').click()
+  await p.locator('.coinRow').filter({ hasText: 'SOL' }).first().click()
+  await button(p, 'Trade SOL').click()
+  await button(p, 'Phoenix · Live').click()
+  await p
+    .locator('dialog')
+    .getByText(/Phoenix mark/)
+    .waitFor()
+  await shot(p, 'qa-preview')
+  await button(p, 'Paper trade').click()
+  await button(p, 'Open paper long').click()
+  await p.locator('.position').first().waitFor()
+  await shot(p, 'qa-open')
+  await p.locator('.position').filter({ hasText: 'guest_' }).first().locator('button').last().click()
+  await button(p, 'Write a thesis').click()
+  await p.locator('textarea').fill(thesis)
+  await button(p, 'Publish thesis').click()
+  await p.locator('.rightCol').getByText(thesis).waitFor()
+  const post = p.locator('.rightCol .post').filter({ hasText: thesis })
+  await post.getByLabel('React').click()
+  await post.getByText('🔥').click()
+  await post.getByText('🔥 1').waitFor()
+  await button(p, 'Strategies').click()
+  await button(p, 'Watch Breakout').click()
+  await button(p, 'Remove alert for Breakout').waitFor()
+  await p.locator('.setup').first().getByText('30d replay').click()
+  await p.locator('dialog .levels').waitFor()
+  await shot(p, 'qa-history')
+  await close(p)
+  await p.reload()
+  await p.locator('.intro').waitFor({ state: 'detached' })
+  await button(p, 'Remove alert for Breakout').waitFor()
+  q = await open()
+  const shared = q.locator('.rightCol .post').filter({ hasText: thesis })
+  await shared.locator('.author').click()
+  await button(q, 'Follow').click()
+  await button(q, 'Unfollow').waitFor()
+  await close(q)
+  await shared.getByText('Reply').click()
+  await q.locator('#comment').fill('What would change your mind?')
+  await button(q, 'Send reply').click()
+  await q.locator('.reply').first().waitFor()
+  await shot(q, 'qa-reply')
+  await close(q)
+  await p.reload()
+  await p.locator('.intro').waitFor({ state: 'detached' })
+  await post.getByTitle('Comments').click()
+  await p.getByText('What would change your mind?').first().waitFor()
+  await close(p)
+  await button(p, 'Portfolio').click()
+  await p.locator('dialog .position button').last().click()
+  await button(p, 'Close paper position').click()
+  await p.locator('dialog').waitFor({ state: 'detached' })
+  await p
+    .locator('.rightCol .post')
+    .filter({ hasText: thesis })
+    .getByText(/Paper · Closed/)
+    .waitFor()
+  await shot(p, 'qa-closed')
+  await q.reload()
+  await q.locator('.intro').waitFor({ state: 'detached' })
+  await button(q, 'Notifications').click()
+  await q.getByText('Review exit ↗').first().click()
+  await q.locator('dialog').getByText(thesis).waitFor()
+  await q.getByText('Your open SOL positions').waitFor()
+  await shot(q, 'qa-exit')
+  await close(q)
+  await button(q, 'Opportunities').click()
+  await button(q, 'Solana pools').click()
+  const pool = q.locator('.poolHead').first()
+  await pool.click()
+  const mint = await q.locator('.mint code').innerText()
+  await q.getByLabel('Solana mint address').fill(mint)
+  await button(q, 'Find token').click()
+  await q.getByText('Mint lookup').waitFor()
+  await q.locator('.mint code').waitFor()
+  assert.equal(await q.locator('.mint code').innerText(), mint)
+  assert.equal(await q.locator('.poolHead').count(), 1)
+  await shot(q, 'qa-pools')
+  assert.deepEqual(errors, [])
+  console.log(
+    'PASS desktop market, ranges, saved, order form, paper open and close, attributed thesis, reactions, alert, replay, reload, two-user profile, follow, replies, exit alert, exact thesis, mint lookup',
+  )
+} catch (e) {
+  console.log('Errors:', errors)
+  if (p) await shot(p, 'failure')
+  if (q) await shot(q, 'second-failure')
+  throw e
+} finally {
+  await browser.close()
+}

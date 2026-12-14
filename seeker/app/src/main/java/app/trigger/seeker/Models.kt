@@ -1,0 +1,277 @@
+package app.trigger.seeker
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.URI
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlin.math.abs
+
+const val LOCAL = "http://127.0.0.1:8787"
+val reactions = listOf("🔥", "🐂", "🐻", "👀", "❤️", "🤝")
+val ranges = listOf("1D", "1W", "1M")
+
+internal data class ChartRange(val displayed: String, val requested: String = displayed) {
+    fun completed(interval: String, success: Boolean) = when {
+        interval != requested -> this
+        success -> ChartRange(interval)
+        else -> ChartRange(displayed)
+    }
+}
+
+data class User(val id: String, val name: String, val address: String) {
+    val wallet get() = address.isNotBlank()
+}
+data class Market(
+    val symbol: String, val name: String, val price: Double, val change: Double,
+    val volume: Double, val mark: Double, val funding: Double, val interest: Double, val spark: List<Double>,
+    val markTime: Long = 0,
+)
+data class Point(val time: Long, val value: Double)
+
+internal fun chartChange(range: String, dailyChange: Double, chart: List<Point>, focus: Point? = null): Double {
+    if (range == "1D" && focus == null) return dailyChange
+    val start = chart.firstOrNull()?.value ?: return Double.NaN
+    val end = focus?.value ?: chart.last().value
+    return if (start > 0 && end > 0) (end / start - 1) * 100 else Double.NaN
+}
+data class Comment(val id: String, val author: User, val text: String, val created: Long)
+data class Reaction(val emoji: String, val count: Int, val mine: Boolean)
+data class Discussion(val id: String, val comments: List<Comment>, val reactions: List<Reaction>)
+data class Score(val trades: Int, val winRate: Double?, val mean: Double?, val drawdown: Double?)
+data class Indicators(
+    val rsi: Double?, val ema9: Double?, val ema21: Double?, val volumeRatio: Double?,
+    val volatility: Double?, val support: Double?, val resistance: Double?,
+)
+data class Conviction(val phoenix: Int, val paper: Int)
+data class Signal(
+    val id: String, val setupId: String, val symbol: String, val name: String, val side: String,
+    val entry: Double, val target: Double, val stop: Double, val started: Long, val expires: Long,
+    val ended: Long, val exit: Double?, val status: String, val ta: String,
+)
+data class Setup(
+    val discussion: Discussion, val name: String, val side: String, val entry: Double, val stop: Double,
+    val target: Double, val reason: String, val status: String,
+    val ta: String = "", val limit: Double = 0.0,
+    val signalId: String = "", val started: Long = 0, val expires: Long = 0, val score: Score? = null,
+    val indicators: Indicators? = null, val conviction: Conviction? = null,
+) {
+    val triggered get() = status == "Triggered"
+    val tradable get() = triggered && Levels(entry, stop, target).valid(side)
+    fun active(now: Long) = tradable && signalId.isNotBlank() && started > 0 && started <= now && now < expires
+    // The mark may move while reviewing a fixed passive limit. The signal and its spot plan must match.
+    fun stillTriggered(current: Setup?) = tradable && current?.triggered == true &&
+        signalId.isNotBlank() && signalId == current.signalId && started == current.started && expires == current.expires &&
+        discussion.id == current.discussion.id && side == current.side &&
+        entry == current.entry && stop == current.stop && target == current.target
+}
+
+data class Post(
+    val discussion: Discussion, val author: User, val symbol: String, val text: String, val created: Long,
+    val side: String, val positionId: String,
+)
+data class Event(val time: Long, val text: String)
+data class Position(
+    val id: String, val author: User, val symbol: String, val side: String, val entry: Double,
+    val size: Double, val mark: Double, val pnl: Double, val opened: Long, val closed: Long,
+    val mode: String, val status: String, val signature: String, val events: List<Event>,
+    val setupId: String = "", val stop: Double? = null, val target: Double? = null,
+    val signalId: String = "", val custom: Boolean = false, val closeReason: String = "", val verifiedAt: Long = 0,
+) {
+    val paper get() = mode == "paper"
+    val open get() = closed == 0L && status == "Open"
+}
+data class Room(
+    val market: Market, val chart: List<Point>, val strategies: List<Setup>, val posts: List<Post>,
+    val positions: List<Position>, val people: List<User>, val updated: Long, val stale: Boolean,
+    val following: Set<String>, val watching: Set<String>,
+    val history: List<Signal> = emptyList(),
+)
+data class RecordStats(val closed: Int, val wins: Int, val winRate: Double?, val netPnl: Double?, val open: Int)
+data class Reputation(
+    val phoenix: RecordStats, val paper: RecordStats, val completedTheses: Int, val openTheses: Int?,
+)
+data class Profile(
+    val user: User, val posts: List<Post>, val positions: List<Position>, val following: Boolean, val followers: Int,
+    val reputation: Reputation? = null,
+)
+data class Alert(
+    val id: String, val time: Long, val text: String, val symbol: String,
+    val setupId: String = "", val signalId: String = "",
+    val positionId: String = "", val authorId: String = "",
+) {
+    val isExit get() = positionId.isNotBlank() || authorId.isNotBlank()
+}
+data class Opportunity(val symbol: String, val price: Double, val rank: Int, val setup: Setup)
+data class Opportunities(val items: List<Opportunity>, val updated: Long, val scanned: Int, val total: Int)
+data class Session(val token: String, val user: User)
+
+fun normalizeOrigin(input: String, debug: Boolean): String? {
+    val uri = runCatching { URI(input.trim()) }.getOrNull() ?: return null
+    if (uri.host.isNullOrBlank() || uri.port !in -1..65535 || uri.port == 0 ||
+        uri.rawUserInfo != null || uri.rawQuery != null || uri.rawFragment != null ||
+        uri.rawPath !in setOf("", "/") || uri.rawAuthority.endsWith(":")
+    ) return null
+    if (uri.scheme != "https" && !(debug && uri.scheme == "http" && uri.host in setOf("127.0.0.1", "localhost"))) {
+        return null
+    }
+    return uri.toString().trimEnd('/')
+}
+
+internal fun checkedNonce(value: Any?): String {
+    require(value is String && value.matches(Regex("[a-f0-9]{48}"))) {
+        "Unrecognized login request. Check the server address."
+    }
+    return value
+}
+
+private fun challengePrefix(address: String) = "Sign in to Trigger\nWallet: $address\nNonce: "
+private const val CHALLENGE_SUFFIX = "\nThis verifies your wallet. No transaction or transfer."
+
+internal fun challengeText(address: String, nonce: String): String {
+    require(isSolanaKey(address)) { "The wallet returned an invalid Solana address." }
+    return challengePrefix(address) + checkedNonce(nonce) + CHALLENGE_SUFFIX
+}
+
+fun validateChallenge(address: String, message: String): ByteArray {
+    val nonce = message.removePrefix(challengePrefix(address)).removeSuffix(CHALLENGE_SUFFIX)
+    require(challengeText(address, nonce) == message) {
+        "Unrecognized login request. Check the server address."
+    }
+    return message.encodeToByteArray()
+}
+
+// MWA supplies the message followed by its Ed25519 signature. Some wallets return just the signature.
+fun detachedSignature(message: ByteArray, signed: ByteArray): ByteArray {
+    if (signed.size == 64) return signed
+    require(signed.size == message.size + 64 && signed.copyOfRange(0, message.size).contentEquals(message)) {
+        "The wallet signed a different message. Please retry."
+    }
+    return signed.copyOfRange(message.size, signed.size)
+}
+
+fun objectOf(vararg fields: Pair<String, Any?>): JSONObject = JSONObject().apply {
+    fields.forEach { (key, value) -> if (value != null) put(key, value) }
+}
+private fun <T> JSONArray?.list(make: (JSONObject) -> T): List<T> =
+    if (this == null) emptyList() else List(length()) { make(getJSONObject(it)) }
+private fun JSONArray?.ids(): Set<String> =
+    if (this == null) emptySet() else List(length()) { getString(it) }.toSet()
+
+fun JSONObject.user() = User(getString("id"), getString("name"), optString("address"))
+fun JSONObject.session() = Session(getString("token"), getJSONObject("user").user())
+private fun JSONObject.author() = getJSONObject("author").user()
+private fun JSONObject.discussion() = Discussion(
+    getString("id"),
+    optJSONArray("comments").list { Comment(it.getString("id"), it.author(), it.getString("text"), it.getLong("created")) },
+    optJSONArray("reactions").list { Reaction(it.getString("emoji"), it.getInt("count"), it.optBoolean("mine")) },
+)
+private fun JSONObject.finite(key: String) = optDouble(key).takeIf { it.isFinite() }
+private fun JSONObject.optionalId(key: String) = if (isNull(key)) "" else optString(key)
+private fun JSONObject.score() = optJSONObject("score")?.let {
+    val count = it.getInt("trades")
+    if (count < 1) Score(0, null, null, null) else Score(count, it.finite("winRate"), it.finite("mean"), it.finite("drawdown"))
+}
+private fun JSONObject.setup() = Setup(
+    discussion(), getString("name"), getString("side"), getDouble("entry"), getDouble("stop"),
+    getDouble("target"), getString("reason"), getString("status"), optString("ta"),
+    finite("limit") ?: 0.0, optionalId("signalId"), optLong("started"), optLong("expires"), score(),
+    optJSONObject("indicators")?.let {
+        Indicators(it.finite("rsi"), it.finite("ema9"), it.finite("ema21"), it.finite("volumeRatio"),
+            it.finite("volatility"), it.finite("support"), it.finite("resistance"))
+    },
+    optJSONObject("conviction")?.let { Conviction(it.getInt("phoenix"), it.getInt("paper")) },
+)
+fun JSONObject.opportunities() = Opportunities(
+    getJSONArray("items").list {
+        Opportunity(it.getString("symbol"), it.getDouble("price"), it.getInt("rank"), it.getJSONObject("setup").setup())
+    }, getLong("updated"), getInt("scanned"), getInt("total"),
+)
+private fun JSONObject.market(): Market {
+    val series = optJSONArray("spark") ?: JSONArray()
+    return Market(
+        getString("symbol"), getString("name"), getDouble("price"), getDouble("change"),
+        getDouble("volume"), optDouble("mark", 0.0), optDouble("funding", 0.0),
+        optDouble("openInterest", 0.0), List(series.length()) { series.getDouble(it) },
+        optLong("markTime"),
+    )
+}
+fun JSONObject.markets() = getJSONArray("markets").list { it.market() }
+private fun JSONObject.posts() = optJSONArray("posts").list {
+    Post(it.discussion(), it.author(), it.getString("symbol"), it.getString("text"),
+        it.getLong("created"), it.getString("side"), it.optString("positionId"))
+}
+private fun JSONObject.positions() = optJSONArray("positions").list { p ->
+    with(p) {
+        Position(getString("id"), author(), getString("symbol"), getString("side"), getDouble("entry"),
+            getDouble("size"), getDouble("mark"), getDouble("pnl"), getLong("opened"), getLong("closed"),
+            getString("mode"), getString("status"), optString("signature"),
+            optJSONArray("events").list { Event(it.getLong("time"), it.getString("text")) },
+            optionalId("setupId"), finite("stop")?.takeIf { it > 0 }, finite("target")?.takeIf { it > 0 },
+            optionalId("signalId"), optBoolean("custom"), optionalId("closeReason"), optLong("verifiedAt"))
+    }
+}
+fun JSONObject.room(): Room {
+    val series = getJSONArray("chart")
+    return Room(
+        getJSONObject("market").market(),
+        List(series.length()) { series.getJSONArray(it).let { pair -> Point(pair.getLong(0), pair.getDouble(1)) } },
+        getJSONArray("strategies").list { it.setup() },
+        posts(), positions(), optJSONArray("people").list { it.user() },
+        getLong("updated"), optBoolean("stale"), optJSONArray("following").ids(), optJSONArray("watching").ids(),
+        optJSONArray("history").list {
+            Signal(it.getString("id"), it.getString("setupId"), it.getString("symbol"), it.getString("name"),
+                it.getString("side"), it.getDouble("entry"), it.getDouble("target"), it.getDouble("stop"),
+                it.getLong("started"), it.getLong("expires"), it.optLong("ended"), it.finite("exit")?.takeIf { v -> v > 0 },
+                it.getString("status"), it.optString("ta"))
+        },
+    )
+}
+private fun JSONObject.record() = RecordStats(
+    getInt("closed"), getInt("wins"), finite("winRate"), finite("netPnl"), getInt("open"),
+)
+fun JSONObject.profile() = Profile(getJSONObject("user").user(), posts(), positions(),
+    optBoolean("following"), optInt("followers"), optJSONObject("reputation")?.let {
+        Reputation(it.getJSONObject("phoenix").record(), it.getJSONObject("paper").record(),
+            it.getInt("completedTheses"), it.getInt("openTheses"))
+    })
+fun JSONObject.alerts() = getJSONArray("alerts").list {
+    Alert(it.getString("id"), it.getLong("time"), it.getString("text"), it.getString("symbol"),
+        it.optionalId("setupId"), it.optionalId("signalId"), it.optionalId("positionId"), it.optionalId("authorId"))
+}.sortedByDescending { it.time }.distinctBy { it.id }
+
+private fun decimal(value: Double, places: Int = 2): String = String.format(Locale.US, "%,.${places}f", value)
+fun money(value: Double): String = "\$" + decimal(value, when {
+    value == 0.0 || abs(value) >= 1 -> 2
+    abs(value) >= 0.01 -> 4
+    else -> 7
+})
+fun signed(value: Double, percent: Boolean = true, places: Int = 2): String {
+    if (!value.isFinite()) return "N/A"
+    val sign = if (value < 0) "−" else if (value > 0) "+" else ""
+    return sign + if (percent) decimal(abs(value), places) + "%" else money(abs(value))
+}
+fun compact(value: Double): String = when {
+    value <= 0 -> "N/A"
+    value >= 1e9 -> money(value / 1e9) + "B"
+    value >= 1e6 -> money(value / 1e6) + "M"
+    value >= 1e3 -> money(value / 1e3) + "K"
+    else -> money(value)
+}
+fun quantity(size: Double) = decimal(size, 6).trimEnd('0').trimEnd('.')
+fun timeLabel(ms: Long, pattern: String = "MMM d, HH:mm"): String = SimpleDateFormat(pattern, Locale.US).format(Date(ms))
+fun shorten(input: String) = if (input.length > 14) input.take(5) + "…" + input.takeLast(5) else input
+
+data class Occurrence(val start: Long, val end: Long, val entry: Double, val exit: Double, val side: String, val net: Double)
+data class Replay(val trades: List<Occurrence>, val updated: Long, val score: Score? = null) {
+    val positive = if (trades.isEmpty()) null else 100.0 * trades.count { it.net > 0 } / trades.size
+    val mean = if (trades.isEmpty()) null else trades.sumOf { it.net } / trades.size
+}
+fun JSONObject.replay() = Replay(
+    getJSONArray("trades").list {
+        Occurrence(it.getLong("ts"), it.getLong("end"), it.getDouble("px"), it.getDouble("exit"),
+            it.getString("side"), it.getDouble("net"))
+    }.sortedByDescending { it.start },
+    getLong("updated"), score(),
+)

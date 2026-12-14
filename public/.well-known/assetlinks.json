@@ -1,0 +1,8 @@
+[{
+  "relation": ["delegate_permission/common.handle_all_urls"],
+  "target": {
+    "namespace": "android_app",
+    "package_name": "app.trigger.seeker",
+    "sha256_cert_fingerprints": ["15:94:E9:D0:7D:EB:4D:F5:6E:A8:88:44:C9:47:6E:29:6E:2E:48:3C:13:57:B4:77:C3:E6:14:34:8B:6D:3B:7A"]
+  }
+}]

@@ -1,0 +1,697 @@
+package app.trigger.seeker
+
+import android.app.Application
+import android.app.NotificationManager
+import android.content.Intent
+import android.os.SystemClock
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.withResumed
+import com.solanamobile.seekerconnect.DappIdentity
+import com.solanamobile.seekerconnect.SeekerConnect
+import com.solanamobile.seekerconnect.SeekerConnectConfig
+import com.solanamobile.seekerconnect.SeekerConnectException
+import com.solanamobile.seekerconnect.android.MwaSeekerLink
+import com.solanamobile.seekerconnect.compose.SeekerConnectDialogState
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.launch
+import org.json.JSONObject
+import java.io.IOException
+import java.util.Base64
+import java.util.concurrent.TimeoutException
+
+enum class Tab(val title: String) {
+    Market("Market"), Explore("Explore"), Theses("Theses"), Positions("Positions"), Profile("Profile")
+}
+
+sealed interface Page {
+    data class Home(val tab: Tab) : Page
+    data object Settings : Page
+    data object Markets : Page
+    data object Inbox : Page
+    data class Exit(val alert: Alert) : Page
+    data object Write : Page
+    data object People : Page
+    data class Trader(val user: User) : Page
+    data class Strategy(val setup: Setup, val pinSignal: Boolean = false) : Page
+    data class History(val setup: Setup) : Page
+    data class Thesis(val post: Post) : Page
+    data class Details(val position: Position) : Page
+    data class Trade(val setup: Setup?) : Page
+}
+
+// A profile can open a position or thesis outside the selected market's room.
+internal fun Page.profileToRefresh(symbol: String, viewer: String?): String? = when (this) {
+    is Page.Home -> viewer.takeIf { tab == Tab.Profile }
+    is Page.Trader -> user.id
+    is Page.Thesis -> post.author.id.takeIf { post.symbol != symbol }
+    is Page.Details -> position.author.id.takeIf { position.symbol != symbol }
+    else -> null
+}
+
+// Anonymous paper inputs can stay in their existing composition while a first
+// guest account is created. The sign-in prompt never resumes a review or submit.
+internal fun Page.keepGuestInputs(before: User?, after: User?, sameOrigin: Boolean) =
+    this is Page.Trade && sameOrigin && before == null && after?.wallet == false
+
+internal fun interruptedWalletLogin(e: Exception) = when (e) {
+    is ServerError -> false
+    is IOException, is TimeoutException -> true
+    is SeekerConnectException -> e.code == SeekerConnectException.Code.ASSOCIATION_FAILED ||
+        e.code == SeekerConnectException.Code.SESSION_CLOSED
+    else -> false
+}
+
+// Only the latest tap may navigate. Ignore a late result even from a fetch
+// that did not respond to cancellation until its network call returned.
+internal class NotificationNavigation(private val scope: CoroutineScope) {
+    private var pending: Job? = null
+
+    fun cancel() {
+        pending?.cancel()
+        pending = null
+    }
+
+    fun resolve(id: String?, fetch: suspend () -> List<Alert>?, receive: (Alert?) -> Unit) {
+        cancel()
+        if (id == null) return
+        pending = scope.launch {
+            val fresh = fetch() ?: return@launch
+            ensureActive()
+            receive(fresh.singleOrNull { it.id == id })
+        }
+    }
+}
+
+class TriggerModel(application: Application) : AndroidViewModel(application) {
+    private val context: Application get() = getApplication()
+    private val store = Store(context)
+    private var service = store.client()
+    private val notices = Channel<String>(Channel.BUFFERED)
+    val messages = notices.receiveAsFlow()
+    val dialogs = SeekerConnectDialogState()
+    fun notice(message: String) { notices.trySend(message) }
+    var session by mutableStateOf(store.session)
+        private set
+    internal var screenGeneration by mutableIntStateOf(0)
+        private set
+    var origin by mutableStateOf(service.origin)
+        private set
+    var room by mutableStateOf(store.lastChart())
+        private set
+    var markets by mutableStateOf(emptyList<Market>())
+        private set
+    var symbol by mutableStateOf(room?.market?.symbol ?: "SOL")
+        private set
+    private var chartRange by mutableStateOf(ChartRange(store.range))
+    val range get() = chartRange.displayed
+    val pendingRange get() = chartRange.requested.takeIf { it != range }
+    internal var attempt by mutableStateOf(store.lastAttempt(origin, session?.user))
+        private set
+    var awaitingWallet by mutableStateOf(false)
+        private set
+    var alerts by mutableStateOf(emptyList<Alert>())
+        private set
+    var lastSeen by mutableLongStateOf(store.lastSeen)
+        private set
+    var notifying by mutableStateOf(store.notifications && context.canNotify())
+        private set
+    var lockScreenSignals by mutableStateOf(store.lockScreenSignals)
+        private set
+    var opportunities by mutableStateOf<Opportunities?>(null)
+        private set
+    var feedError by mutableStateOf<String?>(null)
+        private set
+    var scanning by mutableStateOf(false)
+        private set
+    var fetching by mutableStateOf(false)
+        private set
+    var busy by mutableStateOf(false)
+        private set
+    var failure by mutableStateOf<String?>(null)
+        private set
+    var replay by mutableStateOf<Replay?>(null)
+        private set
+    var replayError by mutableStateOf<String?>(null)
+        private set
+    internal val profileErrors = mutableStateMapOf<String, String>()
+    var authPrompt by mutableStateOf(false)
+    val profiles = mutableStateMapOf<String, Profile>()
+    private var history by mutableStateOf(initialPages())
+    private fun initialPages(): List<Page> = buildList {
+        add(Page.Home(Tab.Market))
+        if (attempt?.let { it.signature == null } == true) add(Page.Trade(null))
+    }
+    val page get() = history.last()
+    val canBack get() = history.size > 1 || page != Page.Home(Tab.Market)
+    val user get() = session?.user
+    val hasUnread get() = alerts.any { it.time > lastSeen }
+    private var receivedAt = 0L
+    val fresh get() = room?.stale == false && failure == null && SystemClock.elapsedRealtime() - receivedAt < 60_000
+    private var feedJob: Job? = null
+    private var polling: Job? = null
+    private val notificationNavigation = NotificationNavigation(viewModelScope)
+    private val profileJobs = mutableMapOf<String, Job>()
+    private var wallet = makeWallet()
+    private fun makeWallet() = SeekerConnect(
+        SeekerConnectConfig(DappIdentity("Trigger", origin.ifBlank { LOCAL }, "favicon.ico")),
+        MwaSeekerLink(context), presenter = dialogs,
+    )
+
+    fun back() {
+        if (busy) return
+        notificationNavigation.cancel()
+        if (history.size > 1) {
+            history = history.dropLast(1)
+            page.profileToRefresh(symbol, user?.id)?.let(::fetchProfile)
+            (page as? Page.Exit)?.let { fetchExit(it, entering = true) }
+            if (page == Page.Home(Tab.Explore)) fetchOpportunities()
+        } else home(Tab.Market)
+    }
+
+    fun home(tab: Tab) {
+        notificationNavigation.cancel()
+        history = listOf(Page.Home(tab))
+        if (tab == Tab.Explore) fetchOpportunities()
+        page.profileToRefresh(symbol, user?.id)?.let(::fetchProfile)
+    }
+
+    fun open(item: Page) {
+        if (page == item) return
+        notificationNavigation.cancel()
+        history += item
+        item.profileToRefresh(symbol, user?.id)?.let(::fetchProfile)
+        when (item) {
+            Page.Inbox -> markSeen()
+            is Page.Exit -> fetchExit(item, entering = true)
+            Page.Markets -> fetchMarkets()
+            is Page.History -> loadReplay(item)
+            else -> Unit
+        }
+    }
+
+    fun chooseMarket(next: String, tab: Tab = Tab.Market) {
+        if (busy || !next.matches(Regex("[A-Z0-9]{1,16}"))) return
+        if (next != symbol) {
+            symbol = next
+            room = null
+            chartRange = ChartRange("1D")
+            failure = null
+        }
+        home(tab)
+        refresh()
+    }
+
+    fun changeRange(value: String) {
+        if (value == chartRange.requested || value !in ranges) return
+        chartRange = chartRange.copy(requested = value)
+        refresh()
+    }
+
+    private fun markSeen() {
+        alerts.maxOfOrNull { it.time }?.let {
+            store.markSeen(it)
+            lastSeen = store.lastSeen
+        }
+    }
+
+    fun notifications(enabled: Boolean) {
+        notifying = enabled && user != null && context.canNotify()
+        store.setNotifications(notifying)
+        lockScreenSignals = store.lockScreenSignals
+        context.scheduleAlerts(notifying)
+        notice(when {
+            notifying -> "Device alerts enabled"
+            enabled -> "Allow Trigger notifications in Android settings first."
+            else -> "Device alerts are off. Updates stay in your inbox."
+        })
+    }
+
+    fun liveAlerts(enabled: Boolean) {
+        if (!enabled) {
+            context.stopService(Intent(context, LiveAlertsService::class.java))
+        } else if (session == null || !notifying || !LiveAlertsService.start(context, store.generation)) {
+            notice("Couldn’t start live alerts. Check Android notification settings.")
+        }
+    }
+
+    fun showOnLockScreen(enabled: Boolean) {
+        store.setLockScreenSignals(enabled && notifying)
+        lockScreenSignals = store.lockScreenSignals
+        if (!lockScreenSignals) {
+            val manager = context.getSystemService(NotificationManager::class.java)
+            manager.activeNotifications.filter { it.id == 10 }.forEach { manager.cancel(it.tag, it.id) }
+        }
+    }
+
+    fun fetchOpportunities() {
+        if (feedJob?.isActive == true) return
+        val api = service
+        feedJob = viewModelScope.launch {
+            scanning = true
+            try {
+                val next = api.opportunities()
+                if (api == service) {
+                    opportunities = next
+                    feedError = null
+                    context.displayWidget(next)
+                }
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                if (api == service) feedError = errorText(e)
+            } finally {
+                if (api == service) scanning = false
+            }
+        }
+    }
+
+    internal fun openAlert(alert: Alert) {
+        if (busy || user == null || alert !in alerts) return
+        if (alert.isExit) {
+            if (!alert.validExit) return notice("This exit link is incomplete. Check your alerts.")
+            open(Page.Exit(alert))
+            return
+        }
+        val target = alert.destination()
+        if (target != null) resolve(target) else chooseMarket(alert.symbol)
+    }
+
+    internal fun openNotification(generation: String?, id: String?) {
+        if (busy || user == null || generation != store.generation || !store.notifications) return
+        open(Page.Inbox)
+        // Fetch by account, never by URL, symbol or position supplied in an external intent.
+        val api = service
+        notificationNavigation.resolve(id, { fetchAlerts(api) }) { alert ->
+            if (api != service || page != Page.Inbox || generation != store.generation || !store.notifications) return@resolve
+            if (alert == null) notice("This alert is no longer available.") else openAlert(alert)
+        }
+    }
+
+    private fun fetchExit(item: Page.Exit, entering: Boolean = false) {
+        val viewer = user ?: return
+        if (item.alert.validExit) setOf(item.alert.authorId, viewer.id).forEach { id ->
+            if (entering) {
+                profiles.remove(id)
+                profileErrors.remove(id)
+            }
+            fetchProfile(id)
+        }
+    }
+
+    internal fun openShortcut(generation: String?, symbol: String?, setupId: String?, signalId: String?) {
+        if (busy || generation != store.generation) return
+        if (!setupId.isNullOrEmpty() || !signalId.isNullOrEmpty()) {
+            resolve(SignalTarget(symbol.orEmpty(), setupId.orEmpty(), signalId.orEmpty()))
+        } else if (symbol.isNullOrEmpty()) home(Tab.Explore) else chooseMarket(symbol)
+    }
+
+    // Never use the first active setup as a fallback. Only fresh room data supplies ticket prices.
+    internal fun resolve(target: SignalTarget, details: Boolean = false) {
+        if (busy) return
+        if (!target.valid) return notice("This setup link is incomplete.")
+        if (attempt != null && !details) {
+            open(Page.Trade(null))
+            return notice("Review the previous order before opening a new ticket.")
+        }
+        val source = page
+        runAction { api ->
+            val doc = api.get("room/${segment(target.symbol)}?range=1D")
+            val next = doc.room()
+            if (api != service || page != source) return@runAction
+            val setup = target.match(next, System.currentTimeMillis())
+            if (setup == null) {
+                notice("This signal is no longer available. Check Opportunities for fresh setups.")
+                if (source == Page.Home(Tab.Explore)) fetchOpportunities()
+                return@runAction
+            }
+            polling?.cancel()
+            symbol = target.symbol
+            room = next
+            receivedAt = SystemClock.elapsedRealtime()
+            chartRange = ChartRange("1D")
+            store.saveChart(doc, range)
+            failure = null
+            history = listOf(if (source == Page.Home(Tab.Explore)) source else Page.Home(Tab.Market),
+                if (details) Page.Strategy(setup, pinSignal = true) else Page.Trade(setup))
+        }
+    }
+
+    private fun fetchMarkets() {
+        val api = service
+        viewModelScope.launch {
+            try {
+                val result = api.get("markets").markets()
+                if (api == service) markets = result
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                if (api == service && page == Page.Markets) notice(errorText(e))
+            }
+        }
+    }
+
+    fun refresh(periodic: Boolean = false) {
+        if (periodic && (polling?.isActive == true || busy)) return
+        notifying = store.notifications && context.canNotify()
+        polling?.cancel()
+        val api = service
+        val selected = symbol
+        val interval = chartRange.requested
+        if (page == Page.Home(Tab.Explore)) fetchOpportunities()
+        if (!periodic || markets.isEmpty()) fetchMarkets()
+        polling = viewModelScope.launch {
+            fetching = true
+            launch { if (api.token != null) fetchAlerts(api) }
+            try {
+                val doc = api.get("room/${segment(selected)}?range=$interval")
+                val next = doc.room()
+                require(next.market.symbol == selected)
+                if (api != service || symbol != selected || chartRange.requested != interval) return@launch
+                room = next
+                receivedAt = SystemClock.elapsedRealtime()
+                chartRange = chartRange.completed(interval, true)
+                failure = null
+                store.saveChart(doc, interval)
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                if (api == service && symbol == selected && chartRange.requested == interval) {
+                    chartRange = chartRange.completed(interval, false)
+                    failure = errorText(e)
+                }
+            } finally {
+                fetching = false
+            }
+        }
+        val visible = page
+        if (!periodic && visible is Page.History) loadReplay(visible)
+        if (visible is Page.Exit) fetchExit(visible)
+        visible.profileToRefresh(selected, user?.id)?.let(::fetchProfile)
+    }
+
+    private suspend fun fetchAlerts(api: Api): List<Alert>? {
+        try {
+            val result = api.alerts()
+            if (api != service) return null
+            alerts = result
+            if (page == Page.Inbox) {
+                markSeen()
+                result.maxOfOrNull { it.time }?.let { store.markNotified(it) }
+            } else context.notifyAlerts(api, result)
+            return result
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            if (api != service) return null
+            if (e is ServerError && e.code == 401) {
+                logout()
+                notice("Your session expired. Sign in again.")
+            } else if (page == Page.Inbox) notice(errorText(e))
+            return null
+        }
+    }
+
+    private fun loadReplay(item: Page.History) {
+        val api = service
+        replay = null
+        replayError = null
+        viewModelScope.launch {
+            try {
+                val result = api.get("replay/" + segment(item.setup.discussion.id)).replay()
+                if (api == service && page == item) replay = result
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                if (api == service && page == item) replayError = errorText(e)
+            }
+        }
+    }
+
+    fun fetchProfile(id: String) {
+        val api = service
+        profileJobs[id]?.cancel()
+        profileJobs[id] = viewModelScope.launch {
+            try {
+                val p = api.profile(id)
+                require(p.user.id == id) { "Unexpected profile. Refresh to try again." }
+                if (api == service) {
+                    profileErrors.remove(id)
+                    profiles[id] = p
+                }
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                if (api == service) {
+                    profileErrors[id] = errorText(e)
+                }
+            } finally {
+                if (profileJobs[id] == coroutineContext[Job]) profileJobs.remove(id)
+            }
+        }
+    }
+
+    private fun replaceSession(next: Session?, url: String = origin) {
+        val changed = next?.user?.id != user?.id || next?.user?.address != user?.address ||
+            url != origin || next?.token != session?.token
+        if (changed) {
+            notificationNavigation.cancel()
+            if (!page.keepGuestInputs(user, next?.user, url == origin)) screenGeneration++
+            context.scheduleAlerts(false)
+            feedJob?.cancel()
+            feedJob = null
+            scanning = false
+            opportunities = null
+            feedError = null
+            lockScreenSignals = false
+            profiles.clear()
+            profileErrors.clear()
+            alerts = emptyList()
+            lastSeen = 0
+            notifying = false
+            room = null
+            attempt = store.lastAttempt(url, next?.user)
+            if (attempt?.let { it.signature == null } == true || history.any { it is Page.Exit }) history = initialPages()
+        }
+        store.setSession(next, url)
+        session = next
+        origin = url
+        service = Api(url, next?.token)
+        if (changed) context.resetWidgets()
+        authPrompt = false
+        refresh()
+    }
+
+    fun setServer(value: String) {
+        if (busy) return
+        val next = normalizeOrigin(value, BuildConfig.DEBUG) ?: return
+        if (next != origin) {
+            markets = emptyList()
+            failure = null
+            home(Tab.Market)
+            replaceSession(null, next)
+            wallet = makeWallet()
+        } else {
+            back()
+            refresh()
+        }
+    }
+
+    fun logout() {
+        val old = wallet
+        val api = service
+        viewModelScope.launch {
+            old.disconnect()
+            try {
+                api.post("logout")
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                // The device is signed out even if the server is unreachable.
+            }
+        }
+        wallet = makeWallet()
+        home(Tab.Profile)
+        replaceSession(null)
+    }
+
+    private fun errorText(e: Exception): String = when (e) {
+        is ServerError -> e.message
+        is SeekerConnectException -> "Wallet request stopped. ${e.code.name.lowercase().replace('_', ' ')}."
+        is IOException -> "Can’t reach Trigger. Check your connection and server address."
+        is IllegalArgumentException -> e.message ?: "Please check your input."
+        else -> "Couldn’t read this response. Retry or check the server."
+    }
+
+    fun signedIn(action: () -> Unit) {
+        if (session == null) authPrompt = true else action()
+    }
+
+    private fun runAction(scope: CoroutineScope = viewModelScope, block: suspend (Api) -> Unit) {
+        if (busy) return
+        val api = service
+        busy = true
+        scope.launch {
+            try {
+                block(api)
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                if (api == service) notice(errorText(e))
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    fun guest() = runAction { api ->
+        val next = api.post("guest").session()
+        if (api == service) {
+            replaceSession(next)
+            notice("Signed in as @${next.user.name}")
+        }
+    }
+
+    fun login(host: ComponentActivity) = runAction(host.lifecycleScope) { source ->
+        val api = Api(source.origin)
+        // Android may restrict DNS while the wallet holds the foreground.
+        // Fetch a single-use nonce before leaving Trigger. The wallet session
+        // only provides the account and signs the local, validated login text.
+        host.lifecycle.withResumed { }
+        val nonce = api.loginNonce()
+        host.lifecycle.withResumed { }
+        if (source != service) return@runAction
+        val credentials = try {
+            wallet.transact(host) { auth ->
+                val address = auth.accounts.first().address
+                val message = challengeText(address, nonce)
+                val payload = validateChallenge(address, message)
+                val signed = signMessages(listOf(address), listOf(payload)).single()
+                val signature = Base64.getEncoder().encodeToString(detachedSignature(payload, signed))
+                Triple(address, message, signature)
+            }
+        } catch (e: Exception) {
+            if (!interruptedWalletLogin(e)) throw e
+            if (source == service) notice("Wallet sign-in interrupted. Retry and review both wallet prompts.")
+            return@runAction
+        }
+        host.lifecycle.withResumed { }
+        if (source != service) return@runAction
+        val (address, message, signature) = credentials
+        val next = api.post("login", "address" to address, "message" to message, "signature" to signature).session()
+        require(next.user.address == address) { "Wallet and server account do not match." }
+        if (source != service) return@runAction
+        replaceSession(next)
+        notice("Wallet connected")
+    }
+
+    fun write(path: String, vararg fields: Pair<String, Any?>, done: (JSONObject) -> Unit = {}) {
+        signedIn {
+            runAction { api ->
+                val response = api.post(path, *fields)
+                if (api == service) {
+                    if (path == "name") replaceSession(session?.copy(user = response.getJSONObject("user").user()))
+                    busy = false
+                    done(response)
+                    refresh()
+                }
+            }
+        }
+    }
+
+    fun sync(symbol: String, stay: Boolean = false) = write("sync", "symbol" to symbol) {
+        notice("Phoenix sync complete. ${it.getInt("count")} positions returned.")
+        if (!stay) chooseMarket(symbol, Tab.Positions)
+    }
+
+    fun current(setup: Setup) = fresh && setup.active(System.currentTimeMillis()) &&
+        setup.stillTriggered(room?.strategies?.singleOrNull { it.discussion.id == setup.discussion.id })
+
+    fun link(setup: Setup, position: Position) {
+        if (!current(setup) || room?.linkable(setup, user, System.currentTimeMillis())?.none {
+                it.id == position.id
+            } != false) return notice("Position or signal changed. Refresh first.")
+        write("link", "symbol" to symbol, "setupId" to setup.discussion.id, "signalId" to setup.signalId,
+            "positionId" to position.id) { notice("Phoenix position linked to ${setup.name}.") }
+    }
+
+    internal fun preview(ticket: Ticket, ready: (Order) -> Unit) = runAction { api ->
+        val setup = requireNotNull(ticket.original)
+        val levels = requireNotNull(ticket.levels)
+        require(!ticket.paper && ticket.symbol == symbol)
+        require(attempt == null) { "Check the previous order before requesting another preview." }
+        val address = user?.address.orEmpty()
+        require(address.isNotEmpty()) { "Connect a Solana wallet first." }
+        require(fresh) { "A fresh price is required." }
+        val symbol = symbol
+        require(current(setup)) {
+            "The setup changed. Go back and review the new levels."
+        }
+        require(setup.limit.isFinite() && setup.limit > 0) {
+            "Phoenix limit unavailable. Refresh the market or open Phoenix."
+        }
+        levels.phoenixIssue(symbol, setup, room?.market?.mark)?.let { throw IllegalArgumentException(it) }
+        val response = api.post("preview", *ticket.fields())
+        if (service == api) {
+            val requested = setup.copy(entry = levels.entry, stop = levels.stop, target = levels.target)
+            val order = response.checkedOrder(address, symbol, requested, ticket.usd)
+            order.exposure().checkBudget(ticket.riskUsd)
+            require(current(setup)) { "This setup changed. Check the latest levels." }
+            ready(order)
+        }
+    }
+
+    fun newOrder() = runAction { api ->
+        val account = requireNotNull(user)
+        require(store.saveAttempt(attemptKey(api.origin, account), null)) {
+            "Couldn’t clear order status. Please retry."
+        }
+        if (api == service) attempt = null
+    }
+
+    internal fun submit(host: ComponentActivity, order: Order, ticket: Ticket) = runAction(host.lifecycleScope) { api ->
+        val setup = requireNotNull(ticket.original)
+        require(!ticket.paper && ticket.symbol == order.symbol && ticket.side == order.side)
+        order.exposure().checkBudget(ticket.riskUsd)
+        val account = requireNotNull(user)
+        require(attempt == null && account.address == order.address && symbol == order.symbol && fresh) {
+            "The wallet or quote changed. Request a fresh preview."
+        }
+        require(current(setup)) { "This setup changed. Go back and review the latest levels." }
+        order.checkTime()
+        val next = api.get("room/${segment(symbol)}?range=1D").room()
+        require(api == service) { "Wallet session changed." }
+        order.checkTime()
+        val key = attemptKey(api.origin, account)
+        ticket.requireWalletHandoff(next, System.currentTimeMillis())
+        awaitingWallet = true
+        try {
+            wallet.transact(host) { auth ->
+                require(api == service && auth.accounts.first().address == order.address && auth.chain == "solana:mainnet") {
+                    "Wrong wallet or network. Sign back in with the previewed account."
+                }
+                require(current(setup)) { "This setup changed. Go back and review the latest levels." }
+                order.checkTime()
+                val bytes = order.checkedBytes()
+                ticket.requireWalletHandoff(next, System.currentTimeMillis())
+                dispatchOrder(
+                    pending = Attempt(order.symbol, order.side, System.currentTimeMillis()),
+                    persist = { store.saveAttempt(key, it) },
+                    update = { if (api == service) attempt = it },
+                ) {
+                    require(api == service) { "Wallet session changed." }
+                    order.checkTime()
+                    signAndSendTransactions(listOf(bytes)).single()
+                }
+            }
+        } finally {
+            awaitingWallet = false
+        }
+        if (api == service) notice("Submitted. Check fills on Phoenix before choosing to share.")
+    }
+}
