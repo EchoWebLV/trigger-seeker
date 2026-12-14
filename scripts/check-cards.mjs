@@ -20,8 +20,7 @@ try {
   const item = snapshot.items.find((row) => eligible.has(row.symbol))
   assert.ok(item, 'No live signals in this scan. Try again when a setup qualifies.')
   const symbol = item.symbol
-  await p.addInitScript((s) => localStorage.setItem('trigger:symbol', JSON.stringify(s)), symbol)
-  await p.goto(origin)
+  await p.goto(origin + '/?market=' + encodeURIComponent(symbol))
   await p.locator('.intro').waitFor({ state: 'detached' })
   await p.locator('.ideaBody').first().waitFor()
   await p.waitForTimeout(300)
@@ -136,7 +135,7 @@ try {
   await p.locator('dialog .reply').last().waitFor()
   await close()
   const q = await browser.newPage()
-  await q.goto(origin)
+  await q.goto(origin + '/?market=SOL')
   await q.locator('.intro').waitFor({ state: 'detached' })
   await q.locator('.rightCol .prompt').click()
   await q.locator('textarea').fill('Draft must survive an unsuccessful first post.')

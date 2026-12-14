@@ -85,7 +85,7 @@ async function verifyGuides(items) {
   return ready
 }
 try {
-  await page.goto(origin)
+  await page.goto(origin + '/?market=SOL')
   await page.locator('.intro').waitFor({ state: 'detached' })
   const result = page.waitForResponse(origin + '/api/opportunities')
   await button('Opportunities').click()

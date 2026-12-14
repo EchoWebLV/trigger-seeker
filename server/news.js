@@ -42,7 +42,7 @@ function story(kind, title, detail, source, url, symbols, at, labels = []) {
 }
 
 // Do not accept credentials, IP literals, private hostnames, encoded hosts or unusual ports.
-function articleLink(value) {
+export function articleLink(value) {
   if (
     typeof value !== 'string' ||
     value.length > 2048 ||
@@ -329,18 +329,22 @@ export function createNews({ key, request = fetch, now = Date.now } = {}) {
     return { name, maxAge, ...record }
   }
 
-  async function read(includeNews, symbol) {
+  async function read(view, symbol) {
+    const home = view === 'home'
+    const includeNews = view !== 'events'
     if (symbol != null && (typeof symbol !== 'string' || !Object.hasOwn(universe, symbol)))
       throw Object.assign(Error('Unknown market'), { status: 400 })
-    const calendarRequests = [
-      source('PatternPlus unlocks', pattern + '/api/v1/unlocks.json', (data, at) =>
-        patternRows(data, unlock, at),
-      ),
-      source('PatternPlus calendar', pattern + '/api/v1/calendar.json', (data, at) =>
-        patternRows(data, calendar, at),
-      ),
-      source('Phoenix earnings', phoenix, earnings),
-    ]
+    const calendarRequests = home
+      ? []
+      : [
+          source('PatternPlus unlocks', pattern + '/api/v1/unlocks.json', (data, at) =>
+            patternRows(data, unlock, at),
+          ),
+          source('PatternPlus calendar', pattern + '/api/v1/calendar.json', (data, at) =>
+            patternRows(data, calendar, at),
+          ),
+          source('Phoenix earnings', phoenix, earnings),
+        ]
     const newsRequests = []
     if (includeNews && (!symbol || cryptoIds.get(universe[symbol]) === symbol)) {
       const filter = symbol ? '&coin_id=' + universe[symbol] : ''
@@ -352,14 +356,19 @@ export function createNews({ key, request = fetch, now = Date.now } = {}) {
           5,
           60,
         ),
-        source(
-          'CoinGecko AI',
-          gecko + 'insights?per_page=20' + filter,
-          (rows, at) => headlines(rows, 'insight', symbol, at),
-          10,
-          60,
-        ),
       )
+      // The global overview includes insights. A gradual Home expansion
+      // uses only one additional request for a ticker's publisher stories.
+      if (!home || !symbol)
+        newsRequests.push(
+          source(
+            'CoinGecko AI',
+            gecko + 'insights?per_page=20' + filter,
+            (rows, at) => headlines(rows, 'insight', symbol, at),
+            10,
+            60,
+          ),
+        )
     }
     const results = await Promise.all([...calendarRequests, ...newsRequests])
     const at = now()
@@ -370,7 +379,7 @@ export function createNews({ key, request = fetch, now = Date.now } = {}) {
       at,
     )
     const status = {
-      updated: Math.max(...sources.map((s) => s.updated)),
+      updated: Math.max(0, ...sources.map((s) => s.updated)),
       cached: sources.filter((s) => s.cached).map((s) => s.name),
       unavailable: sources.filter((s) => s.unavailable).map((s) => s.name),
     }
@@ -384,5 +393,9 @@ export function createNews({ key, request = fetch, now = Date.now } = {}) {
       events,
     }
   }
-  return { list: (symbol) => read(true, symbol), events: () => read(false) }
+  return {
+    list: (symbol) => read('list', symbol),
+    events: () => read('events'),
+    headlines: (symbol) => read('home', symbol),
+  }
 }

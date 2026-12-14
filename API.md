@@ -1,5 +1,5 @@
 # Trigger API
-Local service port 8787, JSON. Omit / at end. Reads are public except for account, alerts, exposure and transaction receipts. Use Authorization Bearer TOKEN for authenticated requests. POST JSON, needs bearer unless auth or guest. Errors {error:string}. Numbers are JSON numbers, times epoch ms. No seed data or fake PnL. Poll room ~15s, refresh after writes. Clients store bearer privately. The default is SOL. Open /stocks for NVDA.
+Local service port 8787, JSON. Omit / at end. Reads are public except for account, alerts, exposure and transaction receipts. Use Authorization Bearer TOKEN for authenticated requests. POST JSON, needs bearer unless auth or guest. Errors {error:string}. Numbers are JSON numbers, times epoch ms. No seed data or fake PnL. Poll room ~15s, refresh after writes. Clients store bearer privately. Home opens the coin map. SOL is the default room. Open /stocks for NVDA.
 - POST /api/guest {} -> {token,user}. Guest may write and use paper mode.
 - POST /api/challenge {address} -> {message}. Sign exact UTF8 message with Solana wallet. POST /api/login {address,message,signature} signature base64 -> {token,user}.
 - GET /api/markets -> {markets:[Market],updated:number,stale:boolean}
@@ -10,6 +10,22 @@ Local service port 8787, JSON. Omit / at end. Reads are public except for accoun
 - POST /api/preview {symbol,side,entry,stop,target,usd,execution?} authenticates, rounds and simulates a Phoenix cross-margin entry with two conditional exits. Use `"execution":"market"` for a protected market entry. Omit `execution` for a limit order. A successful response includes the rounded request, address, size, fee, entryTicks, stopTicks, targetTicks, baseLots (integer strings), expires, createsAccount and a base64 unsigned transaction. Both clients validate the transaction before requesting a wallet signature. Simulation failures return 422 or 503. The endpoint never broadcasts a transaction.
 - GET /api/tape/SOL returns {trades,updated} with up to 15 Phoenix fills, separate from app positions. GET /api/replay/SOL-breakout returns {trades,updated} with hourly samples {ts,px,exit,end,side,net} where net is an estimated percentage.
 - GET /api/me returns the authenticated user. POST /api/logout {} revokes only the supplied session. Setup alerts are created on a transition from Watching to Triggered, starting after the first fresh observation.
+
+## Home
+
+Public `GET /api/home` takes no parameters and returns `{updated,partial,coins}`. All viewers share the same data. The server assembles the response at `updated` in epoch milliseconds. Poll every 15 seconds while visible. A cold response can contain quotes alone. One follow-up after five seconds can pick up the first positions, news and setups. The route allows 45 reads per minute per IP.
+
+Each coin has `{symbol,price,change,volume,expiresAt,whales,news,setups}`. Up to 20 supported cryptocurrencies appear in descending order of activity. Each contributes two equally weighted percentiles, the absolute 24-hour price move and 24-hour USD volume. Each percentile counts the fraction of available values strictly below it. A missing value contributes zero and remains `null` in the response. Ties sort by symbol. The displayed `change` keeps its sign and uses percentage points. The USD spot quote expires at the earlier of 150 seconds after retrieval and six minutes after the provider timestamp.
+
+| Field | Public items | Coverage |
+|---|---|---|
+| `whales` | `{id,side,venue,usd,observed}` | Largest sampled open Long and Short of at least $25,000 each across Phoenix and Hyperliquid. Only versions confirmed in the latest available sample qualify. A missing position or unavailable venue hides its bubble without ending a watch. Remove at `observed + 120000`. The ID refers to the observed Copy Trade version. Observation time can differ from opening time. |
+| `news` | `{id,kind,tone,title,source,url,at,expiresAt}` | Up to four exact-symbol publisher stories (`news`) and AI insights (`insight`). Trigger labels each story Bullish, Bearish or Mixed for this coin. Directional items come first, newest within each group. Remove at source expiry or 24 hours after publication, whichever comes first. Include [Data by CoinGecko API](https://www.coingecko.com/en/api). |
+| `setups` | `{id,signalId,name,side,entry,target,stop,expires}` | Home scans only the 20 crypto markets. If a triggered setup's spot quote differs from the displayed price, Home omits it and marks setups partial until the scan catches up. Remove at `expires`. Verify both IDs in a fresh room before opening details. |
+
+`partial` lists any of `quotes`, `whales`, `news` and `setups` with incomplete or warming coverage. Missing quotes are omitted. An empty array of positions can mean that market has yet to be sampled. Discovery prioritizes BTC, ETH and SOL, then rotates through the remaining coins within six shared scans per rolling minute. The global news feed expands by at most one ticker every 15 seconds. Expiry deadlines are exclusive, including between polls. Remove an expired coin together with its related items.
+
+Home supports navigation only. Open the selected market, Copy Trade, story or setup through its usual screen. A Home item grants no authority to open a position, change a watch or request a wallet action.
 
 ## Phoenix entries
 

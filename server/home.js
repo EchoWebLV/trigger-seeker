@@ -1,0 +1,290 @@
+import { coinSymbols } from './markets.js'
+import { freshQuote, freshSnapshot } from './freshness.js'
+import { articleLink } from './news.js'
+import { scanner } from './signals.js'
+import { setupId } from './social.js'
+
+const minute = 60000
+const day = 1440 * minute
+const minimumUsd = 25000
+const liquid = ['BTC', 'ETH', 'SOL']
+const sources = ['quotes', 'whales', 'news', 'setups']
+const positive = (n) => Number.isFinite(n) && n > 0
+const timestamp = (n) => Number.isSafeInteger(n) && n > 0
+const identifier = (id) => typeof id === 'string' && /^[a-f0-9]{24}$/.test(id)
+const direction = (side) => side === 'Long' || side === 'Short'
+const text = (s) => typeof s === 'string' && !!s.trim()
+const newsFeed = (v) => Array.isArray(v?.items) && Array.isArray(v.cached) && Array.isArray(v.unavailable)
+
+function ranked(markets, now) {
+  const rows = []
+  if (!Array.isArray(markets)) return rows
+  for (const symbol of coinSymbols) {
+    const matches = markets.filter((m) => m?.symbol === symbol)
+    const m = matches[0]
+    if (matches.length !== 1 || m.category !== 'Crypto' || !freshQuote(m, now)) continue
+    const expiresAt = Math.min(m.fetchedAt + 150000, m.updated + 360000)
+    if (!freshSnapshot(m.fetchedAt, now) || !(now < expiresAt)) continue
+    const change = Number.isFinite(m.change) ? m.change : null
+    const volume = Number.isFinite(m.volume) && m.volume >= 0 ? m.volume : null
+    rows.push({ symbol, price: m.price, change, volume, expiresAt, whales: [], news: [], setups: [] })
+  }
+  // Fraction of known readings strictly below this one. Missing readings
+  // contribute zero, and identical readings always earn the same percentile.
+  const moves = rows.filter((m) => m.change !== null).map((m) => Math.abs(m.change))
+  const volumes = rows.map((m) => m.volume).filter((v) => v !== null)
+  // Use a common denominator to keep exact ties independent of floating-point rounding.
+  const below = (v, values) => values.filter((x) => x < v).length
+  const score = (m) =>
+    below(Math.abs(m.change), moves) * (volumes.length || 1) + below(m.volume, volumes) * (moves.length || 1)
+  return rows.sort((a, b) => score(b) - score(a) || a.symbol.localeCompare(b.symbol))
+}
+
+function positions(coin, items, now) {
+  for (const row of items) {
+    if (row?.symbol !== coin.symbol) continue
+    const { id, side, venue, usd, observed } = row
+    if (
+      !identifier(id) ||
+      !direction(side) ||
+      !['Phoenix', 'Hyperliquid'].includes(venue) ||
+      !Number.isFinite(usd) ||
+      usd < minimumUsd ||
+      !timestamp(observed) ||
+      observed > now ||
+      now - observed >= 2 * minute
+    )
+      continue
+    const prior = coin.whales.find((w) => w.side === side)
+    if (!prior) coin.whales.push({ id, side, venue, usd, observed })
+    else if (usd > prior.usd || (usd === prior.usd && observed > prior.observed))
+      Object.assign(prior, { id, venue, usd, observed })
+  }
+  coin.whales.sort((a, b) => b.usd - a.usd || a.id.localeCompare(b.id))
+}
+
+function stories(coin, feeds, now) {
+  const titles = new Set()
+  for (const feed of feeds) {
+    if (!newsFeed(feed)) continue
+    for (const row of feed.items) {
+      if (!row || row.cached !== false || !Array.isArray(row.symbols) || !row.symbols.includes(coin.symbol))
+        continue
+      const { id, kind, title, source, url, at } = row
+      const provider = kind === 'news' ? 'CoinGecko news' : kind === 'insight' ? 'CoinGecko AI' : ''
+      if (
+        !provider ||
+        feed.cached.includes(provider) ||
+        feed.unavailable.includes(provider) ||
+        !identifier(id) ||
+        !timestamp(at) ||
+        at > now ||
+        now - at >= day ||
+        !timestamp(row.expiresAt) ||
+        now >= row.expiresAt ||
+        !text(title) ||
+        !text(source) ||
+        !text(url) ||
+        articleLink(url) !== url ||
+        !Array.isArray(row.reads)
+      )
+        continue
+      const reads = row.reads.filter((r) => r?.symbol === coin.symbol)
+      const tone = reads[0]?.tone
+      if (reads.length !== 1 || !['Bullish', 'Bearish', 'Mixed'].includes(tone)) continue
+      if (titles.has(title.toLowerCase()) || coin.news.some((item) => item.id === id)) continue
+      titles.add(title.toLowerCase())
+      coin.news.push({ id, kind, tone, title, source, url, at, expiresAt: Math.min(at + day, row.expiresAt) })
+    }
+  }
+  coin.news.sort((a, b) => Number(a.tone === 'Mixed') - Number(b.tone === 'Mixed') || b.at - a.at)
+  coin.news = coin.news.slice(0, 4)
+}
+
+function plans(coin, items, active, now) {
+  for (const item of items) {
+    if (item?.symbol !== coin.symbol || item.price !== coin.price || item.setup?.status !== 'Triggered')
+      continue
+    const { id, signalId, name, side, entry, target, stop, started, expires } = item.setup
+    if (
+      !setupId(id) ||
+      !id.startsWith(coin.symbol + '-') ||
+      !identifier(signalId) ||
+      !active.has(signalId) ||
+      !text(name) ||
+      !direction(side) ||
+      !timestamp(started) ||
+      started > now ||
+      !timestamp(expires) ||
+      expires <= now ||
+      ![entry, target, stop].every(positive) ||
+      !(side === 'Long' ? stop < entry && entry < target : target < entry && entry < stop) ||
+      coin.setups.some((s) => s.id === id || s.signalId === signalId)
+    )
+      continue
+    coin.setups.push({ id, signalId, name, side, entry, target, stop, expires })
+  }
+}
+
+// Each source has one pending read per process, shared across all visitors.
+// The previous value is still subject to the source's own deadlines.
+function refresh(slot, at, interval, read) {
+  if (slot.pending || at < slot.next) return
+  slot.next = at + interval
+  slot.pending = Promise.resolve()
+    .then(read)
+    .then(
+      (value) => {
+        slot.value = value
+      },
+      () => {
+        slot.value = null
+      },
+    )
+    .finally(() => {
+      slot.pending = null
+    })
+}
+
+// The public opportunities screen still scans the complete registry. Home
+// needs neither tokenized histories nor the separate stock quote batch.
+export function homeScanner(feed, store) {
+  const crypto = { room: (symbol, range) => feed.room(symbol, range, { cryptoOnly: true }) }
+  return scanner(crypto, store, coinSymbols)
+}
+
+export function createHome({ feed, news, opportunities, activeSignals, copy, now = Date.now }) {
+  const quotes = {},
+    headlines = {},
+    setups = {}
+  const scoped = new Map(),
+    attempts = new Map()
+  let nextNews = 0,
+    nextBatch = 0,
+    busy = false
+  const scans = []
+
+  // One short queue per foreground tick. Six full discoveries per rolling
+  // minute cost at most 84 Phoenix, 24 Solana and 246 Hyperliquid units.
+  // The shared source limiter independently reserves capacity for reviews.
+  async function sample(symbols, coverage, at) {
+    if (busy || at < nextBatch) return
+    const last = (s) => Math.max(attempts.get(s) || 0, coverage.get(s)?.at || 0)
+    const primary = liquid.filter((s) => symbols.includes(s) && at - last(s) >= 55000)
+    const others = symbols.filter((s) => !liquid.includes(s) && at - last(s) >= 90000)
+    others.sort((a, b) => last(a) - last(b))
+    busy = true
+    nextBatch = at + 14000
+    try {
+      for (const symbol of primary.length ? primary : others.slice(0, 1)) {
+        const start = now()
+        while (scans.length && start - scans[0] >= minute) scans.shift()
+        if (scans.length >= 6) break
+        scans.push(start)
+        attempts.set(symbol, start)
+        try {
+          await copy.scan(symbol)
+        } catch {
+          /* Continue with other coins on a provider failure. */
+        }
+      }
+    } finally {
+      busy = false
+    }
+  }
+
+  async function snapshot() {
+    const start = now()
+    refresh(quotes, start, 5000, () => feed.crypto())
+    refresh(headlines, start, 15000, () => news.headlines())
+    refresh(setups, start, 30000, () => opportunities())
+    let updated = start,
+      coins = ranked(quotes.value?.markets, updated)
+    if (!coins.length && quotes.pending) {
+      await quotes.pending
+      updated = now()
+      coins = ranked(quotes.value?.markets, updated)
+    }
+    if (!coins.length) return { updated, partial: sources.slice(), coins }
+    const symbols = coins.map((m) => m.symbol)
+    const global = newsFeed(headlines.value) ? headlines.value : null
+    const scan =
+      freshSnapshot(setups.value?.updated, updated) && Array.isArray(setups.value.items) ? setups.value : null
+    const partial = []
+    if (coins.length < coinSymbols.length) partial.push('quotes')
+    let coverage = new Map(),
+      items = []
+    try {
+      const observed = copy.observations(minimumUsd)
+      if (observed?.coverage instanceof Map && Array.isArray(observed.items)) {
+        coverage = observed.coverage
+        items = observed.items
+      }
+    } catch {
+      /* A missing scan must not hide current quotes. */
+    }
+    void sample(symbols, coverage, updated)
+    if (symbols.some((s) => coverage.get(s)?.unavailable?.length !== 0)) partial.push('whales')
+    if (
+      !global ||
+      global.cached.length ||
+      global.unavailable.length ||
+      global.items.some((i) => i?.expiresAt <= updated)
+    )
+      partial.push('news')
+    // A room may have ended a cached signal since the last shared scan.
+    let active
+    if (scan) {
+      try {
+        active = activeSignals()
+      } catch {
+        /* Missing evidence that a setup is still active. */
+      }
+    }
+    if (
+      !active ||
+      !scan?.total ||
+      scan.scanned !== scan.total ||
+      scan.items.some(
+        (item) =>
+          item?.setup?.status === 'Triggered' &&
+          active.has(item.setup.signalId) &&
+          coins.some((coin) => coin.symbol === item.symbol && coin.price !== item.price),
+      )
+    )
+      partial.push('setups')
+
+    // Expand sparse global coverage one ticker at a time. Never start a
+    // second batch on a client's quick follow-up or while nobody is here.
+    if (
+      global &&
+      !global.unavailable.includes('CoinGecko news') &&
+      !global.cached.includes('CoinGecko news') &&
+      updated >= nextNews
+    ) {
+      const due = (s) => scoped.get(s)?.next || 0
+      const symbol = symbols.filter((s) => updated >= due(s)).sort((a, b) => due(a) - due(b))[0]
+      if (symbol) {
+        nextNews = updated + 15000
+        const slot = scoped.get(symbol) || {}
+        scoped.set(symbol, slot)
+        refresh(slot, updated, 5 * minute, async () => {
+          const value = await news.headlines(symbol)
+          slot.next = now() + 5 * minute
+          return value
+        })
+      }
+    }
+    for (const coin of coins) {
+      positions(coin, items, updated)
+      stories(coin, [global, scoped.get(coin.symbol)?.value], updated)
+      if (active) plans(coin, scan.items, active, updated)
+    }
+    return { updated, partial, coins }
+  }
+  let pending
+  return () =>
+    (pending ??= snapshot().finally(() => {
+      pending = null
+    }))
+}

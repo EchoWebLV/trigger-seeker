@@ -2,6 +2,8 @@
 
 Native Kotlin and Jetpack Compose, Android 8 or later. The application ID is `app.trigger.seeker`.
 
+Home opens on Market pulse. Page through groups of five coins, tap a signal for the details or switch to the list. Explore opens the full market browser. With an older server, the app can show fresh quotes while signal data is unavailable.
+
 ## Run locally
 
 Use JDK 21, the Android SDK with platform 37.0, and a connected Android device or emulator. Set `ANDROID_HOME` and `JAVA_HOME` for your installation. Start the Trigger service from the repository root as described in the main README, then run these commands from `seeker/`.
@@ -21,7 +23,7 @@ For distribution, supply your production origin at build time. The Gradle proper
 ./gradlew :app:assembleRelease -PtriggerOrigin=https://example.com
 ```
 
-Replace the example with your HTTPS origin. The 1.8.2 release (version code 11) is non-debuggable with shrinking disabled because R8 removed a Room constructor needed at startup by WorkManager. Before re-enabling shrinking, verify a clean install, scheduled alerts and wallet login. Sign the release APK with your Android certificate and publish Digital Asset Links for the chosen origin before distribution. The project includes no private keys.
+Replace the example with your HTTPS origin. The 1.9.0 release (version code 12) is non-debuggable with shrinking disabled because R8 removed a Room constructor needed at startup by WorkManager. Before re-enabling shrinking, verify a clean install, scheduled alerts and wallet login. Sign the release APK with your Android certificate and publish Digital Asset Links for the chosen origin before distribution. The project includes no private keys.
 
 ## Open a live position
 

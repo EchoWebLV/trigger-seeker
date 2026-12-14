@@ -71,6 +71,9 @@ fun TriggerTheme(content: @Composable () -> Unit) {
 
 // 24-unit monoline symbols share stroke width, rounded joins and optical center.
 enum class IconArt(val path: String) {
+    Home("M3 10 L12 2.5 L21 10 V20 Q21 21 20 21 H15 V14 H9 V21 H4 Q3 21 3 20 Z"),
+    Info("M2 12 A10 10 0 1 1 22 12 A10 10 0 1 1 2 12 M12 11 V17 M12 7 V7.5"),
+    Whale("M2 12 Q2 9 6 9 H11 Q15 9 16 13 Q20 13 20 9 Q17 9 16 5 Q19 5 20 7 Q21 5 23 5 Q23 8 21 9 Q21 19 10 19 Q2 19 2 12 Z M6 13 H6.4 M9 7 Q8 4 5 4 M9 7 Q10 3 13 3"),
     Bookmark("M5 5 Q5 3 7 3 H17 Q19 3 19 5 V21 L12 16 L5 21 Z"),
     Bolt("M14 2 L3 14 H10 L9 22 L21 9 H13 Z"),
     News("M6 4 H21 V18 Q21 21 18 21 H5 Q2 21 2 18 V8 H6 M6 4 V18 Q6 21 4 21 M10 8 H17 M10 12 H17 M10 16 H14"),

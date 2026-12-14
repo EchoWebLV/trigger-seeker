@@ -1,0 +1,173 @@
+package app.trigger.seeker
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlin.math.cos
+import kotlin.math.sin
+
+// Keep token identity independent of the direction of the last price move.
+private val tokenColors = mapOf(
+    "BTC" to Color(0xFFFFAC46), "SOL" to Color(0xFFAD86FF), "ETH" to Color(0xFF8EA6FF),
+    "AAVE" to Color(0xFFBF94FF), "HYPE" to Color(0xFF65EBD7), "XRP" to Color(0xFFB9CCDC),
+    "JUP" to Color(0xFF78ECD2), "NEAR" to Color(0xFFA3F19E), "ZEC" to Color(0xFFFFC558),
+    "SUI" to Color(0xFF63BAFF), "DOGE" to Color(0xFFFFD883), "TAO" to Color(0xFFB9C9DC),
+    "AVAX" to Color(0xFFFF626E), "JTO" to Color(0xFF4CEAB1), "LINK" to Color(0xFF578FFF),
+    "RAY" to Color(0xFF73AEFF), "PUMP" to Color(0xFF7CEBA2), "ORCA" to Color(0xFFFFDA56),
+    "SKR" to Color(0xFFD6CCFF), "FARTCOIN" to Color(0xFFFF976A),
+)
+
+internal val PulseFilter.icon get() = when (this) {
+    PulseFilter.Whales -> IconArt.Whale
+    PulseFilter.News -> IconArt.News
+    PulseFilter.Setups -> IconArt.Bolt
+    PulseFilter.All -> IconArt.Home
+}
+
+@Composable
+internal fun PulseBackdrop() {
+    Canvas(Modifier.fillMaxSize()) {
+        val step = 18.dp.toPx()
+        val dot = Color(0xFF282828)
+        for (row in 0..(size.height / step).toInt()) {
+            for (col in 0..(size.width / step).toInt()) {
+                drawCircle(dot, .8.dp.toPx(), Offset(size.width / 2 + (col - (size.width / step).toInt() / 2) * step,
+                    (row + .5f) * step))
+            }
+        }
+        drawRect(Brush.verticalGradient(0f to CanvasBlack, .1f to Color.Transparent,
+            .9f to Color.Transparent, 1f to CanvasBlack))
+    }
+}
+
+@Composable
+internal fun PulseStage(coins: List<PulseCoin>, filter: PulseFilter, onCoin: (PulseCoin, Satellite?) -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val width = maxWidth.value
+        val height = maxHeight.value
+        val layout = remember(width, height, coins.size) { pulseLayout(width, height, coins.size) }
+        for ((index, coin) in coins.withIndex()) key(coin.symbol) {
+            val slot = layout[index]
+            val markers = coin.satellites(filter)
+            val change = coin.change?.let { signed(it) } ?: "N/A"
+            val color = coin.change?.let { changeColor(it) } ?: Muted
+            val description = buildString {
+                append("${coin.symbol}, $change in 24 hours")
+                for (marker in markers) append(", ${marker.label}")
+            }
+            // A single accessible coin includes the signal shortcuts as TalkBack actions.
+            Box(Modifier.absoluteOffset {
+                IntOffset((slot.x - slot.extent).dp.roundToPx(), (slot.y - slot.extent).dp.roundToPx())
+            }.size((slot.extent * 2f).dp).clip(CircleShape)
+                .clickable(role = Role.Button, onClickLabel = "View ${coin.symbol} details") { onCoin(coin, null) }
+                .clearAndSetSemantics {
+                    contentDescription = description
+                    customActions = markers.map { marker ->
+                        CustomAccessibilityAction(marker.label) {
+                            onCoin(coin, marker)
+                            true
+                        }
+                    }
+                },
+                contentAlignment = Alignment.Center) {
+                CoinGlass(slot, tokenColors[coin.symbol] ?: Muted)
+                Column(Modifier.width((slot.radius * 1.68f).dp),
+                    horizontalAlignment = Alignment.CenterHorizontally) {
+                    AssetMark(coin.symbol, minOf(45f, slot.radius * .59f).dp)
+                    Spacer(Modifier.height((slot.radius * .07f).dp))
+                    BubbleText(coin.symbol, minOf(25f, slot.radius * .38f), PaperWhite)
+                    BubbleText(change, minOf(19f, slot.radius * .30f), color)
+                }
+                for (marker in markers) key(marker) {
+                    SatelliteBadge(slot, marker) { onCoin(coin, marker) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BubbleText(value: String, size: Float, color: Color) {
+    // Scale text inside the bounded glass only. The sheet uses normal system text sizing.
+    val scale = LocalDensity.current.fontScale
+    val maximum = (size / scale).sp
+    BasicText(value, Modifier.fillMaxWidth(), maxLines = 1, softWrap = false,
+        style = TextStyle(textAlign = TextAlign.Center, color = color, fontWeight = Strong,
+            letterSpacing = (-.2).sp, fontFeatureSettings = "tnum"),
+        autoSize = TextAutoSize.StepBased(minFontSize = minOf(7f, size).div(scale).sp,
+            maxFontSize = maximum, stepSize = .5.sp))
+}
+
+@Composable
+private fun CoinGlass(slot: PulseCluster, color: Color) {
+    Canvas(Modifier.fillMaxSize()) {
+        val radius = slot.radius.dp.toPx()
+        val ring = (radius * .025f).coerceIn(1.dp.toPx(), 1.7.dp.toPx())
+        val halo = radius + slot.badge.dp.toPx()
+        drawCircle(Brush.radialGradient(0f to Color.Transparent, radius / halo to color.copy(.14f),
+            1f to color.copy(0f), center = center, radius = halo), radius = halo)
+        drawCircle(CanvasBlack, radius)
+        drawCircle(Brush.radialGradient(
+            0f to color.copy(.22f), .59f to color.copy(.06f), 1f to color.copy(.01f),
+            center = center - Offset(radius * .37f, radius * .55f), radius = radius * 1.6f), radius)
+        drawCircle(Brush.radialGradient(
+            .52f to Color.Transparent, .94f to color.copy(.09f), 1f to color.copy(.20f),
+            center = center, radius = radius), radius)
+        drawCircle(Brush.linearGradient(
+            0f to color, .38f to color.copy(.68f), .7f to color.copy(.86f), 1f to color,
+            start = center - Offset(radius, radius), end = center + Offset(radius, radius)),
+            radius = radius - ring / 2f, style = Stroke(ring))
+        drawCircle(Brush.linearGradient(listOf(PaperWhite.copy(.37f), Color.Transparent),
+            start = center - Offset(radius, radius), end = center), radius = radius - ring,
+            style = Stroke(.65.dp.toPx()))
+    }
+}
+
+@Composable
+private fun SatelliteBadge(slot: PulseCluster, marker: Satellite, onClick: () -> Unit) {
+    val size = slot.badge.dp
+    val tint = marker.side?.let(::direction) ?: PaperWhite
+    val radians = Math.toRadians((slot.tilt + marker.angle).toDouble())
+    val x = (slot.orbit * cos(radians)).toFloat().dp
+    val y = (slot.orbit * sin(radians)).toFloat().dp
+    Box(Modifier.absoluteOffset(x, y).size(size).clip(CircleShape).background(CanvasBlack)
+        .clickable(role = Role.Button, onClickLabel = marker.label, onClick = onClick),
+        contentAlignment = Alignment.Center) {
+        Canvas(Modifier.fillMaxSize()) {
+            drawCircle(Brush.verticalGradient(listOf(tint.copy(.25f), tint.copy(.07f))))
+            drawCircle(tint.copy(.85f), radius = this.size.minDimension / 2f - .55.dp.toPx(),
+                style = Stroke(1.dp.toPx()))
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Glyph(marker.kind.icon, size * if (marker.side == null) .55f else .49f, tint, 2f)
+            if (marker.side != null) {
+                Glyph(if (marker.side == "Long") IconArt.UpRight else IconArt.DownRight, size * .32f, tint, 3f)
+            }
+        }
+    }
+}

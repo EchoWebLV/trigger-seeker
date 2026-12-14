@@ -15,7 +15,7 @@ async function open() {
   p.on('response', (r) => {
     if (r.status() >= 400) errors.push([r.status(), r.url()])
   })
-  await p.goto(origin)
+  await p.goto(origin + '/?market=SOL')
   await p.locator('.intro').waitFor({ state: 'detached' })
   await p.locator('.hero').waitFor()
   return p

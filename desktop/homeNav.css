@@ -1,0 +1,76 @@
+/* Keep all six destinations visible alongside wallet and account controls. */
+header nav button {
+  white-space: nowrap;
+}
+
+@media (min-width: 1221px) and (max-width: 1400px) {
+  header {
+    gap: 12px;
+  }
+  header nav {
+    margin-left: 12px;
+    gap: 16px;
+  }
+  header .find {
+    width: 184px;
+  }
+}
+
+@media (min-width: 676px) and (max-width: 1050px) {
+  header {
+    padding-inline: 16px;
+    gap: 8px;
+  }
+  header nav {
+    gap: 12px;
+    margin-left: 4px;
+  }
+  header nav button svg.lucide {
+    display: none;
+  }
+}
+
+@media (min-width: 676px) and (max-width: 820px) {
+  header {
+    gap: 6px;
+    padding-inline: 12px;
+  }
+  header nav {
+    gap: 10px;
+    margin-left: 0;
+  }
+  header > button:first-child {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  header .brand {
+    font-size: 0;
+    gap: 0;
+  }
+  header .connect svg.lucide {
+    display: none;
+  }
+}
+
+@media (max-width: 675px) {
+  header nav button {
+    flex: 1 0 auto;
+    min-width: 44px;
+  }
+}
+
+@media (max-width: 390px) {
+  header nav button {
+    font-size: 10px;
+  }
+}
+
+@media (max-width: 350px) {
+  header {
+    padding-inline: 10px;
+  }
+  header .connect {
+    padding-inline: 8px;
+    font-size: 11px;
+  }
+}

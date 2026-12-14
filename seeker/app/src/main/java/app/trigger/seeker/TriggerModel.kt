@@ -40,7 +40,8 @@ import java.util.Base64
 import java.util.concurrent.TimeoutException
 
 enum class Tab(val title: String) {
-    Market("Market"), Explore("Explore"), Theses("Theses"), CopyTrade("Copy Trade"), Positions("Positions"), Profile("Profile")
+    Home("Home"), Market("Market"), Explore("Explore"), Theses("Theses"), CopyTrade("Copy Trade"),
+    Positions("Positions"), Profile("Profile")
 }
 
 sealed interface Page {
@@ -67,6 +68,14 @@ sealed interface Page {
         }
     }
 }
+
+internal fun launchPages(recoverOrder: Boolean): List<Page> = buildList {
+    add(Page.Home(Tab.Home))
+    if (recoverOrder) add(Page.Trade(null))
+}
+
+internal fun Page.signalRoot(details: Boolean = true) =
+    if (this == Page.Home(Tab.Explore) || details && this == Page.Home(Tab.Home)) this else Page.Home(Tab.Market)
 
 // A profile can open a position or thesis outside the selected market's room.
 internal fun Page.profileToRefresh(symbol: String, viewer: String?): String? = when (this) {
@@ -160,6 +169,10 @@ class TriggerModel(application: Application) : AndroidViewModel(application) {
         private set
     var markets by mutableStateOf(emptyList<Market>())
         private set
+    internal var pulse by mutableStateOf<HomePulse?>(null)
+        private set
+    internal var pulseFailed by mutableStateOf(false)
+        private set
     var symbol by mutableStateOf(room?.market?.symbol ?: "SOL")
         private set
     private var chartRange by mutableStateOf(ChartRange(store.range))
@@ -210,10 +223,7 @@ class TriggerModel(application: Application) : AndroidViewModel(application) {
     var authPrompt by mutableStateOf(false)
     val profiles = mutableStateMapOf<String, Profile>()
     private var history by mutableStateOf(initialPages())
-    private fun initialPages(): List<Page> = buildList {
-        add(Page.Home(Tab.Market))
-        if (attempt?.let { it.signature == null } == true) add(Page.Trade(null))
-    }
+    private fun initialPages() = launchPages(attempt?.let { it.signature == null } == true)
     val page get() = history.last()
     private val ticketVisit = TicketVisit().apply { open(page, symbol, room?.market) }
     internal fun ticketDraft(visit: Page.Trade) = ticketVisit.current(visit, symbol)
@@ -226,7 +236,7 @@ class TriggerModel(application: Application) : AndroidViewModel(application) {
         ticketVisit.open(page, symbol, room?.market, reopening = !sessionChanged && viewedMarket() != null)
     }
 
-    val canBack get() = history.size > 1 || page != Page.Home(Tab.Market)
+    val canBack get() = history.size > 1 || page != Page.Home(Tab.Home)
     val user get() = session?.user
     val hasUnread get() = alerts.any { it.time > lastSeen }
     private var quoteTimeout: Job? = null
@@ -264,7 +274,7 @@ class TriggerModel(application: Application) : AndroidViewModel(application) {
             (page as? Page.Exit)?.let { fetchExit(it, entering = true) }
             if (page == Page.Home(Tab.Explore)) fetchOpportunities()
             if (page == Page.Home(Tab.CopyTrade)) fetchCopies()
-        } else home(Tab.Market)
+        } else home(Tab.Home)
     }
 
     fun home(tab: Tab) {
@@ -605,17 +615,65 @@ class TriggerModel(application: Application) : AndroidViewModel(application) {
                     else "Live entry unavailable. Check the latest setup.")
                 return@runAction
             }
-            polling?.cancel()
-            if (symbol != target.symbol) clearCopies()
-            symbol = target.symbol
-            receiveRoom(next)
-            chartRange = ChartRange("1D")
-            store.saveChart(doc, range)
-            failure = null
-            navigate(listOf(if (source == Page.Home(Tab.Explore)) source else Page.Home(Tab.Market),
+            selectResolvedRoom(doc, next)
+            navigate(listOf(source.signalRoot(details),
                 if (details) Page.Strategy(setup, pinSignal = true)
                 else Page.Trade(setup, startPhoenix = phoenix ?: live, newsAmount = newsAmount)))
         }
+    }
+
+    private fun selectResolvedRoom(doc: JSONObject, next: Room) {
+        polling?.cancel()
+        if (symbol != next.market.symbol) clearCopies()
+        symbol = next.market.symbol
+        receiveRoom(next)
+        chartRange = ChartRange("1D")
+        store.saveChart(doc, range)
+        failure = null
+    }
+
+    internal fun openPulseTicket(ticker: String) {
+        val source = Page.Home(Tab.Home)
+        if (busy || fundsPanel != null || page != source) return
+        if (attempt != null && viewedMarket() == null) {
+            open(Page.Trade(null))
+            return notice("Check your previous order first.")
+        }
+        if (pulse?.current(System.currentTimeMillis())?.any { it.symbol == ticker } != true)
+            return notice("This quote expired. Check the latest market.")
+        runAction { api ->
+            val doc = api.get("room/${segment(ticker)}?range=1D")
+            if (api != service || page != source || fundsPanel != null) return@runAction
+            val next = doc.room()
+            val ticket = next.pulseTicket(ticker, System.currentTimeMillis())
+                ?: return@runAction notice("A fresh Phoenix quote is unavailable. Check the $ticker market.")
+            selectResolvedRoom(doc, next)
+            open(ticket)
+        }
+    }
+
+    // Called from the visible Home screen. The public feed needs no wallet or session.
+    internal suspend fun refreshPulse(): Long {
+        val server = origin
+        val cold = pulse?.quotesOnly != false
+        val api = Api(server)
+        try {
+            val result = loadPulse(home = { api.get("home") }, markets = {
+                // Reuse a simultaneous launch scan. Later polls are anonymous.
+                val scan = marketJob?.takeIf { it.isActive }
+                scan?.join()
+                if (scan != null && markets.isNotEmpty()) markets else api.get("markets").markets()
+            })
+            if (server == origin && page == Page.Home(Tab.Home)) {
+                pulse = result
+                pulseFailed = result.quotesOnly
+                return result.pollDelay(cold)
+            }
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            if (server == origin && page == Page.Home(Tab.Home)) pulseFailed = true
+        }
+        return 15_000L
     }
 
     private fun fetchMarkets() {
@@ -768,7 +826,11 @@ class TriggerModel(application: Application) : AndroidViewModel(application) {
         store.setSession(next, url)
         if (changed) bookmarks = store.bookmarks()
         session = next
-        if (url != origin) news = NewsReader(url, viewModelScope)
+        if (url != origin) {
+            news = NewsReader(url, viewModelScope)
+            pulse = null
+            pulseFailed = false
+        }
         origin = url
         if (changed) {
             service = Api(url, next?.token)
@@ -784,7 +846,7 @@ class TriggerModel(application: Application) : AndroidViewModel(application) {
         val next = normalizeOrigin(value, BuildConfig.DEBUG) ?: return
         if (next != origin) {
             failure = null
-            home(Tab.Market)
+            home(Tab.Home)
             replaceSession(null, next)
             wallet = makeWallet()
         } else {

@@ -145,7 +145,7 @@ private fun JSONObject.millis(key: String): Long {
     return n.toLong().takeIf { it in 1_000_000_000_000L..9_999_999_999_999L && n.toDouble() == it.toDouble() } ?: 0L
 }
 
-private fun JSONObject.externalLink(pump: Boolean = false): String? {
+internal fun JSONObject.externalLink(pump: Boolean = false): String? {
     val raw = opt("url") as? String ?: return null
     if (raw.length > 4096 || unsafe.containsMatchIn(raw)) return null
     val uri = runCatching { URI(raw) }.getOrNull() ?: return null

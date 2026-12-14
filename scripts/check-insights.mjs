@@ -34,8 +34,7 @@ try {
     scan.items[0]
   if (!item) throw Error('This live check needs at least one current setup')
   const { symbol, setup } = item
-  await page.addInitScript((s) => localStorage.setItem('trigger:symbol', JSON.stringify(s)), symbol)
-  await page.goto(origin)
+  await page.goto(origin + '/?market=' + encodeURIComponent(symbol))
   await page.locator('.intro').waitFor({ state: 'detached' })
   await page.locator('.idea').first().waitFor()
   await shot('room')

@@ -135,7 +135,7 @@ async function ticket(t, { expires = now + 60_000, initial = exposure } = {}) {
   })
   const button = (name) => page.getByRole('button', { name, exact: true })
   const slider = page.getByRole('slider', { name: 'Leverage' })
-  await page.goto(origin)
+  await page.goto(origin + '/?market=SOL')
   await page.clock.fastForward(3000)
   await page.locator('.intro').waitFor({ state: 'detached' })
   await button('Connect wallet').click()

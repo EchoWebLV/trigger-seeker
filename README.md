@@ -1,12 +1,22 @@
 # Trigger
 
-**Is the trader still in?** Check whether a position is still open, compare the entry with today's price and watch for an exit. Open a Phoenix market order with your own amount, leverage and exits. Practice is available without a wallet.
+**What’s moving right now?** Use Market pulse to spot active coins, inspect large positions and read the headlines behind each market. Open a Phoenix market order with your own amount, leverage and exits. Practice is available without a wallet.
 
-[My positions](https://trigger-production-5dc72541.up.railway.app/?positions=1) · [Try Copy Trade](https://trigger-production-5dc72541.up.railway.app/copy) · [Watch the demo](https://trigger-production-5dc72541.up.railway.app/demo) · [Market news](https://trigger-production-5dc72541.up.railway.app/news) · [Explore stocks](https://trigger-production-5dc72541.up.railway.app/stocks) · [Explore markets](https://trigger-production-5dc72541.up.railway.app/) · [Download MP4](https://github.com/EchoWebLV/trigger-seeker/releases/download/v1.8.2/Trigger-Demo.mp4) · [Release and checksum](https://github.com/EchoWebLV/trigger-seeker/releases/tag/v1.8.2)
+[My positions](https://trigger-production-5dc72541.up.railway.app/?positions=1) · [Try Copy Trade](https://trigger-production-5dc72541.up.railway.app/copy) · [Watch the demo](https://trigger-production-5dc72541.up.railway.app/demo) · [Market news](https://trigger-production-5dc72541.up.railway.app/news) · [Explore stocks](https://trigger-production-5dc72541.up.railway.app/stocks) · [Market pulse](https://trigger-production-5dc72541.up.railway.app/) · [Explore markets](https://trigger-production-5dc72541.up.railway.app/?market=SOL) · [Download MP4](https://github.com/EchoWebLV/trigger-seeker/releases/download/v1.9.0/Trigger-Demo.mp4) · [Release and checksum](https://github.com/EchoWebLV/trigger-seeker/releases/tag/v1.9.0)
 
 Built for [Long Tail, Consumer Apps with CoinGecko Data](https://superteam.fun/earn/listing/long-tail-consumer-apps-with-coingecko-data/) in December 2026. Trigger's new Copy Trade feature connects a sample of public positions from Phoenix and Hyperliquid to CoinGecko market context, an independent simulation and an exit watch. The browser handles the full practice flow. The native Android app is optional.
 
 ![Trigger on the web with SOL positions, price gaps and a paper thesis](docs/copy-trade.png)
+
+## Market pulse
+
+Home opens on a map of 20 crypto markets. Bigger bubbles rank higher by an equal blend of the absolute 24-hour price move and dollar trading volume. Green and red show the direction of the move. Select a coin to inspect it or a smaller bubble to go straight to a signal. Switch to the list to scan every coin.
+
+- **Whales** shows the largest sampled open long and short per coin worth at least $25,000 each. Trigger samples public positions on Phoenix and Hyperliquid. Coverage is partial and old observations expire.
+- **News** shows recent CoinGecko stories with Trigger’s bullish, bearish or mixed reading for that coin. Open the original story to check the context.
+- **Setups** shows active strategies with entry, target, stop and expiry. Trigger checks the current setup again when you open it for review.
+
+You can explore without a wallet. Selecting a bubble never submits an order. Use the Markets tab for individual charts, including stocks, ETFs and commodities. Existing links such as `/?market=SOL`, `/copy` and `/news` still open their own screens.
 
 ## Trade on Phoenix
 
@@ -135,7 +145,7 @@ Public positions are perpetual contracts. Trigger checks the exact [trade.xyz](h
 3. In **SOL → Theses**, open the labeled paper demo to see its linked outcome. Tap an author to follow future activity. **Alerts → Device alerts → Start for 1 hour** enables 20-second checks with an ongoing Android notification and a stop control. Normal background checks use Android scheduling and can be delayed.
 4. To reproduce a fresh exit, use two separate demo accounts. Open a paper trade on desktop, attach it to a thesis and follow that author from the phone. Close the desktop paper position. Tap the exit alert on the phone and inspect the original thesis. A follow never copies or closes your own position.
 
-Version 1.8.2 uses the same release certificate as versions 1.1.0 through 1.8.1. Android cannot install it over the old locally signed debug build. Save any guest-session information you need before deciding to remove a debug build. Local test data stays separate from the public service. The hosted app uses public profiles. Paper positions and posts are public. Sharing a Phoenix position also discloses associated wallet activity for that symbol.
+Version 1.9.0 uses the same release certificate as versions 1.1.0 through 1.8.2. Android cannot install it over the old locally signed debug build. Save any guest-session information you need before deciding to remove a debug build. Local test data stays separate from the public service. The hosted app uses public profiles. Paper positions and posts are public. Sharing a Phoenix position also discloses associated wallet activity for that symbol.
 
 ## How CoinGecko API is used
 

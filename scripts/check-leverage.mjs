@@ -87,7 +87,7 @@ try {
   const sizing = await api('sizing/SOL')
   assert.ok(validSizing(sizing, 'SOL'))
   assert.equal((await page.request.get(origin + '/api/exposure/SOL')).status(), 401)
-  await goto('/')
+  await goto('/?market=SOL')
   await button('Trade SOL').click()
   await ready(true)
   assert.equal(await amount.inputValue(), '10')

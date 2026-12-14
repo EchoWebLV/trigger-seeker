@@ -27,7 +27,7 @@ const coins = {
   NEAR: 'near',
   ORCA: 'orca',
 }
-const coinSymbols = Object.keys(coins)
+export const coinSymbols = Object.keys(coins)
 const assetSymbols = Object.keys(assets)
 const assetTypes = { Stocks: 'stock', ETFs: 'etf', Commodities: 'commodity' }
 export const universe = {
@@ -208,13 +208,16 @@ export function createFeed({
     if (fresh.length) onSpot?.(fresh, snapshot.at)
     return snapshot
   }
+  function cryptoQuotes() {
+    return quotes(
+      'universe',
+      coinSymbols,
+      'coins/markets?vs_currency=usd&sparkline=true&precision=full&ids=' + Object.values(coins).join(','),
+    )
+  }
   async function spotSnapshot() {
     const [crypto, rwa, sessions] = await Promise.all([
-      quotes(
-        'universe',
-        coinSymbols,
-        'coins/markets?vs_currency=usd&sparkline=true&precision=full&ids=' + Object.values(coins).join(','),
-      ),
+      cryptoQuotes(),
       quotes(
         'rwa_universe',
         assetSymbols,
@@ -270,9 +273,9 @@ export function createFeed({
         (i === 0 || row[0] > rows[i - 1][0]),
     )
   }
-  async function room(symbol, range) {
+  async function room(symbol, range, { cryptoOnly = false } = {}) {
     const [snapshot, base, extra] = await Promise.all([
-      spotSnapshot(),
+      cryptoOnly ? cryptoQuotes().then((crypto) => ({ crypto })) : spotSnapshot(),
       series(symbol, 30),
       range === '1D' ? series(symbol, 1) : null,
     ])
@@ -302,6 +305,8 @@ export function createFeed({
   }
   return {
     list,
+    // Home shares the regular spot cache without waiting for stocks or market sessions.
+    crypto: async () => currentMarkets({ crypto: await cryptoQuotes() }),
     sizing,
     guideSizing,
     room,

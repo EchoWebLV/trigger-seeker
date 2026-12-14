@@ -164,6 +164,7 @@ export function copyService(store, feed, sources) {
     return byKey(k)
   }
   async function scan(symbol) {
+    validSymbol(symbol)
     const previous = scans.get(symbol)
     if (previous && Date.now() - previous.at < 20000) return previous
     if (pending.has(symbol)) return pending.get(symbol)
@@ -176,17 +177,19 @@ export function copyService(store, feed, sources) {
         result = { unavailable: venues, items: [] }
       }
       const unavailable = venues.filter((v) => result.unavailable?.includes(v))
+      const versions = new Set()
       store.transaction(() => {
         for (const item of result.items.slice(0, 40)) {
           if (!validRaw(item, symbol) || unavailable.includes(item.venue)) continue
-          remember(item)
+          const row = remember(item)
+          if (row && row.observed === item.observed) versions.add(row.version)
         }
         store.exec(
           'DELETE FROM copy_source WHERE observed<? AND NOT EXISTS (SELECT 1 FROM copy_watch w WHERE w.key=copy_source.key)',
           Date.now() - hour,
         )
       })
-      const data = { unavailable, at: Date.now() }
+      const data = { unavailable, versions, at: Date.now() }
       scans.set(symbol, data)
       return data
     })()
@@ -196,6 +199,25 @@ export function copyService(store, feed, sources) {
     } finally {
       pending.delete(symbol)
     }
+  }
+  // Only versions in the latest successful sample can appear on Home. A
+  // missing wallet, flat position or failed venue removes a bubble without
+  // retiring a watch. Only a separate confirmation can establish an exit.
+  function observations(minUsd) {
+    const coverage = new Map([...scans].filter(([, scan]) => fresh(scan.at)))
+    const items = []
+    for (const { symbol, version, raw } of store.all(
+      "SELECT symbol,version,raw FROM copy_source WHERE observed>? AND json_extract(raw,'$.usd')>=?",
+      Date.now() - maxAge,
+      minUsd,
+    )) {
+      if (!coverage.get(symbol)?.versions.has(version)) continue
+      const source = JSON.parse(raw)
+      if (!validRaw(source, symbol) || exitEvidence(source) != null) continue
+      const { side, venue, usd, observed } = source
+      items.push({ symbol, id: version, side, venue, usd, observed })
+    }
+    return { coverage, items }
   }
   function includeShared(symbol, market) {
     // Shared app positions stay discoverable even after falling out of the recent fills sample.
@@ -410,5 +432,5 @@ export function copyService(store, feed, sources) {
       busy = false
     }
   }
-  return { list, verify, watch, paper, monitor }
+  return { list, verify, watch, paper, monitor, scan, observations }
 }

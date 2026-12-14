@@ -8,6 +8,7 @@ import { createCopySources } from './copy-sources.js'
 import { sendRelease } from './downloads.js'
 import { discovery } from './discovery.js'
 import { createNews } from './news.js'
+import { createHome, homeScanner } from './home.js'
 import { newsForSetups, paperFromNews } from './news-orders.js'
 import { createCallouts } from './callouts.js'
 import { scanner } from './signals.js'
@@ -37,6 +38,14 @@ const funds = createFunds({ client: feed.client, rpc, store })
 const solana = discovery({ key: process.env.COINGECKO_API_KEY })
 const opportunities = scanner(feed, store, universe)
 const news = createNews({ key: process.env.CG_DEMO === '1' ? undefined : process.env.COINGECKO_API_KEY })
+const home = createHome({
+  feed,
+  news,
+  opportunities: homeScanner(feed, store),
+  copy,
+  activeSignals: () =>
+    new Set(store.all("SELECT active FROM current_signal WHERE active<>''").map((s) => s.active)),
+})
 const callouts = createCallouts({ key: process.env.PUMP_API_KEY })
 async function selected(b) {
   validSymbol(b.symbol)
@@ -91,6 +100,11 @@ async function route(req, url) {
   limit('api:' + ip, 600)
   if (req.method === 'GET') {
     if (a === 'health') return { name: 'Trigger', ready: true }
+    if (a === 'home') {
+      check(!url.search, 'Home accepts no filters.')
+      limit('home:' + ip, 45)
+      return home()
+    }
     if (a === 'solana') {
       limit('pools:' + ip, 45)
       return solana((url.searchParams.get('mint') || '').trim())

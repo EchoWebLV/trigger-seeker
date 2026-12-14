@@ -4,7 +4,9 @@ import { createHash } from 'node:crypto'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { createFeed, symbols, universe } from './markets.js'
+import { coinSymbols, createFeed, symbols, universe } from './markets.js'
+import { homeScanner } from './home.js'
+import { scanner } from './signals.js'
 import { freshQuote } from './freshness.js'
 import { copyService } from './copy.js'
 import { Social } from './social.js'
@@ -89,6 +91,41 @@ function setup(t) {
   }
   return { feed: open(), open, sources, settled, requests }
 }
+
+test('Home reads only crypto quotes and shares the next full market request', async (t) => {
+  const { feed, requests } = setup(t)
+  const crypto = await feed.crypto()
+  assert.equal(crypto.markets.length, 1)
+  assert.equal(crypto.markets[0].symbol, 'SOL')
+  assert.equal(crypto.markets[0].category, 'Crypto')
+  assert.deepEqual(
+    requests.map((r) => r.parsed.pathname),
+    ['/api/v3/coins/markets'],
+  )
+  const full = await feed.list()
+  assert.deepEqual(full.markets[0], crypto.markets[0])
+  assert.equal(requests.length, 3)
+})
+
+test('Home setup coverage uses only the 20 crypto charts and does not wait on stock quotes or sessions', async (t) => {
+  const { feed, sources, requests } = setup(t)
+  sources.coins = () => coinSymbols.map((s) => ({ ...coin(), id: universe[s], symbol: s.toLowerCase() }))
+  sources.rwas = () => {
+    throw Error('unavailable tokenized prices')
+  }
+  sources.chart = () => history(2)
+  const db = new Social(':memory:')
+  t.after(() => db.db.close())
+  const home = await homeScanner(feed, db)()
+  assert.equal(home.total, 20)
+  assert.equal(home.scanned, 20)
+  assert.equal(requests.length, 21)
+  assert.ok(requests.every(({ parsed }) => parsed.pathname.startsWith('/api/v3/coins/')))
+  const full = await scanner(feed, db, symbols)()
+  assert.equal(full.total, 42)
+  assert.equal(full.scanned, 20)
+  assert.ok(requests.some(({ parsed }) => parsed.pathname.startsWith('/api/v3/rwas/')))
+})
 
 test('registry and logo provenance cover the same 42 markets', () => {
   assert.equal(symbols.length, 42)

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserWalletHelp, linkedMarket } from './BrowserWalletHelp'
 import {
@@ -17,6 +17,7 @@ import {
   LoaderCircle,
   MessageCircle,
   Newspaper,
+  Orbit,
   PenLine,
   Radar,
   Plus,
@@ -32,6 +33,7 @@ import {
 } from 'lucide-react'
 import { Chart, Intro, Logo, Mini, Pattern, Token, Returns, tone } from './Art'
 import { Discovery } from './Discovery'
+import { HomePage } from './Home'
 import { Trade, type TradeDraft } from './Trade'
 import { AccountShortcut, PhoenixAccountPage } from './Phoenix'
 import { LivePositions } from './LivePositions'
@@ -42,6 +44,7 @@ import { EventCalendar, EventStrip, NewsPage, type NewsScope } from './News'
 import type { NewsActions } from './NewsCard'
 import { CopyTrade } from './CopyTrade'
 import { currentSpot, type CopyItem } from './copy'
+import { currentMark } from './risk'
 import {
   categories,
   categoryOf,
@@ -98,6 +101,7 @@ import './insights.css'
 import './copy.css'
 import './news.css'
 import './perps.css'
+import './homeNav.css'
 
 type TradeModal = {
   type: 'trade'
@@ -197,12 +201,20 @@ const copyLanding = path === '/copy'
 const positionsLanding = path === '' && new URLSearchParams(location.search).get('positions') === '1'
 const stocksLanding = path === '/stocks'
 const newsLanding = path === '/news'
+const marketLink = linkedMarket()
+const homeLanding = path === '' && !positionsLanding && !marketLink
+const marketUrl = (symbol: string) => '/?market=' + encodeURIComponent(symbol)
 function App() {
-  const marketRoute = useRef('/')
+  const marketRoute = useRef<string | null>(null)
   const [symbol, choose] = useState(() =>
-    stocksLanding ? 'NVDA' : copyLanding ? 'SOL' : (linkedMarket() ?? storage<string>('symbol', 'SOL')),
+    stocksLanding ? 'NVDA' : copyLanding ? 'SOL' : (marketLink ?? storage<string>('symbol', 'SOL')),
   )
-  const [news, setNews] = useState<NewsScope | null>(newsLanding ? { market: symbol, focused: false } : null)
+  const [page, setPage] = useState<'Home' | 'Markets' | NewsScope>(
+    newsLanding ? { market: symbol, focused: false } : homeLanding ? 'Home' : 'Markets',
+  )
+  const news = typeof page === 'object' ? page : null
+  const home = page === 'Home'
+  const activePage = typeof page === 'string' ? page : 'News'
   const [category, setCategory] = useState<MarketFilter>(stocksLanding ? 'Stocks' : 'All')
   const [searchCategory, setSearchCategory] = useState<MarketFilter>('All')
   const [range, period] = useState('1D')
@@ -228,7 +240,7 @@ function App() {
     const selected = list.querySelector('.selected')
     if (selected) selected.scrollIntoView({ block: 'nearest' })
     else list.scrollTop = 0
-  }, [symbol, category, favOnly, visibleMarkets.length, news])
+  }, [symbol, category, favOnly, visibleMarkets.length, page])
   const [expanded, enlarge] = useState(false)
   const [filter, search] = useState('')
   const results = useRef<HTMLDivElement>(null)
@@ -242,6 +254,10 @@ function App() {
   const [backtest, setReplay] = useState<{ trades: Replay[]; score: Score }>()
   const replay = backtest?.trades
   const scene = useRef(0)
+  const homeIntent = useRef(0)
+  const invalidateHomeIntent = useCallback(() => {
+    homeIntent.current++
+  }, [])
   const [error, warn] = useState('')
   const [busy, working] = useState(false)
   const [drafts, setDrafts] = useState<Record<string, string>>({})
@@ -257,7 +273,7 @@ function App() {
   const lower = useRef<HTMLElement>(null)
   useEffect(() => {
     if (tab === 'Copy Trade' || tab === 'Positions') lower.current?.scrollIntoView({ block: 'start' })
-  }, [tab, room?.market.symbol, news])
+  }, [tab, room?.market.symbol, page])
   const user = session?.user
   const refresh = () => redraw((v) => v + 1)
   const applySession = (s: Session | null) => {
@@ -362,18 +378,24 @@ function App() {
       />
     )
   }
-  function openNews(scope: 'all' | 'market') {
+  function openHome() {
+    show(null)
+    if (home) return
+    window.history.pushState(null, '', '/')
+    setPage('Home')
+  }
+  function openNews(scope: 'all' | 'market', asset = symbol) {
     if (news) return
     show(null)
-    marketRoute.current = window.location.pathname + window.location.search + window.location.hash
+    marketRoute.current = home ? null : window.location.pathname + window.location.search + window.location.hash
     window.history.pushState(null, '', '/news')
-    setNews({ market: symbol, focused: scope === 'market' })
+    setPage({ market: asset, focused: scope === 'market' })
   }
   function returnToMarket(route: string) {
-    if (!news) return
+    if (page === 'Markets') return
     scene.current++
     window.history.pushState(null, '', route)
-    setNews(null)
+    setPage('Markets')
   }
   function changeMarket(s: string) {
     if (s === symbol) return
@@ -386,7 +408,9 @@ function App() {
   }
   function select(s: string, nextTab = 'Strategies', filter = category) {
     show(null)
-    returnToMarket('/')
+    if (page === 'Markets' && s !== symbol && window.location.pathname === '/')
+      window.history.replaceState(window.history.state, '', marketUrl(s))
+    else returnToMarket(marketUrl(s))
     const target = categoryOf(markets.find((market) => market.symbol === s) ?? { symbol: s })
     setCategory(filter === 'All' ? 'All' : target)
     if (!saved.includes(s)) favs(false)
@@ -396,7 +420,7 @@ function App() {
     if (s === symbol && nextTab === 'Copy Trade') lower.current?.scrollIntoView({ block: 'start' })
     else col.current?.scrollTo({ top: 0 })
   }
-  const marketTab = tab === 'Copy Trade' ? tab : 'Strategies'
+  const marketTab = !home && tab === 'Copy Trade' ? tab : 'Strategies'
   function switchCategory(next: MarketFilter) {
     // The compact layout uses the search sheet in place of the sidebar list.
     if (window.matchMedia('(max-width: 870px)').matches) {
@@ -411,7 +435,7 @@ function App() {
   }
   // The URL alone cannot distinguish which market, subtab and filters a history entry represented.
   useLayoutEffect(() => {
-    const view = { symbol, tab, category, range, favOnly, expanded, news, marketRoute: marketRoute.current }
+    const view = { symbol, tab, category, range, favOnly, expanded, home, news, marketRoute: marketRoute.current }
     window.history.replaceState({ ...window.history.state, trigger: view }, '')
     const navigate = (event: PopStateEvent) => {
       const next: typeof view | undefined = event.state?.trigger
@@ -424,11 +448,11 @@ function App() {
       period(next.range)
       favs(next.favOnly)
       enlarge(next.expanded)
-      setNews(next.news)
+      setPage(next.news ?? (next.home ? 'Home' : 'Markets'))
     }
     window.addEventListener('popstate', navigate)
     return () => window.removeEventListener('popstate', navigate)
-  }, [symbol, tab, category, range, favOnly, expanded, news])
+  }, [symbol, tab, category, range, favOnly, expanded, page])
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') enlarge(false)
@@ -480,24 +504,27 @@ function App() {
         .catch(() => {
           if (live) setListUnavailable(true)
         })
-      api<Room>('room/' + symbol + '?range=' + range, session)
-        .then((a) => {
-          if (live) {
-            setRoom(a)
-            displayRange(range)
-            setOffline('')
-          }
-        })
-        .catch((e) => {
-          if (live) setOffline(e.message)
-        })
-      api<{ trades: Fill[] }>('tape/' + symbol, session)
-        .then((a) => {
-          if (live) setTape(a.trades)
-        })
-        .catch(() => {
-          if (live) setTape([])
-        })
+      // Following and watch alerts in the header still need the viewer's room on Home.
+      if (!home || user)
+        api<Room>('room/' + symbol + '?range=' + range, session)
+          .then((a) => {
+            if (live && a.market.symbol === symbol) {
+              setRoom(a)
+              displayRange(range)
+              setOffline('')
+            }
+          })
+          .catch((e) => {
+            if (live) setOffline(e.message)
+          })
+      if (!home)
+        api<{ trades: Fill[] }>('tape/' + symbol, session)
+          .then((a) => {
+            if (live) setTape(a.trades)
+          })
+          .catch(() => {
+            if (live) setTape([])
+          })
       if (user)
         api<{ alerts: Alert[] }>('alerts', session)
           .then((a) => {
@@ -513,7 +540,7 @@ function App() {
       live = false
       clearInterval(t)
     }
-  }, [symbol, range, version, session])
+  }, [symbol, range, version, session, home])
   useEffect(() => {
     if (!modal) return
     let live = true
@@ -549,12 +576,13 @@ function App() {
     }
   }, [flash])
   useEffect(() => {
-    document.title = news
-      ? 'News · Trigger'
-      : room
-        ? price(room.market.price) + ' · ' + symbol + ' · Trigger'
-        : 'Trigger · Markets'
-  }, [room, symbol, news])
+    document.title =
+      activePage !== 'Markets'
+        ? activePage + ' · Trigger'
+        : room
+          ? price(room.market.price) + ' · ' + symbol + ' · Trigger'
+          : 'Trigger · Markets'
+  }, [room, symbol, activePage])
   const saveCoin = (s: string) => {
     const a = saved.includes(s) ? saved.filter((v) => v !== s) : [...saved, s]
     save('saved', a)
@@ -586,29 +614,54 @@ function App() {
       newsPending.current = false
     })
   }
+  function reviewRoom(asset: string, ready: (next: Room, nextRange: string) => void) {
+    const from = scene.current
+    // Choosing another bubble can change the intended trade without changing the app route.
+    const intent = home && !modal ? homeIntent.current : undefined
+    const current = () => scene.current === from && (intent === undefined || intent === homeIntent.current)
+    perform(async () => {
+      const nextRange = symbol === asset ? range : '1D'
+      const next = await api<Room>('room/' + asset + '?range=' + nextRange, session).catch((error) => {
+        if (current()) throw error
+      })
+      if (!current() || !next) return
+      if (next.market?.symbol !== asset) return notify('The market changed. Refresh and try again.')
+      if (intent !== undefined && (!navigator.onLine || next.stale !== false || !currentSpot(next.market)))
+        return notify('Waiting for a fresh ' + asset + ' price. Try again shortly.')
+      ready(next, nextRange)
+    })
+  }
+  function showReviewedMarket(next: Room, nextRange: string) {
+    select(next.market.symbol, 'Strategies', home ? 'All' : category)
+    setRoom(next)
+    setOffline('')
+    displayRange(nextRange)
+  }
+  function tradeFromHome(asset: string) {
+    reviewRoom(asset, (next, nextRange) => {
+      showReviewedMarket(next, nextRange)
+      openTrade()
+    })
+  }
   function visitSignal(
     asset: string,
     id: string,
     signalId: string,
     current?: () => boolean,
-    choice?: Setup | 'paper',
+    choice?: Pick<Setup, 'side' | 'entry' | 'stop' | 'target' | 'expires'> | 'paper',
     initialUsd?: number,
   ) {
-    const from = scene.current
-    perform(async () => {
-      const nextRange = symbol === asset ? range : '1D'
-      const next = await api<Room>('room/' + asset + '?range=' + nextRange, session)
-      if (scene.current !== from) return
+    reviewRoom(asset, (next, nextRange) => {
       if (current && !current()) return notify('That news setup changed. Review the latest card.')
       const plan = next.strategies.find(
         (s) => s.id === id && s.signalId === signalId && s.status === 'Triggered' && s.expires > Date.now(),
       )
-      if (next.market.symbol !== asset) return notify('The market changed. Refresh and try again.')
       const restriction = liveRestriction(next.market)
       if (choice && choice !== 'paper') {
         if (restriction) return notify(restriction)
         if (
           !plan ||
+          choice.expires <= Date.now() ||
           plan.side !== choice.side ||
           plan.entry !== choice.entry ||
           plan.stop !== choice.stop ||
@@ -617,9 +670,7 @@ function App() {
           return notify('The setup changed. Check the latest levels before reviewing on Phoenix.')
         }
       }
-      select(asset)
-      setRoom(next)
-      displayRange(nextRange)
+      showReviewedMarket(next, nextRange)
       if (!next.stale && currentSpot(next.market) && plan)
         openTrade(plan, undefined, choice === 'paper' || restriction ? 'paper' : 'phoenix', initialUsd)
       else notify('That signal ended or is stale. Review the current setups.')
@@ -2106,14 +2157,15 @@ function App() {
     )
   }
   return (
-    <EventCalendar active={!news}>
+    <EventCalendar active={page === 'Markets'}>
       {intro && <Intro />}
       <header>
-        <button onClick={() => select('SOL', 'Strategies', 'All')} aria-label="Trigger home">
+        <button onClick={openHome} aria-label="Trigger home">
           <Logo word />
         </button>
         <nav>
           {[
+            ['Home', Orbit],
             ['Markets', ChartCandlestick],
             ['Opportunities', Radar],
             ['News', Newspaper],
@@ -2122,12 +2174,14 @@ function App() {
           ].map(([t, I]) => (
             <button
               key={String(t)}
-              className={t === (news ? 'News' : 'Markets') ? 'active' : ''}
-              aria-current={t === (news ? 'News' : 'Markets') ? 'page' : undefined}
+              className={t === activePage ? 'active' : ''}
+              aria-current={t === activePage ? 'page' : undefined}
               onClick={() => {
+                if (t === 'Home') return openHome()
                 if (t === 'News') return openNews('all')
                 if (t === 'Markets') {
-                  if (news) return returnToMarket(marketRoute.current)
+                  if (news && marketRoute.current) return returnToMarket(marketRoute.current)
+                  if (news || home) return select(news?.market ?? symbol, 'Strategies', 'All')
                   return select(symbol)
                 }
                 show({
@@ -2172,10 +2226,24 @@ function App() {
           {user?.address ? short(user.address) : 'Connect wallet'}
         </button>
       </header>
-      {news ? (
+      {home ? (
+        <HomePage
+          notice={flash}
+          markets={markets}
+          paused={!!modal}
+          busy={busy}
+          saved={saved}
+          toggleSaved={saveCoin}
+          visit={(asset, nextTab) => select(asset, nextTab, 'All')}
+          news={(asset) => openNews('market', asset)}
+          trade={tradeFromHome}
+          review={(asset, setup) => visitSignal(asset, setup.id, setup.signalId, undefined, setup)}
+          onIntentChange={invalidateHomeIntent}
+        />
+      ) : news ? (
         <NewsPage
           scope={news}
-          changeScope={setNews}
+          changeScope={setPage}
           markets={markets}
           stale={listUnavailable}
           visit={select}
@@ -2195,7 +2263,11 @@ function App() {
       <footer>
         <span className="live">
           <i />
-          {offline || (room && !fresh) ? 'Cached' : m?.mark ? 'Phoenix connected' : 'Connecting to Phoenix'}
+          {(home ? listUnavailable : offline || (room && !fresh))
+            ? 'Cached'
+            : (home ? markets.some((market) => currentMark(market)) : m?.mark)
+              ? 'Phoenix connected'
+              : 'Connecting to Phoenix'}
         </span>
         <span className="footerText">Solana mainnet</span>
         <a className="link" href="/demo" target="_blank" rel="noreferrer">

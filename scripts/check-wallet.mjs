@@ -88,7 +88,7 @@ try {
     },
     { address, pub, origin },
   )
-  await page.goto(origin)
+  await page.goto(origin + '/?market=SOL')
   await page.locator('.intro').waitFor({ state: 'detached' })
   const testSetup = process.env.TRIGGER_TEST_PHOENIX === '1'
   const inDialog = (name) => page.locator('dialog').getByRole('button', { name, exact: true })
@@ -159,7 +159,7 @@ try {
     await close()
   }
   const other = await context.newPage()
-  await other.goto(origin)
+  await other.goto(origin + '/?market=SOL')
   await other
     .locator('.connect')
     .filter({ hasText: short(address) })

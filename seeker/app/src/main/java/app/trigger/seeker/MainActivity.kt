@@ -95,7 +95,7 @@ private fun App(model: TriggerModel) {
     }
     BackHandler(enabled = model.canBack) { model.back() }
     Box(Modifier.fillMaxSize().background(CanvasBlack).windowInsetsPadding(WindowInsets.safeDrawing).imePadding()) {
-        Column(Modifier.fillMaxSize().widthIn(max = 680.dp)) {
+        Column(Modifier.align(Alignment.TopCenter).widthIn(max = 680.dp).fillMaxSize()) {
             TopBar(model)
             key(model.origin, model.screenGeneration) {
                 // Saved navigation and social drafts always belong to exactly one account.
@@ -112,7 +112,11 @@ private fun App(model: TriggerModel) {
                             return@AnimatedContent
                         }
                         val key = when (page) {
-                            is Page.Home -> page.tab.name + if (page.tab != Tab.Profile) model.symbol else model.user?.id
+                            is Page.Home -> when (page.tab) {
+                                Tab.Home -> page.tab.name
+                                Tab.Profile -> page.tab.name + model.user?.id
+                                else -> page.tab.name + model.symbol
+                            }
                             is Page.Trader -> "user-" + page.user.id
                             is Page.Thesis -> "post-" + page.post.discussion.id
                             is Page.Strategy -> "setup-" + page.setup.discussion.id +
@@ -124,7 +128,7 @@ private fun App(model: TriggerModel) {
                         }
                         holder.SaveableStateProvider(key) {
                             Box(Modifier.fillMaxSize().background(CanvasBlack)) {
-                                if (!intro) Content(model, page)
+                                if (!intro || page == Page.Home(Tab.Home)) Content(model, page)
                             }
                         }
                     }
@@ -168,6 +172,8 @@ private fun Content(model: TriggerModel, page: Page) {
         }
         is Page.Trade -> TradeScreen(model, page)
         is Page.Home -> when {
+            page.tab == Tab.Home && model.origin.isBlank() -> SettingsScreen(model, onboarding = true)
+            page.tab == Tab.Home -> HomePulseScreen(model)
             page.tab == Tab.Profile -> ProfileScreen(model, model.user)
             page.tab == Tab.Explore -> OpportunitiesScreen(model)
             page.tab == Tab.CopyTrade -> CopyTradeScreen(model)
@@ -262,8 +268,8 @@ private fun Tabs(active: Tab, onTab: (Tab) -> Unit) {
     val haptic = LocalHapticFeedback.current
     Rule()
     Row(Modifier.fillMaxWidth()) {
-        Tab.entries.filterNot { it == Tab.Profile }.forEach { tab ->
-            val selected = active == tab
+        listOf(Tab.Home, Tab.Market, Tab.Theses, Tab.CopyTrade, Tab.Positions).forEach { tab ->
+            val selected = active == tab || active == Tab.Explore && tab == Tab.Home
             val tint by animateColorAsState(if (selected) PaperWhite else Color(0xFF909090), tween(175))
             Column(Modifier.weight(1f).clickable(role = Role.Tab) {
                 haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
@@ -271,6 +277,7 @@ private fun Tabs(active: Tab, onTab: (Tab) -> Unit) {
             }.semantics { this.selected = selected }
                 .padding(top = 11.dp, bottom = 9.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Glyph(when (tab) {
+                    Tab.Home -> IconArt.Home
                     Tab.Market -> IconArt.Market
                     Tab.Explore -> IconArt.Explore
                     Tab.Theses -> IconArt.Voices

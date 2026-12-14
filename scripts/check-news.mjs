@@ -143,7 +143,7 @@ try {
       if (a[2] === '_blank') assert.match(a[1], /noreferrer/)
     }
   }
-  await page.goto(origin)
+  await page.goto(origin + '/?market=SOL')
   await button('Trade SOL').waitFor()
   await button('News', page.locator('nav')).click()
   await all.waitFor()
@@ -193,7 +193,7 @@ try {
           },
         }),
       )
-      await page.goto(origin)
+      await page.goto(origin + '/?market=' + encodeURIComponent(symbol))
       await page.locator('.intro').waitFor({ state: 'detached' })
       await button('Trade ' + symbol).click()
       await page.locator('.tradeForm .reviewCalendar').waitFor()
@@ -233,11 +233,22 @@ try {
   await all.waitFor()
   await page.goForward()
   await button('Trade BTC').waitFor()
+  await button('Trigger home').click()
+  const home = button('Home', page.locator('nav')).and(page.locator('[aria-current=page]'))
+  await home.waitFor()
+  assert.equal(page.url(), new URL('/', origin).href)
+  await button('News', page.locator('nav')).click()
+  await all.waitFor()
+  await page.goBack()
+  await home.waitFor()
+  await page.goBack()
+  await button('Trade BTC').waitFor()
+  assert.equal(new URL(page.url()).searchParams.get('market'), 'BTC')
   assert.deepEqual(issues, [])
   console.log(
     'PASS',
     engine,
-    'news, AI attribution, calendar, symbol filters, sources, 12 widths, upcoming ticket',
+    'news, AI attribution, calendar, symbol filters, sources, Home history, 12 widths, upcoming ticket',
     soon?.symbols[0] || 'no imminent unlock',
   )
 } catch (error) {

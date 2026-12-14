@@ -176,7 +176,7 @@ async function opportunities(
     return json ? route.fulfill({ json }) : route.fulfill({ status: 503, json: { error: 'No fixture' } })
   })
   const button = (name) => page.getByRole('button', { name, exact: true })
-  await page.goto(origin)
+  await page.goto(origin + '/?market=SOL')
   await page.clock.fastForward(3000)
   await page.locator('.intro').waitFor({ state: 'detached' })
   if (connected) {

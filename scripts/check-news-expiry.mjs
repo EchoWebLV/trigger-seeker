@@ -37,7 +37,7 @@ try {
     await page.route('**/api/events', (route) =>
       route.fulfill({ json: { updated: before, cached: [], unavailable: [], items: [row] } }),
     )
-    await page.goto(origin)
+    await page.goto(origin + '/?market=SOL')
     await page.locator('.intro').waitFor({ state: 'detached' })
     await page.locator('.hero .marketNews').waitFor()
     const alert = page.locator('.hero .marketNews.eventStrip')

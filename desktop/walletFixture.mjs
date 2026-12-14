@@ -256,7 +256,7 @@ export async function setup(
     await page.getByRole('status').filter({ hasText: 'Confirmed on Solana' }).waitFor()
     await button('Continue').click()
   }
-  await page.goto(origin)
+  await page.goto(origin + '/?market=SOL')
   await page.clock.fastForward(3000)
   await page.locator('.intro').waitFor({ state: 'detached' })
   if (order) await page.locator('.ideaBody').first().click()
