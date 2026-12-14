@@ -15,7 +15,7 @@ import { Token, tone } from './Art'
 import { currentSpot } from './copy'
 import { categoryOf } from './markets'
 import { age, levelPrice, percent, price, save, stamp, storage, type Market, type Scan } from './model'
-import { NewsCard, StoryTools, type NewsActions } from './NewsCard'
+import { NewsCard, StoryTools, type NewsActions, type NewsLayout } from './NewsCard'
 import { readScan, scanReady, storyCards, type StoryFilter } from './newsCards'
 import {
   calendarLifetime,
@@ -247,6 +247,7 @@ function Headline({ item }: { item: Story }) {
 }
 
 type StoryProps = {
+  layout: NewsLayout
   links: MarketLinks
   scope: string
   feed: NewsFeed
@@ -261,6 +262,7 @@ type StoryProps = {
 }
 
 function Stories({
+  layout,
   feed,
   scope,
   links,
@@ -301,7 +303,7 @@ function Stories({
   }
 
   return (
-    <section className="newsStories" aria-label="Market stories">
+    <section className="newsStories" aria-label="Market stories" data-layout={layout}>
       {!cards.length && (
         <div className="newsEmpty">
           {filter === 'Trade-ready' && loading ? (
@@ -504,6 +506,9 @@ type Props = MarketLinks & { scope: NewsScope; changeScope: (scope: NewsScope) =
 
 export function NewsPage({ scope: { market, focused }, changeScope, actions, ...links }: Props) {
   const scope = focused ? market : ''
+  const [layout, setLayout] = useState<NewsLayout>(() =>
+    storage<unknown>('newsLayout', null) === 'grid' ? 'grid' : 'list',
+  )
   const [filter, choose] = useState<StoryFilter>('Latest')
   const [amount, setAmount] = useState(25)
   // Keep the user's global choices across reloads of the scoped feed.
@@ -517,6 +522,14 @@ export function NewsPage({ scope: { market, focused }, changeScope, actions, ...
   const scan = usePublicFeed('opportunities', readScan, true, 30000)
   const additional = !scope && filter === 'Trade-ready'
   const extra = usePublicFeed('news?setups=1', readNews, additional)
+  function changeLayout(next: NewsLayout) {
+    setLayout(next)
+    try {
+      save('newsLayout', next)
+    } catch {
+      // The switch still works when browser storage is blocked.
+    }
+  }
   function refresh() {
     refreshNews()
     scan.refresh()
@@ -572,7 +585,16 @@ export function NewsPage({ scope: { market, focused }, changeScope, actions, ...
             {!!data.unavailable.length && <span>Unavailable · {data.unavailable.join(', ')}</span>}
           </div>
         )}
-        {data && <StoryTools filter={filter} choose={choose} amount={amount} setAmount={setAmount} />}
+        {data && (
+          <StoryTools
+            filter={filter}
+            choose={choose}
+            amount={amount}
+            setAmount={setAmount}
+            layout={layout}
+            changeLayout={changeLayout}
+          />
+        )}
         {data && filter === 'Trade-ready' && (extra.failed || scan.failed) && (
           <div className="coverageNote" role="status">
             {scan.failed
@@ -583,6 +605,7 @@ export function NewsPage({ scope: { market, focused }, changeScope, actions, ...
         <div className="newsDesk">
           {data ? (
             <Stories
+              layout={layout}
               feed={data}
               scope={scope}
               links={links}

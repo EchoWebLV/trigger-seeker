@@ -7,6 +7,8 @@ import {
   Check,
   ChevronDown,
   Layers,
+  LayoutGrid,
+  List,
   Minus,
   Newspaper,
   Sparkles,
@@ -29,14 +31,18 @@ export type NewsActions = {
   notify: (message: string) => void
 }
 
+export type NewsLayout = 'list' | 'grid'
+
 type Tools = {
+  layout: NewsLayout
+  changeLayout: (value: NewsLayout) => void
   filter: StoryFilter
   choose: (value: StoryFilter) => void
   amount: number
   setAmount: (value: number) => void
 }
 
-export function StoryTools({ filter, choose, amount, setAmount }: Tools) {
+export function StoryTools({ filter, choose, amount, setAmount, layout, changeLayout }: Tools) {
   return (
     <div className="storyTools">
       <div className="storyTabs" role="group" aria-label="Story type">
@@ -59,7 +65,10 @@ export function StoryTools({ filter, choose, amount, setAmount }: Tools) {
           <Zap /> Trade-ready
         </button>
         <div className="newsSelect">
-          Paper size <b>${amount}</b>
+          <span>
+            Paper<span className="sizeLabel"> size</span>
+          </span>{' '}
+          <b>${amount}</b>
           <ChevronDown />
           <select aria-label="Paper size" value={amount} onChange={(e) => setAmount(Number(e.target.value))}>
             {paperSizes.map((n) => (
@@ -69,6 +78,24 @@ export function StoryTools({ filter, choose, amount, setAmount }: Tools) {
             ))}
           </select>
         </div>
+      </div>
+      <div className="storyLayout" role="group" aria-label="Story layout">
+        <button
+          aria-label="List view"
+          title="List view"
+          aria-pressed={layout === 'list'}
+          onClick={() => changeLayout('list')}
+        >
+          <List /> <span>List</span>
+        </button>
+        <button
+          aria-label="Grid view"
+          title="Grid view"
+          aria-pressed={layout === 'grid'}
+          onClick={() => changeLayout('grid')}
+        >
+          <LayoutGrid /> <span>Grid</span>
+        </button>
       </div>
     </div>
   )
@@ -216,55 +243,57 @@ export function NewsCard({
       data-tone={signal}
       data-ready={!!setup}
     >
-      <div className="newsAsset">
-        {market ? (
-          <>
-            <Token symbol={symbol} />
-            {choices.length > 1 ? (
-              <div className="newsSelect storyMarket">
+      <div className="storyCopy">
+        <div className="newsAsset">
+          {market ? (
+            <>
+              <Token symbol={symbol} />
+              {choices.length > 1 ? (
+                <div className="newsSelect storyMarket">
+                  <b>{symbol}</b>
+                  <ChevronDown />
+                  <select aria-label="Story market" value={symbol} onChange={(e) => choose(e.target.value)}>
+                    {choices.map((m) => (
+                      <option key={m.symbol} value={m.symbol}>
+                        {m.symbol} · {m.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : (
                 <b>{symbol}</b>
-                <ChevronDown />
-                <select aria-label="Story market" value={symbol} onChange={(e) => choose(e.target.value)}>
-                  {choices.map((m) => (
-                    <option key={m.symbol} value={m.symbol}>
-                      {m.symbol} · {m.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            ) : (
-              <b>{symbol}</b>
-            )}
-            <small>{market.name}</small>
-          </>
-        ) : (
-          <span className="generalStory">
-            <Newspaper /> Market news
-          </span>
+              )}
+              <small>{market.name}</small>
+            </>
+          ) : (
+            <span className="generalStory">
+              <Newspaper /> Market news
+            </span>
+          )}
+          {signal && (
+            <span className="newsTone" title="Trigger’s rules-based read of this story">
+              {signal === 'Bullish' ? <TrendingUp /> : signal === 'Bearish' ? <TrendingDown /> : <Minus />}
+              {signal}
+            </span>
+          )}
+          <button
+            className="newsSave icon"
+            aria-label={saved ? 'Remove saved story' : 'Save story'}
+            aria-pressed={saved}
+            onClick={bookmark}
+          >
+            <Bookmark fill={saved ? 'currentColor' : 'none'} />
+          </button>
+        </div>
+        {children}
+        {read && (
+          <p className="newsRead">
+            <b>Trigger’s read</b> · {read.why}
+          </p>
         )}
-        {signal && (
-          <span className="newsTone" title="Trigger’s rules-based read of this story">
-            {signal === 'Bullish' ? <TrendingUp /> : signal === 'Bearish' ? <TrendingDown /> : <Minus />}
-            {signal}
-          </span>
-        )}
-        <button
-          className="newsSave icon"
-          aria-label={saved ? 'Remove saved story' : 'Save story'}
-          aria-pressed={saved}
-          onClick={bookmark}
-        >
-          <Bookmark fill={saved ? 'currentColor' : 'none'} />
-        </button>
       </div>
-      {children}
-      {read && (
-        <p className="newsRead">
-          <b>Trigger’s read</b> · {read.why}
-        </p>
-      )}
       {market && (
-        <>
+        <div className="storyActions">
           <div className="storyMarketPanel">
             <CardQuote market={market} priced={priced} visit={visit} />
             {setup && (
@@ -363,7 +392,7 @@ export function NewsCard({
               <small className="newsDisclosure">{reason}</small>
             </>
           )}
-        </>
+        </div>
       )}
     </article>
   )

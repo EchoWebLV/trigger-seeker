@@ -122,6 +122,9 @@
 }
 .newsStories {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.newsStories[data-layout='grid'] {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 18px;
 }
@@ -137,7 +140,8 @@
   gap: 12px;
   margin-bottom: 18px;
 }
-.storyTabs {
+.storyTabs,
+.storyLayout {
   background: #151515;
   border: 1px solid #292929;
   border-radius: 11px;
@@ -156,6 +160,7 @@
   color: white;
 }
 .paperTools {
+  margin-left: auto;
   gap: 12px;
 }
 .paperTools .newsSelect,
@@ -190,11 +195,14 @@
   border-radius: 20px;
   container-type: inline-size;
 }
-.newsStory:only-child {
+[data-layout='grid'] .newsStory:only-child {
   grid-column: 1 / -1;
   max-width: 710px;
 }
-.newsStory > .newsMeta {
+.storyCopy {
+  min-width: 0;
+}
+.storyCopy .newsMeta {
   margin-top: 17px;
 }
 .newsMeta {
@@ -312,9 +320,6 @@
   width: 34px;
   height: 34px;
 }
-.newsAsset {
-  margin-right: -7px;
-}
 .newsAsset b {
   font-size: 17px;
   font-weight: 660;
@@ -389,11 +394,14 @@
 .newsRead b {
   color: #d7d7d9;
 }
-.newsStory > :is(h3, p):has(+ .storyMarketPanel) {
-  margin-bottom: 18px;
+.storyActions {
+  display: flex;
+  flex-direction: column;
+  margin-top: auto;
+  padding-top: 18px;
+  container-type: inline-size;
 }
 .storyMarketPanel {
-  margin-top: auto;
   background: #0b0b0c;
   border: 1px solid #252526;
   border-radius: 13px;
@@ -403,6 +411,7 @@
   width: 100%;
   display: flex;
   justify-content: space-between;
+  gap: 10px;
   flex-wrap: nowrap;
   background: transparent;
   border: none;
@@ -422,6 +431,7 @@
   line-height: 1.16;
   font-weight: 630;
   letter-spacing: -0.037em;
+  white-space: nowrap;
 }
 .storyPrice small {
   gap: 5px;
@@ -433,6 +443,7 @@
 }
 .newsQuote .newsSpark {
   width: 45%;
+  min-width: 0;
   height: 52px;
   color: var(--signal);
   flex-shrink: 1;
@@ -560,6 +571,115 @@ button.newsWatch {
   .newsLevels[data-long-values='true'] > div + div {
     border: 0;
     padding-left: 0;
+  }
+}
+/* The list uses one continuous surface. A story only takes as much height as its content needs. */
+[data-layout='list'] .newsStory {
+  padding: 18px 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+[data-layout='list'] .newsStory + .newsStory {
+  border-top: 1px solid #2b2b2c;
+}
+[data-layout='list'] .newsAsset {
+  gap: 8px;
+}
+[data-layout='list'] .newsAsset .coin {
+  width: 26px;
+  height: 26px;
+}
+[data-layout='list'] .newsAsset b {
+  font-size: 15px;
+}
+[data-layout='list'] .newsTone {
+  font-size: 12px;
+  padding: 4px 8px;
+}
+[data-layout='list'] .newsMeta {
+  margin-top: 8px;
+}
+[data-layout='list'] .newsStory:not([data-symbol]) .newsAsset {
+  float: right;
+  margin: -6px 0 0 12px;
+}
+[data-layout='list'] .generalStory {
+  display: none;
+}
+[data-layout='list'] .newsStory:not([data-symbol]) .newsMeta {
+  margin-top: 0;
+}
+[data-layout='list'] h3 {
+  font-size: clamp(19px, 1.65vw, 23px);
+  line-height: 1.26;
+  letter-spacing: -0.03em;
+  text-wrap: pretty;
+}
+[data-layout='list'] p {
+  line-height: 1.55;
+  margin-top: 8px;
+}
+[data-layout='list'] .storyActions {
+  padding-top: 12px;
+}
+[data-layout='list'] .newsQuote.storyChart {
+  padding: 9px 0;
+}
+[data-layout='list'] .newsSpark {
+  height: 41px;
+}
+[data-layout='list'] .newsLevels {
+  padding: 9px 0;
+}
+[data-layout='list'] .newsOrderActions,
+[data-layout='list'] .newsWatch {
+  margin-top: 9px;
+}
+[data-layout='list'] .newsDisclosure {
+  margin-top: 6px;
+}
+@media (min-width: 841px) {
+  .newsStories[data-layout='list']:has(.newsStory) {
+    padding-inline: clamp(16px, 1.6vw, 24px);
+    background: #111112;
+    border: 1px solid #2b2b2c;
+    border-radius: 20px;
+  }
+}
+@media (max-width: 1039px) {
+  @container (min-width: 440px) {
+    [data-layout='list'] .newsStory[data-ready='false'] .storyActions {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      column-gap: 12px;
+    }
+    [data-layout='list'] .newsStory[data-ready='false'] .storyMarketPanel {
+      grid-row: span 2;
+      align-self: center;
+    }
+    [data-layout='list'] .newsStory[data-ready='false'] .storyPrice > b {
+      font-size: clamp(17px, 3.8cqi, 20px);
+    }
+    [data-layout='list'] .newsWatch {
+      margin-top: 0;
+      font-size: 13px;
+      white-space: normal;
+    }
+  }
+}
+@media (min-width: 1040px) {
+  [data-layout='list'] .newsStory {
+    flex-direction: row;
+    gap: clamp(20px, 2.2vw, 34px);
+  }
+  [data-layout='list'] .storyCopy {
+    flex: 1;
+  }
+  [data-layout='list'] .storyActions {
+    flex: 0 0 clamp(282px, 35%, 344px);
+    margin-top: 0;
+    padding-top: 0;
   }
 }
 .newsEmpty {
@@ -804,11 +924,20 @@ button.marketNews:hover {
   padding-left: 22px;
 }
 @media (max-width: 1150px) {
-  .newsStories {
+  .newsStories[data-layout='grid'] {
     grid-template-columns: minmax(0, 1fr);
   }
   .newsWrap {
     max-width: 1060px;
+  }
+}
+@media (max-width: 950px) {
+  .storyLayout button {
+    width: 36px;
+    padding: 0;
+  }
+  .storyLayout span {
+    display: none;
   }
 }
 @media (max-width: 840px) {
@@ -827,6 +956,22 @@ button.marketNews:hover {
   .newsStory:nth-of-type(-n + 2),
   .newsEmpty {
     order: -3;
+  }
+  [data-layout='list'] .newsStory {
+    padding-block: 14px 0;
+  }
+  [data-layout='list'] .newsStory:first-child {
+    padding-top: 0;
+  }
+  .storyTabs {
+    width: 100%;
+  }
+  .storyTabs button {
+    flex: auto;
+    padding-inline: 5px;
+  }
+  .paperTools {
+    margin-left: 0;
   }
   .newsTop {
     margin-bottom: 16px;
@@ -900,15 +1045,6 @@ button.marketNews:hover {
   .newsTop {
     gap: 11px;
   }
-  .storyTabs,
-  .paperTools {
-    width: 100%;
-    justify-content: space-between;
-  }
-  .storyTabs button {
-    flex: auto;
-    padding-inline: 5px;
-  }
   .storyTools button {
     font-size: 13px;
   }
@@ -941,6 +1077,18 @@ button.marketNews:hover {
     gap: 4px 6px;
   }
 }
+@media (max-width: 420px) {
+  .storyTools,
+  .paperTools {
+    gap: 6px;
+  }
+  .paperTools .newsSelect,
+  .paperTools .readyToggle {
+    padding-inline: 8px;
+    gap: 4px;
+    font-size: 12px;
+  }
+}
 @media (max-width: 380px) {
   .newsTop {
     gap: 7px;
@@ -964,11 +1112,15 @@ button.marketNews:hover {
   .newsSelect {
     padding-inline: 5px;
   }
+  .paperTools .sizeLabel {
+    display: none;
+  }
   .paperTools .newsSelect,
   .paperTools .readyToggle {
-    padding-inline: 9px;
-    gap: 4px;
-    font-size: 12px;
+    padding-inline: 5px;
+  }
+  .storyLayout button {
+    width: 32px;
   }
   .storyTabs button {
     font-size: 12px;

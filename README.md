@@ -20,7 +20,9 @@ Built for [Long Tail, Consumer Apps with CoinGecko Data](https://superteam.fun/e
 
 Open [News](https://trigger-production-5dc72541.up.railway.app/news) for a cross-market view or select the current ticker. Before reviewing a trade, check what is scheduled for the next seven UTC days. A calendar date never guarantees that an event has happened or that the price will move.
 
-![Trigger showing news, market prices and upcoming events](docs/news.png)
+News opens in **List** view with one story per row. Choose **Grid** beside the paper size to bring back cards. On a wide screen, Grid shows two cards side by side. The browser remembers the layout on this device when local storage is available. You can switch views without losing the current filter, selected market or paper size.
+
+![Trigger News in List view with a chart beside each supported story and a calendar on the right](docs/news-list.png)
 
 | Label | How to read it |
 | --- | --- |
@@ -32,7 +34,9 @@ Open [News](https://trigger-production-5dc72541.up.railway.app/news) for a cross
 
 [Data: PatternPlus](https://pattern.plus) provides unlocks and calendar events under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Trigger filters the data by exact market, formats dates and amounts, and distinguishes projections. [Phoenix](https://docs.phoenix.trade/api/exchange/list-markets) supplies earnings metadata. Crypto headlines are associated by CoinGecko ID. The initial unlock and projection list covers PUMP, RAY, SUI, JUP and SKR. The vote feed currently tracks AAVE. Stocks use their own calendar data. Missing source coverage never means a market is free of risk.
 
-### Try a news card
+### Try a news setup
+
+![Trigger News in the optional Grid view](docs/news.png)
 
 1. Choose a ticker on a story to see the chart and its **Bullish**, **Bearish** or **Mixed** label. Trigger explains which words in the headline support its reading. These rules can miss context. The publisher and CoinGecko do not provide the label.
 2. Select **Trade-ready** to look for stories under 24 hours old that agree with a current strategy for that exact market. The global search also checks up to eight active coin feeds. An empty list means no match was found in the available coverage.
@@ -187,10 +191,11 @@ node scripts/check-insights.mjs
 node scripts/check-copy.mjs
 node scripts/check-stocks.mjs
 node scripts/check-news.mjs
+node scripts/check-news-layout.mjs
 node scripts/check-news-cards.mjs
 node --test desktop/news-actions.test.mjs
 node scripts/check-news-expiry.mjs
 node --experimental-strip-types scripts/check-phoenix.mjs
 ```
 
-The news check exercises the current CoinGecko news and insights feeds, the event calendar and a ticket warning when an unlock is imminent. The news card check uses an isolated server to test bookmarks, per-market interpretation, alerts and a paper order when a story qualifies. The isolated gesture tests cover a signal changing during a tap. The separate expiry check injects a local calendar fixture and advances the browser clock through midnight UTC. The live card checks need at least one active setup. The copy checks need a sampled SOL or NVDA position on the corresponding market that remains open and unchanged through review. A real quote change during a run can legitimately prevent submission. The live checks use real setups. The gesture and expiry tests use isolated fixtures. To inspect coverage of all 42 markets on the main local service, use `node scripts/check-markets.mjs` with that service on port 8787. The final command above uses public network reads and unsigned simulation on a fresh, unfunded address. Tests never request a real wallet’s private key. See [API contract](API.md), [Android details](seeker/README.md) and [acknowledgements](NOTICE.md).
+The news check exercises the current CoinGecko news and insights feeds, the event calendar and a ticket warning when an unlock is imminent. The read-only layout check tests List and Grid at phone, tablet and desktop widths, including keyboard controls, saved preferences and filter state. The news card check uses an isolated server to test bookmarks, per-market interpretation, alerts and a paper order when a story qualifies. The isolated gesture tests cover a signal changing during a tap. The separate expiry check injects a local calendar fixture and advances the browser clock through midnight UTC. The live card checks need at least one active setup. The copy checks need a sampled SOL or NVDA position on the corresponding market that remains open and unchanged through review. A real quote change during a run can legitimately prevent submission. The live checks use real setups. The gesture and expiry tests use isolated fixtures. To inspect coverage of all 42 markets on the main local service, use `node scripts/check-markets.mjs` with that service on port 8787. The final command above uses public network reads and unsigned simulation on a fresh, unfunded address. Tests never request a real wallet’s private key. See [API contract](API.md), [Android details](seeker/README.md) and [acknowledgements](NOTICE.md).

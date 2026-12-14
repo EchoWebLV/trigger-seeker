@@ -165,3 +165,39 @@ test('replacing a market, size, signal or level does not transfer a pending clic
   }
   assert.match(await page.locator('.newsPaper').innerText(), /SOL.*\$100/)
 })
+
+test('long quotes fit beside the sparkline in both layouts when the story offers Watch', async (t) => {
+  const { page, markets, writes } = await open(t)
+  markets[0].price = 101234.56
+  markets[1].price = 0.0001234
+  for (const market of markets) market.spark = [market.price * 0.9, market.price]
+  await page.clock.fastForward(15000)
+  await page.locator('.newsWatch').waitFor()
+  await page.evaluate(() => document.fonts.ready)
+  for (const layout of ['List', 'Grid']) {
+    await page.getByRole('button', { name: layout + ' view' }).click()
+    for (const [symbol, quote] of [
+      ['BTC', '$101,234.56'],
+      ['SOL', '$0.0001234'],
+    ]) {
+      await page.getByLabel('Story market', { exact: true }).selectOption(symbol)
+      const chart = page.locator('.newsStory .storyChart')
+      assert.equal(await chart.locator('.storyPrice b').innerText(), quote)
+      for (const width of [320, 470, 500, 580, 620, 841, 1300]) {
+        await page.setViewportSize({ width, height: 900 })
+        const fits = await chart.evaluate((node) => {
+          const price = node.querySelector('.storyPrice b')
+          const spark = node.querySelector('.newsSpark').getBoundingClientRect()
+          return (
+            price.getClientRects().length === 1 &&
+            price.getBoundingClientRect().right <= spark.left &&
+            spark.width > 0 &&
+            node.scrollWidth <= node.clientWidth + 1
+          )
+        })
+        assert.ok(fits, layout + ' ' + quote + ' at ' + width + 'px')
+      }
+    }
+  }
+  assert.deepEqual(writes, [])
+})
