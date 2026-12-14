@@ -102,6 +102,8 @@ export function copyService(store, feed, sources) {
   // Only the latest discovery per symbol can seed this public sample. A
   // direct Home read never updates the Copy Trade record or its review age.
   const home = new Map()
+  // Keep failed rechecks local to Home and to the discovery that seeded them.
+  const homeCoverage = new WeakMap()
   // Keep the last direct observation even when a wallet drops out of the
   // sample. Hyperliquid has one net position across both sides per coin.
   const homeFloor = new Map()
@@ -169,9 +171,17 @@ export function copyService(store, feed, sources) {
       label,
       prior?.checked || 0,
     )
+    // Home may have seen newer terms than Copy Trade. Compare the source,
+    // since an independently refreshed display ID has no database version.
     const sample = home.get(k)
-    if (sample && sample.id !== version) home.delete(k)
-    else if (sample && src.observed > sample.source.observed) home.set(k, { id: version, source: { ...src } })
+    if (
+      sample &&
+      src.observed >= sample.source.observed &&
+      src.observed > (homeFloor.get(homeKey(src, k)) || 0)
+    ) {
+      if (!sameTerms(sample.source, src) || sample.source.opened !== src.opened) home.delete(k)
+      else if (src.observed > sample.source.observed) home.set(k, { id: version, source: { ...src } })
+    }
     return byKey(k)
   }
   async function scan(symbol) {
@@ -196,9 +206,10 @@ export function copyService(store, feed, sources) {
           const row = remember(item)
           if (!row) continue
           const floor = homeFloor.get(homeKey(item, row.key)) || 0
-          if (item.observed <= floor) {
+          if (item.observed <= floor || item.observed < row.observed) {
             const current = home.get(row.key)
-            if (current?.id === row.version && current.source.observed >= floor) sample.set(row.key, current)
+            if (current && current.source.observed >= Math.max(floor, item.observed))
+              sample.set(row.key, current)
           } else if (row.observed === item.observed)
             sample.set(row.key, { id: row.version, source: { ...item } })
         }
@@ -223,7 +234,9 @@ export function copyService(store, feed, sources) {
   // A renewed position is evidence for one wallet only. It never advances
   // the age of the full market scan or delays the next discovery.
   function observations(minUsd) {
-    const coverage = new Map([...scans].filter(([, scan]) => fresh(scan.at)))
+    const coverage = new Map()
+    for (const [symbol, scan] of scans)
+      if (fresh(scan.at)) coverage.set(symbol, homeCoverage.get(scan) ?? scan)
     const items = []
     for (const [k, { id, source }] of home) {
       const { symbol, side, venue, usd, observed } = source
@@ -238,7 +251,7 @@ export function copyService(store, feed, sources) {
     return { coverage, items }
   }
   async function renew(k, sample) {
-    const { id, source } = sample
+    const { source } = sample
     const started = Date.now()
     let next
     try {
@@ -260,15 +273,27 @@ export function copyService(store, feed, sources) {
     // A newer scan, review or close supersedes this exact sample, including
     // when the new scan returned the same version but a different mark.
     if (home.get(k) !== sample) return
+    // A verified flat or reversal returns null. A failed or invalid read
+    // leaves coverage incomplete without changing the Copy Trade result.
+    if (next !== null && (!current || next.opened !== source.opened)) {
+      const scan = scans.get(source.symbol)
+      const { unavailable } = homeCoverage.get(scan) ?? scan
+      homeCoverage.set(scan, { at: scan.at, unavailable: [...new Set([...unavailable, source.venue])] })
+    }
+    const changed = current && !sameTerms(source, next)
     if (
       !current ||
-      !sameTerms(source, next) ||
+      (changed && source.venue !== 'Hyperliquid') ||
       next.opened !== source.opened ||
       next.usd < homeWhaleUsd ||
       exitEvidence(next) != null
-    )
+    ) {
       home.delete(k)
-    else home.set(k, { id, source: { ...next } })
+      return
+    }
+    // A verified resize of the same Hyperliquid net position is a new
+    // display sample. Never issue or refresh a Copy Trade version here.
+    home.set(k, { id: changed ? id() : sample.id, source: { ...next } })
   }
   let renewing,
     nextRenewal = 0

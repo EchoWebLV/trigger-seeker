@@ -294,13 +294,28 @@ function snapshot({ name, updated, success, maxAge, failed, refresh, rows }, at)
   return { name, updated, cached, rows: cached ? rows.map((row) => ({ ...row, cached: true })) : rows }
 }
 
+function statusOf(sources) {
+  return {
+    updated: Math.max(0, ...sources.map((s) => s.updated)),
+    cached: sources.filter((s) => s.cached).map((s) => s.name),
+    unavailable: sources.filter((s) => s.unavailable).map((s) => s.name),
+  }
+}
+
+function headlineUrls(symbol) {
+  const filter = symbol ? '&coin_id=' + universe[symbol] : ''
+  return [gecko + 'news?per_page=20&type=news' + filter, gecko + 'insights?per_page=20' + filter]
+}
+
+const canRenew = (record) => record.rows?.length && !record.earlyFailure && !record.failed
+
 export function createNews({ key, request = fetch, now = Date.now } = {}) {
   // URLs come exclusively from the known providers and finite market registry.
   const cache = new Map()
   async function source(name, url, parse, ttl = 30, maxAge = 360, ahead = 0) {
     const paid = url.startsWith(gecko)
     if (paid && (typeof key !== 'string' || !key.trim())) return { name, updated: 0 }
-    const record = cache.get(url) ?? { refresh: 0 }
+    const record = cache.get(url) ?? { name, maxAge, refresh: 0 }
     cache.set(url, record)
     async function refresh() {
       try {
@@ -330,14 +345,34 @@ export function createNews({ key, request = fetch, now = Date.now } = {}) {
       }
       record.updated = now()
     }
-    const early = ahead && record.rows?.length && !record.earlyFailure && !record.failed
+    const early = ahead && canRenew(record)
     if (now() >= record.refresh || (early && now() + ahead >= record.refresh)) {
       record.pending ??= refresh().finally(() => {
         record.pending = undefined
       })
       await record.pending
     }
-    return { name, maxAge, ...record }
+    return { ...record }
+  }
+
+  // Home can use an intervening News read immediately. Inspect both providers
+  // without starting a request or allowing an expired copy to hide a live one.
+  function peekHeadlines(symbol) {
+    if (!symbol || cryptoIds.get(universe[symbol]) !== symbol) return
+    const [publisher, insights] = headlineUrls(symbol).map((url) => cache.get(url))
+    const at = now()
+    const page = publisher?.updated && snapshot(publisher, at)
+    const sources = [page, insights?.updated && snapshot(insights, at)].filter(Boolean)
+    return {
+      ...statusOf(sources),
+      items: latest(
+        sources.flatMap((s) => (s.cached ? [] : s.rows)),
+        at,
+      ),
+      publisherFresh: !!page && !page.cached && !page.unavailable,
+      // Only publisher stories can spend a Home renewal turn.
+      dueAt: publisher?.refresh && publisher.refresh - (canRenew(publisher) ? homeNewsLead : 0),
+    }
   }
 
   async function read(view, symbol) {
@@ -358,11 +393,11 @@ export function createNews({ key, request = fetch, now = Date.now } = {}) {
         ]
     const newsRequests = []
     if (includeNews && (!symbol || cryptoIds.get(universe[symbol]) === symbol)) {
-      const filter = symbol ? '&coin_id=' + universe[symbol] : ''
+      const [publisher, insights] = headlineUrls(symbol)
       newsRequests.push(
         source(
           'CoinGecko news',
-          gecko + 'news?per_page=20&type=news' + filter,
+          publisher,
           (rows, at) => headlines(rows, 'news', symbol, at),
           5,
           60,
@@ -375,7 +410,7 @@ export function createNews({ key, request = fetch, now = Date.now } = {}) {
         newsRequests.push(
           source(
             'CoinGecko AI',
-            gecko + 'insights?per_page=20' + filter,
+            insights,
             (rows, at) => headlines(rows, 'insight', symbol, at),
             10,
             60,
@@ -391,11 +426,7 @@ export function createNews({ key, request = fetch, now = Date.now } = {}) {
       symbol,
       at,
     )
-    const status = {
-      updated: Math.max(0, ...sources.map((s) => s.updated)),
-      cached: sources.filter((s) => s.cached).map((s) => s.name),
-      unavailable: sources.filter((s) => s.unavailable).map((s) => s.name),
-    }
+    const status = statusOf(sources)
     // An empty ticker page can already be partway through its lifetime
     // when Home shares the regular News cache.
     if (home && symbol) status.refreshAt = results[0]?.refresh
@@ -413,5 +444,6 @@ export function createNews({ key, request = fetch, now = Date.now } = {}) {
     list: (symbol) => read('list', symbol),
     events: () => read('events'),
     headlines: (symbol) => read('home', symbol),
+    peekHeadlines,
   }
 }

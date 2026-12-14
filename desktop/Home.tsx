@@ -68,7 +68,26 @@ export type HomeProps = {
 
 const label = { all: 'All signals', whales: 'Whales', news: 'News', setups: 'Setups' } as const
 const kinds = ['whales', 'news', 'setups'] as const
+const hasSignals = (coin: HomeCoin) => kinds.some((kind) => coin[kind].length > 0)
+const pendingSignals = (coin: HomeCoin, partial: string[]) =>
+  kinds.some((kind) => (coin.partial ?? partial).includes(kind))
 type Filter = keyof typeof label
+const incomplete = {
+  whales: 'Whale sample incomplete',
+  news: 'News coverage incomplete',
+  setups: 'Setup scan incomplete',
+}
+const missing = {
+  whales: 'No $25k+ position in this sample',
+  news: 'No stories in the last 24 hours',
+  setups: 'No active setup',
+}
+function emptySignals(filter: Filter, partial: string[]) {
+  if (filter === 'all')
+    return kinds.some((k) => partial.includes(k)) ? 'Limited coverage' : 'No current signals'
+  return partial.includes(filter) ? incomplete[filter] : missing[filter]
+}
+
 type Focus = { symbol: string; kind?: Kind; id?: string }
 type Actions = Pick<
   HomeProps,
@@ -133,6 +152,7 @@ function usePulse(paused: boolean) {
   const [retry, reload] = useState(0)
   const [now, tick] = useState(Date.now)
   const [hidden, hide] = useState(document.hidden)
+  const lastReadAt = useRef<number | null>(null)
   useEffect(() => {
     function visibility() {
       hide(document.hidden)
@@ -148,13 +168,15 @@ function usePulse(paused: boolean) {
   useEffect(() => {
     if (hidden || paused) return
     tick(Date.now())
-    let disposed = false,
-      first = true
+    // Let a long absence restart cold checks, but don't repeat them on each modal toggle.
+    let cold = lastReadAt.current === null || Date.now() - lastReadAt.current >= 120000
+    let disposed = false
     const controller = new AbortController()
     const clock = setInterval(() => tick(Date.now()), 1000)
     let timer: ReturnType<typeof setTimeout>
-    async function read() {
+    async function read(checkAt?: number) {
       let delay = 15000
+      let followUpAt: number | undefined
       try {
         const response = await fetch('/api/home', {
           credentials: 'omit',
@@ -172,14 +194,25 @@ function usePulse(paused: boolean) {
           throw Error()
         publish((prev) => (prev && data.updated < prev.updated ? prev : data))
         fail(false)
-        if (first && data.partial.length) delay = 5000
+        if (cold || checkAt !== undefined) {
+          const [leader] = freshPulse(data, Date.now())
+          const pending = leader && pendingSignals(leader, data.partial)
+          // An empty leader gets one earlier look without moving the five-second check.
+          if (cold && pending && !hasSignals(leader)) {
+            delay = 1250
+            followUpAt = performance.now() + 5000
+          } else if (leader && (data.partial.length || pending)) {
+            delay = checkAt === undefined ? 5000 : Math.max(0, checkAt - performance.now())
+          }
+        }
       } catch {
         if (!disposed) fail(true)
       }
       if (!disposed) {
         tick(Date.now())
-        first = false
-        timer = setTimeout(read, delay)
+        lastReadAt.current = Date.now()
+        cold = false
+        timer = setTimeout(() => read(followUpAt), delay)
       }
     }
     void read()
@@ -269,11 +302,6 @@ function Detail({
   const select = (k: Kind) =>
     k === 'news' ? a.news(s) : a.visit(s, k === 'whales' ? 'Copy Trade' : 'Strategies')
   const sources = { whales: 'Copy Trade', news: 'See news', setups: 'Strategies' }
-  const missing = {
-    whales: 'No $25k+ position in this sample',
-    news: 'No recent coverage',
-    setups: 'No active setup',
-  }
   const sectionName = { whales: 'Whale positions', news: 'News', setups: 'Trade setups' }
   const freshMarket = market && currentSpot(market) ? market : undefined
   return (
@@ -347,17 +375,7 @@ function Detail({
                   {sources[k]} <ChevronRight />
                 </button>
               </div>
-              {!rows && (
-                <div className="pulseMissing">
-                  {partial.includes(k)
-                    ? k === 'whales'
-                      ? 'Whale sample incomplete'
-                      : k === 'news'
-                        ? 'News coverage incomplete'
-                        : 'Setup scan incomplete'
-                    : missing[k]}
-                </div>
-              )}
+              {!rows && <div className="pulseMissing">{emptySignals(k, partial)}</div>}
               {k === 'whales' &&
                 ordered(c.whales).map((w) => (
                   <button
@@ -671,7 +689,7 @@ function PulseList({
   pick,
   focus,
 }: {
-  availability: string
+  availability: (coin: HomeCoin) => string
   coins: HomeCoin[]
   filter: Filter
   pick: (f: Focus) => void
@@ -705,7 +723,7 @@ function PulseList({
                   </button>
                 ))
               ) : (
-                <small>{availability}</small>
+                <small>{availability(c)}</small>
               )}
             </div>
           </div>
@@ -866,11 +884,13 @@ export function HomePage(props: HomeProps) {
       market={markets.find((m) => m.symbol === active.symbol)}
       focus={focus}
       actions={props}
-      partial={partial}
+      partial={active.partial ?? partial}
       dismiss={floating ? dismissDetail : undefined}
     />
   )
-  const status = problem ? 'Refresh delayed' : fallback ? 'Quotes only' : snapshot ? 'Live' : 'Syncing'
+  const checking = !current.some(hasSignals) && current.some((coin) => pendingSignals(coin, partial))
+  const readyState = checking ? (size.w < 360 ? 'Checking' : 'Checking signals') : 'Live'
+  const status = problem ? 'Refresh delayed' : fallback ? 'Quotes only' : snapshot ? readyState : 'Syncing'
   return (
     <main
       className={
@@ -950,12 +970,8 @@ export function HomePage(props: HomeProps) {
             </div>
           ) : list ? (
             <PulseList
-              availability={
-                fallback
-                  ? 'Signals unavailable'
-                  : (filter === 'all' ? kinds.some((k) => partial.includes(k)) : partial.includes(filter))
-                    ? 'Limited coverage'
-                    : 'No current signals'
+              availability={(c) =>
+                fallback ? 'Signals unavailable' : emptySignals(filter, c.partial ?? partial)
               }
               coins={coins}
               filter={filter}

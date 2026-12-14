@@ -21,6 +21,7 @@ export type HomeCoin = {
   change: number | null
   volume: number | null
   expiresAt: number
+  partial?: string[]
   whales: Whale[]
   news: Headline[]
   setups: HomeSetup[]
@@ -60,6 +61,7 @@ export function freshPulse(data: Snapshot | undefined, now: number): HomeCoin[] 
       symbol: row.symbol,
       price: row.price,
       expiresAt: row.expiresAt,
+      partial: Array.isArray(row.partial) && row.partial.every(validText) ? row.partial : undefined,
       change: Number.isFinite(row.change) ? row.change : null,
       volume: Number.isFinite(row.volume) && Number(row.volume) >= 0 ? row.volume : null,
       whales: Array.isArray(row.whales)

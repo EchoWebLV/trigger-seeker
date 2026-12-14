@@ -167,6 +167,7 @@ export function createHome({ feed, news, opportunities, activeSignals, copy, now
     attempts = new Map()
   let nextNews = 0,
     nextBatch = 0,
+    nextLeader = 0,
     busy = false
   const scans = [],
     setupStarts = []
@@ -179,6 +180,10 @@ export function createHome({ feed, news, opportunities, activeSignals, copy, now
       // A successful empty response always replaces them.
       return slot.value
     }
+  }
+
+  function tickerFeed(symbol) {
+    return news.peekHeadlines?.(symbol) ?? scoped.get(symbol)?.value
   }
 
   function scanSetups(batchAt) {
@@ -211,24 +216,45 @@ export function createHome({ feed, news, opportunities, activeSignals, copy, now
     )
       return
     const due = []
-    for (const { symbol } of ranked(quotes.value?.markets, at)) {
-      if (!scoped.has(symbol)) scoped.set(symbol, { first: at })
+    const markets = ranked(quotes.value?.markets, at)
+    for (const { symbol } of markets) {
+      if (!scoped.has(symbol)) scoped.set(symbol, { missed: 0 })
       const slot = scoped.get(symbol)
-      if (slot.pending || at < slot.next) continue
+      const leaderDeadline = slot.leaderDeadline
+      slot.leaderDeadline = undefined
+      const ticker = tickerFeed(symbol)
+      if (slot.pending || at < (ticker?.dueAt ?? slot.next)) {
+        slot.missed = 0
+        continue
+      }
       // A coin can gain global coverage after its first scoped request.
       // Spend the next slot where a missing update would remove a bubble.
       const covered = stories(symbol, [global], at)
-      if (
-        covered.length &&
-        stories(symbol, [slot.value], at).every((n) => covered.some((g) => g.id === n.id))
-      )
+      const current = stories(symbol, [ticker], at)
+      const live = current.filter((n) => n.kind === 'news')
+      if (covered.length && live.every((n) => covered.some((g) => g.id === n.id))) {
+        slot.missed = 0
         continue
-      due.push({ symbol, slot, deadline: slot.next ?? slot.first + 5 * minute, covered: !!covered.length })
+      }
+      // Missing pages tie in heat order. Anchor the leader's deadline to
+      // its first missed turn. An imminent renewal can take the next turn,
+      // but a queue of them cannot keep moving this deadline forward.
+      let deadline = Math.min(...live.map((n) => n.expiresAt))
+      if (symbol === markets[0].symbol && !covered.length && !current.length) {
+        deadline = leaderDeadline ?? Infinity
+        slot.leaderDeadline = leaderDeadline ?? at + 31000
+      }
+      // Even at full capacity, a continuous renewal queue must yield a turn.
+      if (slot.missed >= coinSymbols.length) deadline = at
+      slot.missed++
+      due.push({ symbol, slot, deadline, covered: !!covered.length })
     }
     if (!due.length) return
     const { symbol, slot } = due.sort(
       (a, b) => Number(a.covered) - Number(b.covered) || a.deadline - b.deadline,
     )[0]
+    slot.missed = 0
+    slot.leaderDeadline = undefined
     nextNews = at + 15000
     refresh(slot, at, minute, async () => {
       const feed = await headlinesFor(slot, symbol)
@@ -247,20 +273,34 @@ export function createHome({ feed, news, opportunities, activeSignals, copy, now
   // One short queue per foreground tick. Six full discoveries per rolling
   // minute cost at most 84 Phoenix, 24 Solana and 246 Hyperliquid units.
   // The shared source limiter independently reserves capacity for reviews.
-  async function sample(symbols, coverage, at) {
+  async function sample(coins, coverage, at) {
     if (busy || at < nextBatch) return
+    const symbols = coins.map((c) => c.symbol)
     const last = (s) => Math.max(attempts.get(s) || 0, coverage.get(s)?.at || 0)
     const primary = liquid.filter((s) => symbols.includes(s) && at - last(s) >= 55000)
     const others = symbols.filter((s) => !liquid.includes(s) && at - last(s) >= 90000)
     others.sort((a, b) => last(a) - last(b))
+    // After an idle period, the map's first coin should be in the first
+    // batch, even when it is outside the three most liquid markets. On
+    // subsequent polls only borrow one rotation slot per two minutes to
+    // fill a missing side. Both paths use the same rolling request budget.
+    const leader = coins[0]
+    const opening = !scans.length || at - scans.at(-1) >= 2 * minute
+    const promote =
+      at >= nextLeader &&
+      leader.whales.length < 2 &&
+      others.includes(leader.symbol) &&
+      (opening || !primary.length)
+    const batch = promote ? [leader.symbol, ...primary] : primary.length ? primary : others.slice(0, 1)
     busy = true
     nextBatch = at + 14000
     try {
-      for (const symbol of primary.length ? primary : others.slice(0, 1)) {
+      for (const symbol of batch) {
         const start = now()
         while (scans.length && start - scans[0] >= minute) scans.shift()
         if (scans.length >= 6) break
         scans.push(start)
+        if (promote && symbol === leader.symbol) nextLeader = start + 2 * minute
         attempts.set(symbol, start)
         try {
           await copy.scan(symbol)
@@ -322,7 +362,6 @@ export function createHome({ feed, news, opportunities, activeSignals, copy, now
     } catch {
       /* A missing scan must not hide current quotes. */
     }
-    void sample(symbols, coverage, updated)
     if (symbols.some((s) => coverage.get(s)?.unavailable?.length !== 0)) partial.push('whales')
     if (
       !global ||
@@ -340,24 +379,35 @@ export function createHome({ feed, news, opportunities, activeSignals, copy, now
         /* Missing evidence that a setup is still active. */
       }
     }
-    if (
-      !active ||
-      !scan?.total ||
-      scan.scanned !== scan.total ||
-      scan.items.some(
-        (item) =>
-          item?.setup?.status === 'Triggered' &&
-          active.has(item.setup.signalId) &&
-          coins.some((coin) => coin.symbol === item.symbol && coin.price !== item.price),
-      )
-    )
-      partial.push('setups')
-
     for (const coin of coins) {
+      const ticker = tickerFeed(coin.symbol)
       positions(coin, items, updated)
-      coin.news = stories(coin.symbol, [global, scoped.get(coin.symbol)?.value], updated)
+      coin.news = stories(coin.symbol, [global, ticker], updated)
       if (active) plans(coin, scan.items, active, updated)
+
+      // An absent signal is inconclusive while this coin is still in the queue.
+      // Keep aggregate source flags for clients that predate per-coin coverage.
+      coin.partial = []
+      if (coverage.get(coin.symbol)?.unavailable?.length !== 0) coin.partial.push('whales')
+      const checked =
+        ticker?.publisherFresh ?? (newsFeed(ticker) && !ticker.cached.length && !ticker.unavailable.length)
+      if (partial.includes('news') || (!coin.news.length && !checked)) coin.partial.push('news')
+      if (
+        !active ||
+        !scan?.total ||
+        scan.scanned !== scan.total ||
+        scan.items.some(
+          (item) =>
+            item?.symbol === coin.symbol &&
+            item.price !== coin.price &&
+            item.setup?.status === 'Triggered' &&
+            active.has(item.setup.signalId),
+        )
+      )
+        coin.partial.push('setups')
     }
+    if (coins.some((c) => c.partial.includes('setups'))) partial.push('setups')
+    void sample(coins, coverage, updated)
     // A broad scan of the smaller markets takes longer than the two-minute
     // observation lifetime. Recheck just their displayed positions in the
     // background. These reads cannot delay a quote or authorize a copy.

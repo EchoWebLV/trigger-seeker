@@ -5,7 +5,7 @@ import { chromium } from 'playwright'
 
 const site = 'http://127.0.0.1:8898'
 const symbols = ['BTC', 'SOL', 'ETH', 'HYPE', 'DOGE', 'SUI', 'LINK', 'JTO', 'AAVE', 'FARTCOIN', 'ZEC', 'NEAR']
-async function setup(t, compact = false, changeFeed) {
+async function setup(t, compact = false, changeFeed, holdClock = false) {
   const browser = await chromium.launch({ channel: 'chrome' })
   t.after(() => browser.close())
   const page = await browser.newPage({
@@ -16,6 +16,7 @@ async function setup(t, compact = false, changeFeed) {
     reads = []
   const state = { cache: false, changed: false }
   if (changeFeed) await page.clock.install()
+  if (holdClock) await page.clock.pauseAt(Date.now() + 30000)
   page.on('pageerror', (err) => errors.push(err.message))
   page.setDefaultTimeout(7500)
   t.after(() => assert.deepEqual(errors, []))
@@ -102,8 +103,9 @@ async function setup(t, compact = false, changeFeed) {
         url: 'https://example.org/',
       },
     ]
+    const home = { updated: now, coins, partial: ['whales'] }
     if (pathname === '/api/home') {
-      changeFeed?.(coins)
+      changeFeed?.(coins, home)
       if (req.headers().authorization) errors.push('Private token on Home')
       if (state.cache) return r.fulfill({ status: 503, json: { error: 'No data' } })
     }
@@ -112,7 +114,7 @@ async function setup(t, compact = false, changeFeed) {
       '/api/alerts': { alerts: [] },
       '/api/news': { ...current, events: [], calls: [], pumpStatus: 'unconfigured' },
       '/api/events': current,
-      '/api/home': { updated: now, coins, partial: ['whales'] },
+      '/api/home': home,
       '/api/opportunities': { items: [], updated: now, scanned: 0, total: 0 },
       ['/api/tape/' + symbol]: { trades: [] },
       ['/api/copy/' + symbol]: { ...current, symbol },
@@ -145,7 +147,7 @@ async function setup(t, compact = false, changeFeed) {
   const map = page.locator('.pulseStage')
   const core = (symbol) => map.locator('.pulseCore').filter({ hasText: symbol })
   await page.goto(site)
-  await page.locator('.intro').waitFor({ state: 'detached' })
+  if (!holdClock) await page.locator('.intro').waitFor({ state: 'detached' })
   await core('BTC').waitFor()
   return { page, button, reads, state, map, core }
 }
@@ -156,6 +158,119 @@ const center = (control) =>
     const box = node.getBoundingClientRect()
     return [Math.round(box.x + box.width / 2), Math.round(box.y + box.height / 2)]
   })
+
+test('a cold leader gets one early check, the five-second check and then normal polling', async (t) => {
+  let count = 0
+  const { page, map, button } = await setup(
+    t,
+    true,
+    ([btc, sol]) => {
+      count++
+      if (count < 3) {
+        btc.whales = btc.setups = []
+        btc.partial = ['news', 'setups', 'whales']
+      }
+      if (count === 1) sol.news = []
+    },
+    true,
+  )
+  const status = page.locator('.pulseState')
+  assert.match(await status.innerText(), /^Checking/)
+  for (const [width, height] of [
+    [320, 640],
+    [320, 780],
+    [390, 844],
+  ]) {
+    await page.setViewportSize({ width, height })
+    const box = await status.boundingBox()
+    assert.ok(box.x + box.width <= (await button('List view').boundingBox()).x)
+  }
+  await page.clock.fastForward(1249)
+  assert.equal(count, 1)
+  await page.clock.fastForward(1)
+  await map.getByRole('button', { name: /SOL News/ }).waitFor()
+  assert.equal(await status.innerText(), 'Live')
+  await page.clock.fastForward(3749)
+  assert.equal(count, 2)
+  await page.clock.fastForward(1)
+  await map.getByRole('button', { name: /BTC Whales/ }).waitFor()
+  await page.clock.fastForward(14999)
+  assert.equal(count, 3)
+  const normal = page.waitForResponse(site + '/api/home')
+  await page.clock.fastForward(1)
+  await normal
+  assert.equal(count, 4)
+})
+
+test('a complete leader, a fallback and a paused map skip the early check', async (t) => {
+  let mode = 'complete'
+  const { page, reads, state } = await setup(
+    t,
+    false,
+    ([btc], home) => {
+      btc.whales = btc.setups = []
+      btc.partial = mode === 'complete' ? [] : ['news']
+      if (mode === 'fallback') home.coins = []
+    },
+    true,
+  )
+  const count = () => reads.filter((path) => path === '/api/home').length
+  await page.clock.fastForward(3000)
+  await page.waitForLoadState('networkidle')
+  assert.equal(count(), 1)
+  mode = 'fallback'
+  await page.reload({ waitUntil: 'networkidle' })
+  await page.getByText('Quotes only', { exact: true }).waitFor()
+  await page.clock.fastForward(6000)
+  assert.equal(count(), 2)
+  state.cache = true
+  await page.reload({ waitUntil: 'networkidle' })
+  await page.getByText('Refresh delayed', { exact: true }).waitFor()
+  await page.clock.fastForward(6000)
+  assert.equal(count(), 3)
+  state.cache = false
+  mode = 'pending'
+  await page.reload()
+  await page.locator('.pulseCore').first().waitFor()
+  await page.keyboard.press('Control+k')
+  await page.locator('.pulseHome.suspended').waitFor()
+  await page.clock.fastForward(6000)
+  assert.equal(count(), 4)
+})
+
+test('only a long absence restarts the cold leader checks, even when another coin has news', async (t) => {
+  let count = 0
+  const { page, map } = await setup(
+    t,
+    false,
+    ([btc, sol]) => {
+      btc.whales = btc.setups = []
+      btc.partial = ['news']
+      sol.news[0].title = 'Headline ' + ++count
+    },
+    true,
+  )
+  const hide = (hidden) =>
+    page.evaluate((hidden) => {
+      Object.defineProperty(document, 'hidden', { value: hidden, configurable: true })
+      document.dispatchEvent(new Event('visibilitychange'))
+    }, hidden)
+  const headline = (n) => map.getByRole('button', { name: new RegExp('Headline ' + n) }).waitFor()
+  await hide(true)
+  await page.clock.fastForward(3000)
+  assert.equal(count, 1)
+  await hide(false)
+  await headline(2)
+  await page.clock.fastForward(6000)
+  assert.equal(count, 2)
+  await hide(true)
+  await page.clock.fastForward(120000)
+  assert.equal(count, 2)
+  await hide(false)
+  await headline(3)
+  await page.clock.fastForward(1250)
+  await headline(4)
+})
 
 test('one quote expiring and returning leaves neighboring coin and news targets in place', async (t) => {
   let expired = false
@@ -326,6 +441,35 @@ test('Home opens read-only, with stable core controls, signal filters, pages and
   await ticket.waitFor()
   assert.equal(await button('Market', ticket).getAttribute('aria-pressed'), 'true')
   assert.equal(await ticket.locator('.budgetRow input').inputValue(), '10')
+})
+
+test('empty details and list distinguish per-coin coverage from completed scans and older feeds', async (t) => {
+  const { page, button, map } = await setup(t, false, (coins) => {
+    coins[2].partial = ['news', 'setups']
+    coins[3].partial = []
+    // DOGE has no per-coin coverage and inherits the snapshot's incomplete whale sample.
+  })
+  await button('List view').click()
+  const row = (symbol) => map.locator('.pulseListRow').filter({ hasText: symbol })
+  const empty = (symbol) => row(symbol).locator('div > small').innerText()
+  assert.equal(await empty('ETH'), 'Limited coverage')
+  assert.equal(await empty('HYPE'), 'No current signals')
+  assert.equal(await empty('DOGE'), 'Limited coverage')
+  const filters = page.locator('.pulseFilters')
+  for (const [name, missing, complete] of [
+    ['News', 'News coverage incomplete', 'No stories in the last 24 hours'],
+    ['Setups', 'Setup scan incomplete', 'No active setup'],
+    ['Whales', 'Whale sample incomplete', 'No $25k+ position in this sample'],
+  ]) {
+    await button(name, filters).click()
+    const incomplete = name === 'Whales' ? 'DOGE' : 'ETH'
+    assert.equal(await empty(incomplete), missing)
+    assert.equal(await empty('HYPE'), complete)
+    await row(incomplete).locator('.pulseListCoin').click()
+    await page.locator('.pulseDetail').getByText(missing, { exact: true }).waitFor()
+    await row('HYPE').locator('.pulseListCoin').click()
+    await page.locator('.pulseDetail').getByText(complete, { exact: true }).waitFor()
+  }
 })
 
 test('phone paging is reachable and dismissing details cancels pending ticket navigation', async (t) => {

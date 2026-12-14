@@ -539,7 +539,7 @@ test('Home bounds checks per venue and shares only requested versions across vie
   assert.deepEqual(calls.slice(15), [1])
 })
 
-for (const check of ['smaller value', 'new size', 'flat', 'outage', 'same terms']) {
+for (const check of ['smaller value', 'new size', 'new entry', 'flat', 'outage', 'same terms']) {
   test('Home ignores a pre-check discovery after a direct read with ' + check, async (t) => {
     t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
     const { state, service, sources } = setup(t)
@@ -570,16 +570,34 @@ for (const check of ['smaller value', 'new size', 'flat', 'outage', 'same terms'
         ...position(60),
         usd: check === 'smaller value' ? 24000 : 35000,
         size: check === 'new size' ? 350 : 400,
+        entry: check === 'new entry' ? 95 : 100,
       }
     }
     await service.refreshHomePositions([id])
+    const changed = check === 'new size' || check === 'new entry'
+    const displayId = changed ? visible()[0]?.id : id
+    if (changed) {
+      assert.match(displayId, /^[a-f0-9]{24}$/)
+      assert.notEqual(displayId, id)
+    }
     const expected =
-      check === 'same terms'
-        ? [{ id, symbol: 'XRP', side: 'Long', venue: 'Hyperliquid', usd: 35000, observed: start + 60000 }]
+      changed || check === 'same terms'
+        ? [
+            {
+              id: displayId,
+              symbol: 'XRP',
+              side: 'Long',
+              venue: 'Hyperliquid',
+              usd: 35000,
+              observed: start + 60000,
+            },
+          ]
         : []
     assert.deepEqual(visible(), expected)
     t.mock.timers.tick(1000)
-    state.item = position(40)
+    // Even an older full scan that generates another Copy Trade version
+    // cannot replace the newer public reading.
+    state.item = { ...position(40), size: check === 'new entry' ? 390 : 400 }
     await service.scan('XRP')
     assert.deepEqual(visible(), expected)
     t.mock.timers.tick(21000)
@@ -598,3 +616,35 @@ for (const check of ['smaller value', 'new size', 'flat', 'outage', 'same terms'
     assert.notEqual(visible()[0].id, id)
   })
 }
+
+test('only Home marks a failed renewal incomplete until discovery succeeds, whereas a verified flat is conclusive', async (t) => {
+  const { service, state, sources, visible, refresh } = await homeWhale(t)
+  const coverage = () => service.observations(25000).coverage
+  const initial = await service.scan('XRP')
+  await service.scan('SOL')
+  sources.lookup = async () => {
+    throw Error('private provider details')
+  }
+  t.mock.timers.tick(65000)
+  await refresh()
+  assert.deepEqual(visible(), [])
+  assert.deepEqual(coverage().get('XRP'), { at: initial.at, unavailable: ['Phoenix'] })
+  assert.deepEqual(coverage().get('SOL').unavailable, [])
+  assert.deepEqual(initial.unavailable, [])
+  t.mock.timers.tick(15000)
+  assert.deepEqual(coverage().get('XRP').unavailable, ['Phoenix'])
+  state.broken = true
+  await service.scan('XRP')
+  assert.deepEqual(coverage().get('XRP').unavailable, ['Phoenix'])
+  t.mock.timers.tick(21000)
+  state.broken = false
+  state.item.observed = Date.now()
+  await service.scan('XRP')
+  assert.deepEqual(coverage().get('XRP').unavailable, [])
+  assert.equal(visible().length, 1)
+  sources.lookup = async () => null
+  t.mock.timers.tick(60000)
+  await refresh()
+  assert.deepEqual(visible(), [])
+  assert.deepEqual(coverage().get('XRP').unavailable, [])
+})

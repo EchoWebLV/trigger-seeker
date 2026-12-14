@@ -265,7 +265,7 @@ test('cold quote response bounds the wait for optional data and shares pending w
     f.calls.scans.push(symbol)
     await scans.promise
   }
-  f.quotes = coinSymbols.map((s) => quote(s))
+  f.quotes = coinSymbols.map((s) => quote(s, s === 'BTC' ? 5 : 1))
   const home = createHome(f.input)
   const first = Promise.all(Array.from({ length: 100 }, home))
   await tick()
@@ -763,4 +763,98 @@ test('global stories share the News cache, skip calendars and cost one extra rea
   assert.equal(calls.filter((url) => url.searchParams.get('coin_id') === 'solana').length, 1)
   const unavailable = await createNews({ request: () => assert.fail('unconfigured') }).headlines()
   assert.deepEqual(unavailable.unavailable, ['CoinGecko news', 'CoinGecko AI'])
+})
+
+test('Home checks the hottest coin on open and after idle, then revisits gaps without starving rotation', async () => {
+  const f = fixture()
+  let leader = 'ZEC'
+  f.input.feed.crypto = async () => ({
+    updated: f.at,
+    markets: coinSymbols.map((s) => quote(s, s === leader ? -10 : 1, 100, f.at)),
+  })
+  const home = createHome(f.input)
+  const poll = async (second) => {
+    f.at = start + second * 1000
+    const [snapshot] = await Promise.all([home(), home(), home()])
+    await tick()
+    assert.equal(snapshot.coins[0].symbol, leader)
+    return snapshot.coins[0]
+  }
+  await poll(0)
+  const { scans } = f.calls
+  assert.deepEqual(
+    scans.map(([s]) => s),
+    ['ZEC', 'BTC', 'ETH', 'SOL'],
+  )
+  const initial = scans.length
+  f.samples.items = ['Long', 'Short'].map((side, i) => ({
+    ...whale,
+    id: id(i + 1),
+    symbol: 'ZEC',
+    side,
+    venue: 'Hyperliquid',
+  }))
+  assert.equal((await poll(5)).whales.length, 2)
+  assert.equal(scans.length, initial)
+  f.samples.items = []
+  for (let second = 20; second <= 425; second += 15) await poll(second)
+  const visits = scans.filter(([s]) => s === leader).map(([, at]) => (at - start) / 1000)
+  assert.ok(visits.length >= 3, 'a leader missing its sample must return before the full rotation')
+  assert.ok(visits[1] <= 150)
+  assert.equal(new Set(scans.map(([s]) => s)).size, coinSymbols.length)
+  for (const [, at] of scans) assert.ok(scans.filter(([, t]) => t >= at && t < at + 60000).length <= 6)
+  leader = 'JUP'
+  const before = scans.length
+  await poll(700)
+  assert.equal(scans[before][0], leader)
+})
+
+test('verified leaders with both sides leave discovery slots available to other coins', async () => {
+  const f = fixture()
+  f.input.feed.crypto = async () => ({
+    updated: f.at,
+    markets: coinSymbols.map((s) => quote(s, s === 'ZEC' ? -10 : 1, 100, f.at)),
+  })
+  const home = createHome(f.input)
+  await home()
+  await tick()
+  for (let second = 15; second <= 270; second += 15) {
+    f.at = start + second * 1000
+    f.samples.items = ['Long', 'Short'].map((side, i) => ({
+      ...whale,
+      id: id(i + 1),
+      symbol: 'ZEC',
+      side,
+      observed: f.at,
+    }))
+    await home()
+    await tick()
+  }
+  assert.equal(f.calls.scans.filter(([s]) => s === 'ZEC').length, 1)
+  assert.ok(new Set(f.calls.scans.map(([s]) => s)).size >= 15)
+})
+
+test('a pending ticker check is distinct from a fresh page with no stories', async () => {
+  const f = fixture()
+  f.quotes = [quote('ZEC', -10), quote('NEAR', -8)]
+  f.samples.coverage.set('ZEC', { at: f.at, unavailable: [] })
+  const home = createHome(f.input)
+  const [zec, near] = (await home()).coins
+  assert.deepEqual(zec.news, [])
+  assert.deepEqual(zec.partial, [])
+  assert.deepEqual(near.partial, ['whales', 'news'])
+  f.at += 15000
+  assert.deepEqual((await home()).coins[1].partial, ['whales'])
+  f.stories.cached = ['CoinGecko news']
+  f.at += 15000
+  assert.deepEqual((await home()).coins[0].partial, ['news'])
+})
+
+test('incomplete setup flags belong to the market with mismatched prices', async () => {
+  const f = fixture()
+  f.quotes = [quote('SOL', 5), quote('BTC')]
+  f.setups.items = [{ symbol: 'SOL', price: 99, setup: signal }]
+  const [sol, btc] = (await createHome(f.input)()).coins
+  assert.ok(sol.partial.includes('setups'))
+  assert.ok(!btc.partial.includes('setups'))
 })
