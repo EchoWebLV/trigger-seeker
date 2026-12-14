@@ -31,7 +31,8 @@ import {
 } from 'lucide-react'
 import { Chart, Intro, Logo, Mini, Pattern, Token, Returns, tone } from './Art'
 import { Discovery } from './Discovery'
-import { Trade } from './Trade'
+import { Trade, type TradeDraft } from './Trade'
+import { AccountShortcut, PhoenixAccountPage } from './Phoenix'
 import { requirePaperSizing } from './leverage'
 import { PerpReview } from './PerpReview'
 import { EventCalendar, EventStrip, NewsPage, type NewsScope } from './News'
@@ -94,10 +95,20 @@ import './copy.css'
 import './news.css'
 import './perps.css'
 
+type TradeModal = {
+  type: 'trade'
+  strategy?: Setup
+  side?: Side
+  copy?: CopyItem
+  initialMode?: 'paper' | 'phoenix'
+  initialUsd?: number
+  draft?: TradeDraft
+}
 type Modal =
+  | { type: 'wallet'; returnTo?: TradeModal | { type: 'funds' } }
   | {
       type:
-        | 'wallet'
+        | 'funds'
         | 'search'
         | 'notifications'
         | 'opportunities'
@@ -113,14 +124,7 @@ type Modal =
     }
   | { type: 'profile'; id: string }
   | { type: 'thread'; item: Setup | Post }
-  | {
-      type: 'trade'
-      strategy?: Setup
-      side?: Side
-      copy?: CopyItem
-      initialMode?: 'paper' | 'phoenix'
-      initialUsd?: number
-    }
+  | TradeModal
   | { type: 'history'; item: Setup }
   | { type: 'position'; item: Position }
   | { type: 'exit'; item: Position; thesis?: Post }
@@ -134,6 +138,7 @@ function Sheet({ title, children, close }: { title: string; children: ReactNode;
   return (
     <dialog
       ref={ref}
+      aria-label={title}
       onCancel={close}
       onClick={(e) => {
         if (e.target === ref.current) close()
@@ -536,7 +541,7 @@ function App() {
   const openTrade = (
     strategy?: Setup,
     side?: Side,
-    initialMode: 'paper' | 'phoenix' = 'paper',
+    initialMode: 'paper' | 'phoenix' = 'phoenix',
     initialUsd?: number,
   ) => show({ type: 'trade', strategy, side, initialMode, initialUsd })
   const newsPending = useRef(false)
@@ -564,7 +569,7 @@ function App() {
     id: string,
     signalId: string,
     current?: () => boolean,
-    livePlan?: Setup,
+    choice?: Setup | 'paper',
     initialUsd?: number,
   ) {
     const from = scene.current
@@ -577,15 +582,15 @@ function App() {
         (s) => s.id === id && s.signalId === signalId && s.status === 'Triggered' && s.expires > Date.now(),
       )
       if (next.market.symbol !== asset) return notify('The market changed. Refresh and try again.')
-      if (livePlan) {
-        const reason = liveRestriction(next.market)
-        if (reason) return notify(reason)
+      const restriction = liveRestriction(next.market)
+      if (choice && choice !== 'paper') {
+        if (restriction) return notify(restriction)
         if (
           !plan ||
-          plan.side !== livePlan.side ||
-          plan.entry !== livePlan.entry ||
-          plan.stop !== livePlan.stop ||
-          plan.target !== livePlan.target
+          plan.side !== choice.side ||
+          plan.entry !== choice.entry ||
+          plan.stop !== choice.stop ||
+          plan.target !== choice.target
         ) {
           return notify('The setup changed. Check the latest levels before reviewing on Phoenix.')
         }
@@ -594,7 +599,7 @@ function App() {
       setRoom(next)
       displayRange(nextRange)
       if (!next.stale && currentSpot(next.market) && plan)
-        openTrade(plan, undefined, livePlan ? 'phoenix' : 'paper', initialUsd)
+        openTrade(plan, undefined, choice === 'paper' || restriction ? 'paper' : 'phoenix', initialUsd)
       else notify('That signal ended or is stale. Review the current setups.')
     })
   }
@@ -974,7 +979,13 @@ function App() {
   const renderDialog = () => {
     if (!modal) return
     const display = (title: string, body: ReactNode) => (
-      <Sheet title={title} key={modal.type} close={() => show(null)}>
+      <Sheet
+        title={title}
+        key={modal.type}
+        close={() =>
+          show(modal.type === 'wallet' && modal.returnTo?.type === 'trade' ? modal.returnTo : null)
+        }
+      >
         {body}
         {busy && (
           <div className="sub busy">
@@ -994,8 +1005,32 @@ function App() {
       </Sheet>
     )
     const goWallet = () => show({ type: 'wallet' })
+    const practice = () =>
+      perform(async () => {
+        await account()
+        show(null)
+        notify('Ready for paper trades')
+      })
+    const connectFunds = () => show({ type: 'wallet', returnTo: { type: 'funds' } })
+    const openFunds = () => (user?.address ? show({ type: 'funds' }) : connectFunds())
+    const shortcut = session?.user.address ? (
+      <AccountShortcut session={session} open={openFunds} />
+    ) : (
+      <button className="primary wide" onClick={connectFunds}>
+        Connect wallet for Phoenix <Wallet />
+      </button>
+    )
 
     switch (modal.type) {
+      case 'funds':
+        return display(
+          'Your funds',
+          session?.user.address ? (
+            <PhoenixAccountPage session={session} reconnect={connectFunds} />
+          ) : (
+            shortcut
+          ),
+        )
       case 'pools':
       case 'opportunities':
         return display(
@@ -1022,7 +1057,7 @@ function App() {
                 busy={busy}
                 visit={select}
                 ticket={(asset, plan, live) =>
-                  visitSignal(asset, plan.id, plan.signalId, undefined, live ? plan : undefined)
+                  visitSignal(asset, plan.id, plan.signalId, undefined, live ? plan : 'paper')
                 }
               />
             )}
@@ -1096,6 +1131,10 @@ function App() {
         )
       case 'wallet': {
         const wallets = installed()
+        const from = scene.current
+        const guard = () => {
+          if (scene.current !== from) throw Error('Wallet connection closed.')
+        }
         return display(
           'Connect a wallet',
           <>
@@ -1103,18 +1142,20 @@ function App() {
               Sign a message to prove ownership of your Solana address. This is free and moves no funds.{' '}
               {user && !user.address
                 ? 'Connecting replaces this guest session. Guest activity stays public and you will lose access to it.'
-                : 'Guest activity stays separate.'}
+                : 'Each transaction requires separate approval.'}
             </p>
             {wallets.map((w) => (
               <button
                 key={w.name}
-                className="secondary wide"
+                className="primary wide"
+                disabled={busy}
                 onClick={() =>
                   perform(async () => {
-                    const s = await signIn(w, session)
+                    const s = await signIn(w, session, guard)
+                    guard()
                     if (session) void api('logout', session, {}).catch(() => {})
                     saveSession(s)
-                    show(null)
+                    show(modal.returnTo || null)
                     notify('Connected ' + short(s.user.address))
                   })
                 }
@@ -1129,18 +1170,16 @@ function App() {
                 this browser, then reload.
               </div>
             )}
-            <button
-              className="primary wide"
-              onClick={() =>
-                perform(async () => {
-                  await account()
-                  show(null)
-                  notify('Ready for paper trades')
-                })
-              }
-            >
-              Continue with {user?.name || 'a guest profile'}
-            </button>
+            {!modal.returnTo && !user?.address && (
+              <button className="secondary wide" onClick={practice}>
+                Practice with {user?.name || 'a guest profile'}
+              </button>
+            )}
+            {modal.returnTo?.type === 'trade' && (
+              <button className="secondary wide" disabled={busy} onClick={() => show(modal.returnTo!)}>
+                Back to ticket
+              </button>
+            )}
           </>,
         )
       }
@@ -1148,6 +1187,7 @@ function App() {
         return display(
           'Your account',
           <>
+            {shortcut}
             <p>
               {user?.address
                 ? short(user.address) + ' · Wallet verified'
@@ -1174,7 +1214,7 @@ function App() {
                   onChange={(e) => rename(e.target.value)}
                 />
               </label>
-              <button className="primary wide">Save handle</button>
+              <button className="secondary wide">Save handle</button>
             </form>
             {user?.address && (
               <button className="secondary wide" onClick={goWallet}>
@@ -1584,6 +1624,11 @@ function App() {
                   : 'Close paper position'}
               </button>
             )}
+            {p.mode === 'phoenix' && !p.closed && p.author.id === user?.id && (
+              <button className="primary wide" onClick={openFunds}>
+                Manage my Phoenix position
+              </button>
+            )}
             {p.mode === 'phoenix' && (
               <a
                 className="secondary wide"
@@ -1638,7 +1683,7 @@ function App() {
       case 'trade':
         return display(
           (modal.copy ? 'Copy ' : 'Trade ') + symbol,
-          room && (
+          room ? (
             <Trade
               key={
                 symbol +
@@ -1657,13 +1702,18 @@ function App() {
               copy={modal.copy}
               strategy={modal.strategy}
               latest={room.strategies.find((s) => s.id === modal.strategy?.id)}
-              updateSetup={(s) => show({ type: 'trade', strategy: s, initialUsd: modal.initialUsd })}
+              updateSetup={(s, initialMode) =>
+                show({ type: 'trade', strategy: s, initialMode, initialUsd: modal.initialUsd })
+              }
+              draft={modal.draft}
               initialSide={modal.side}
               initialMode={modal.initialMode}
               initialUsd={modal.initialUsd}
               session={session}
               send={send}
-              onWallet={goWallet}
+              onWallet={(draft) =>
+                show({ type: 'wallet', returnTo: { ...modal, initialMode: 'phoenix', draft } })
+              }
               onDone={() => {
                 show(null)
                 setTab('Positions')
@@ -1672,6 +1722,12 @@ function App() {
                 )
               }}
             />
+          ) : offline ? (
+            <button className="secondary wide" onClick={refresh}>
+              Refresh market
+            </button>
+          ) : (
+            spinner
           ),
         )
       case 'following':
@@ -1693,45 +1749,52 @@ function App() {
           return display(
             'Portfolio',
             <>
-              <p>Keep track of your paper trades or connect a wallet to share Phoenix positions.</p>
-              <button className="primary wide" onClick={goWallet}>
-                Get started
+              <p>
+                Connect your Solana wallet to manage USDC and Phoenix positions. Closing returns funds to
+                Phoenix. Withdraw to move them to your wallet.
+              </p>
+              {shortcut}
+              <button className="secondary wide" onClick={practice}>
+                Practice with a guest profile
               </button>
             </>,
           )
         return display(
           modal.type === 'portfolio' ? 'Portfolio' : 'Trader profile',
-          profile ? (
-            <>
-              <div className="flex">
-                {author(profile.user)}
-                {profile.user.id !== user?.id ? (
-                  <button
-                    className="secondary"
-                    onClick={() => perform(() => send('follow', { userId: profile.user.id }))}
-                  >
-                    {profile.following ? 'Unfollow' : 'Follow'}
-                  </button>
-                ) : (
-                  <button className="secondary" onClick={() => show({ type: 'account' })}>
-                    Edit profile
-                  </button>
-                )}
-              </div>
-              <p>
-                {profile.user.address ? short(profile.user.address) + ' · Wallet verified' : 'Guest'} ·{' '}
-                {profile.followers} followers
-              </p>
-              <RecordSummary record={profile.reputation} />
-              <h3>Positions · {profile.positions.length}</h3>
-              {profile.positions.map(pos)}
-              {profile.user.id === user?.id && share}
-              <h3>Theses · {profile.posts.length}</h3>
-              {profile.posts.map((p) => post(p))}
-            </>
-          ) : (
-            spinner
-          ),
+          <>
+            {modal.type === 'portfolio' && shortcut}
+            {profile ? (
+              <>
+                <div className="flex">
+                  {author(profile.user)}
+                  {profile.user.id !== user?.id ? (
+                    <button
+                      className="secondary"
+                      onClick={() => perform(() => send('follow', { userId: profile.user.id }))}
+                    >
+                      {profile.following ? 'Unfollow' : 'Follow'}
+                    </button>
+                  ) : (
+                    <button className="secondary" onClick={() => show({ type: 'account' })}>
+                      Edit profile
+                    </button>
+                  )}
+                </div>
+                <p>
+                  {profile.user.address ? short(profile.user.address) + ' · Wallet verified' : 'Guest'} ·{' '}
+                  {profile.followers} followers
+                </p>
+                <RecordSummary record={profile.reputation} />
+                <h3>Positions · {profile.positions.length}</h3>
+                {profile.positions.map(pos)}
+                {profile.user.id === user?.id && share}
+                <h3>Theses · {profile.posts.length}</h3>
+                {profile.posts.map((p) => post(p))}
+              </>
+            ) : (
+              spinner
+            )}
+          </>,
         )
       }
     }

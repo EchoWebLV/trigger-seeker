@@ -132,6 +132,7 @@ try {
   await card.locator('button.primary').click()
   await dialog.locator('.copyTicket').waitFor()
   assert.match(await dialog.innerText(), /tokenized reference/i)
+  await button('Paper trade', dialog).click()
   await dialog.locator('.budgetRow input').fill('27')
   await shot('ticket')
   if (origin === local) {

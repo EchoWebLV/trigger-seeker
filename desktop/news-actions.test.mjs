@@ -148,7 +148,7 @@ test('replacing a market, size, signal or level does not transfer a pending clic
   const { page, signals, writes } = await open(t)
   for (const replace of [
     () => page.getByLabel('Story market').selectOption('SOL'),
-    () => page.getByLabel('Paper size', { exact: true }).selectOption('100'),
+    () => page.getByLabel('Order size', { exact: true }).selectOption('100'),
     () => {
       signals[1].setup.signalId = 'replacement'
       return refresh(page)

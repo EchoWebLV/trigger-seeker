@@ -58,7 +58,7 @@ class NewsCardsTest {
             "originalTarget", "stop", "target", "newsStoryId", "newsScope"), fields.keys().asSequence().toSet())
         assertEquals("ETH", fields.getString("symbol"))
         assertEquals("Short", fields.getString("side"))
-        assertEquals(25, fields.getInt("usd"))
+        assertEquals(10, fields.getInt("usd"))
         assertEquals("ETH-momentum", fields.getString("setupId"))
         assertEquals("e", fields.getString("signalId"))
         assertEquals("headline", fields.getString("newsStoryId"))
@@ -71,7 +71,7 @@ class NewsCardsTest {
 
         reader.assets["headline"] = "SOL"
         for (size in listOf(10, 25, 50, 100)) {
-            reader.paperSize = size
+            reader.orderSize = size
             val selected = reader.cards(quotes, scan, now).single()
             assertNotEquals(first, selected)
             assertEquals(NewsTone.Bullish, selected.read?.tone)

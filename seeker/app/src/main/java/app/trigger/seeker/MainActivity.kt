@@ -136,6 +136,7 @@ private fun App(model: TriggerModel) {
         if (model.busy) LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp), color = PaperWhite, trackColor = Line)
         SnackbarHost(notices, Modifier.align(Alignment.BottomCenter).padding(bottom = 78.dp))
         if (model.authPrompt) AuthDialog(model)
+        model.fundsPanel?.let { FundsDialog(model, it) }
         SeekerConnectDialogs(model.dialogs)
         AnimatedVisibility(intro, exit = fadeOut(tween(300)), modifier = Modifier.fillMaxSize()) { Intro() }
     }

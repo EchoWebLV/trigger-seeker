@@ -119,6 +119,7 @@ data class Room(
     val positions: List<Position>, val people: List<User>, val updated: Long, val stale: Boolean,
     val following: Set<String>, val watching: Set<String>,
     val history: List<Signal> = emptyList(),
+    val leverageGuides: Map<Setup, LeverageGuide> = emptyMap(),
 ) {
     internal fun quoteLifetime(now: Long) = if (stale) 0L else market.quoteLifetime(now, updated)
     internal fun hasFreshQuote(now: Long) = quoteLifetime(now) > 0
@@ -139,7 +140,10 @@ data class Alert(
     val isExit get() = positionId.isNotBlank() || authorId.isNotBlank()
 }
 data class Opportunity(val symbol: String, val price: Double, val rank: Int, val setup: Setup)
-data class Opportunities(val items: List<Opportunity>, val updated: Long, val scanned: Int, val total: Int)
+data class Opportunities(
+    val items: List<Opportunity>, val updated: Long, val scanned: Int, val total: Int,
+    val leverageGuides: Map<Setup, LeverageGuide> = emptyMap(),
+)
 data class Session(val token: String, val user: User)
 
 fun normalizeOrigin(input: String, debug: Boolean): String? {
@@ -218,19 +222,24 @@ private fun JSONObject.setup() = Setup(
     },
     optJSONObject("conviction")?.let { Conviction(it.getInt("phoenix"), it.getInt("paper")) },
 )
-fun JSONObject.opportunities() = Opportunities(
-    getJSONArray("items").list {
+fun JSONObject.opportunities(): Opportunities {
+    val guides = mutableMapOf<Setup, LeverageGuide>()
+    val items = getJSONArray("items").list {
         val row = it.getJSONObject("setup")
         val setup = row.setup().copy(
             signalId = (row.opt("signalId") as? String).orEmpty(),
             started = row.timestamp("started"), expires = row.timestamp("expires"),
         )
-        Opportunity(it.getString("symbol"), it.getDouble("price"), it.getInt("rank"), setup)
-    }, if (optBoolean("stale")) 0L else timestamp("updated"), getInt("scanned"), getInt("total"),
-)
+        val spot = it.getDouble("price")
+        row.leverageGuide(setup, spot)?.let { guide -> guides[setup] = guide }
+        Opportunity(it.getString("symbol"), spot, it.getInt("rank"), setup)
+    }
+    val updated = if (optBoolean("stale")) 0L else timestamp("updated")
+    return Opportunities(items, updated, getInt("scanned"), getInt("total"), guides)
+}
 // Reject missing, fractional and string timestamps. Only a genuinely omitted
 // fetchedAt may fall back to the room snapshot on older servers.
-private fun JSONObject.timestamp(key: String): Long {
+internal fun JSONObject.timestamp(key: String): Long {
     val value = opt(key) as? Number ?: return 0
     return value.toLong().takeIf { it in 1..9_007_199_254_740_991L && value.toDouble() == it.toDouble() } ?: 0
 }
@@ -274,10 +283,16 @@ private fun JSONObject.positions() = optJSONArray("positions").list { p ->
 fun JSONObject.room(): Room {
     val series = getJSONArray("chart")
     val market = getJSONObject("market").market()
+    val guides = mutableMapOf<Setup, LeverageGuide>()
+    val strategies = getJSONArray("strategies").list { row ->
+        val setup = row.setup()
+        row.leverageGuide(setup, market.price)?.let { guides[setup] = it }
+        setup
+    }
     return Room(
         market,
         List(series.length()) { series.getJSONArray(it).let { pair -> Point(pair.getLong(0), pair.getDouble(1)) } },
-        getJSONArray("strategies").list { it.setup() },
+        strategies,
         posts(), positions(), optJSONArray("people").list { it.user() },
         timestamp("updated"), market.stale || optBoolean("stale"), optJSONArray("following").ids(), optJSONArray("watching").ids(),
         optJSONArray("history").list {
@@ -285,7 +300,7 @@ fun JSONObject.room(): Room {
                 it.getString("side"), it.getDouble("entry"), it.getDouble("target"), it.getDouble("stop"),
                 it.getLong("started"), it.getLong("expires"), it.optLong("ended"), it.finite("exit")?.takeIf { v -> v > 0 },
                 it.getString("status"), it.optString("ta"))
-        },
+        }, guides,
     )
 }
 private fun JSONObject.record() = RecordStats(

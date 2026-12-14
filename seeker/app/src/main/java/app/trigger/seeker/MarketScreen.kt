@@ -62,7 +62,7 @@ fun MarketScreen(model: TriggerModel, room: Room) {
                     Glyph(IconArt.Down, 17.dp, Muted)
                 }
                 if (isCached) SmallAction("Refresh", IconArt.Refresh) { model.refresh() }
-                else SmallAction("Trade", IconArt.Trade) { model.open(Page.Trade(null)) }
+                else SmallAction(if (market.liveEnabled) "Trade" else "Paper", IconArt.Trade) { model.open(Page.Trade(null)) }
             }
             if (market.tokenized) Label("${market.category} · Tokenized reference")
             Gap(3.dp)
@@ -122,6 +122,11 @@ fun MarketScreen(model: TriggerModel, room: Room) {
             if (!market.liveEnabled) {
                 Body(market.paperOnlyReason, PaperWhite)
                 Gap(10.dp)
+            }
+            if (model.user?.wallet == true) {
+                Rule()
+                LinkRow("Phoenix account", if (model.funds?.pending == true) "Check transaction" else null,
+                    IconArt.Wallet) { model.openFunds() }
             }
             UpcomingNotice(model, market.symbol, onMarket = true)
             Rule()
@@ -225,12 +230,21 @@ internal fun SetupCard(model: TriggerModel, setup: Setup, opportunity: Opportuni
             Level("TP", setup.target, Up)
             Level("SL", setup.stop, Down)
         }
+        val symbol = opportunity?.symbol ?: model.symbol
+        val room = model.room?.takeIf { it.market.symbol == symbol }
+        val quote = room?.market ?: model.markets.singleOrNull { it.symbol == symbol }
+        if (opportunity != null && available) {
+            model.opportunities?.guideFor(opportunity, quote, now)?.let { guide ->
+                Gap(12.dp)
+                Rule()
+                Gap(10.dp)
+                GuideSummary(guide)
+            }
+        }
         Gap(12.dp)
         Rule()
         Gap(10.dp)
         Scorecard(setup.score)
-        val symbol = opportunity?.symbol ?: model.symbol
-        val room = model.room?.takeIf { it.market.symbol == symbol }
         val timestamp = maxOf(now, positionTime(room?.positions.orEmpty()))
         val scanTime = model.opportunities?.updated?.takeIf { opportunity != null && model.feedError == null }
         setup.currentCounts(room, symbol, timestamp, scanTime)?.let { counts ->
@@ -238,11 +252,17 @@ internal fun SetupCard(model: TriggerModel, setup: Setup, opportunity: Opportuni
             ParticipantCount(counts)
         }
         Gap(13.dp)
+        val live = quote?.canReviewPhoenix(setup, now) == true
+        val title = when {
+            live -> "Phoenix ${setup.side.lowercase()}"
+            quote == null && phoenixMarkets[symbol]?.liveEnabled == true -> "Review ${setup.side.lowercase()}"
+            else -> "Paper ${setup.side.lowercase()}"
+        }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Action("Open ${setup.side.lowercase()}", Modifier.weight(1f), enabled = available && !model.busy,
+            Action(title, Modifier.weight(1f), enabled = available && !model.busy,
                 icon = if (setup.side == "Long") IconArt.UpRight else IconArt.DownRight, accent = tint) {
-                if (opportunity == null) model.open(Page.Trade(setup))
-                else model.resolve(opportunity.destination())
+                if (opportunity == null) model.open(Page.Trade(setup, startPhoenix = live))
+                else model.resolve(opportunity.destination(), phoenix = live.takeIf { quote != null })
             }
             Row(Modifier.clip(CircleShape).background(Line).clickable(role = Role.Button, onClick = openDetails)
                 .heightIn(min = 50.dp).padding(horizontal = 15.dp),
@@ -251,13 +271,11 @@ internal fun SetupCard(model: TriggerModel, setup: Setup, opportunity: Opportuni
                 Text(if (replies == 0) "Details" else "Details · $replies", fontWeight = Strong, fontSize = 14.sp)
             }
         }
-        val quote = room?.market ?: model.markets.singleOrNull { it.symbol == symbol }
-        if (available && quote?.canReviewPhoenix(setup, now) == true) {
+        if (available && live) {
             Gap(8.dp)
-            Action("Review on Phoenix", Modifier.fillMaxWidth(), bright = false,
-                enabled = !model.busy, icon = IconArt.UpRight) {
-                if (opportunity != null) model.resolve(opportunity.destination(), phoenix = true)
-                else model.open(Page.Trade(setup, startPhoenix = true))
+            Action("Practice with paper", Modifier.fillMaxWidth(), bright = false, enabled = !model.busy) {
+                if (opportunity != null) model.resolve(opportunity.destination(), phoenix = false)
+                else model.open(Page.Trade(setup, startPhoenix = false))
             }
         }
     }

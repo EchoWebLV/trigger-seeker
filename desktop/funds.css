@@ -1,0 +1,294 @@
+/* Private mainnet balances are scoped to a sheet. */
+.sheet .accountLink,
+.fundHeader,
+.holdingsTitle,
+.holding,
+.fundDetails > div,
+.fundHint {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.sheet .accountLink {
+  width: 100%;
+  margin-bottom: 16px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: #191919;
+  border: 1px solid #343434;
+  text-align: left;
+  font-size: 13px;
+}
+.sheet .accountLink:hover {
+  background: #212121;
+  border-color: #4b4b4b;
+}
+.accountLink span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.accountLink span:last-child {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  color: #d5d5d5;
+  font-size: 12px;
+  flex-shrink: 0;
+}
+.accountLink span:last-child svg {
+  width: 14px;
+}
+.sheet .tradeGuide {
+  margin-bottom: 14px;
+  color: #bcbcbc;
+}
+dialog .sheet:has(.ticketAction) {
+  scroll-padding-bottom: 128px;
+  padding-bottom: 0;
+}
+.sheet:has(.ticketAction) .sheetCredit {
+  margin-top: 0;
+  padding-bottom: 20px;
+}
+.ticketAction {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  padding: 10px 0 20px;
+  background: #101010;
+  box-shadow: 0 -8px 10px #101010;
+}
+.ticketAction small {
+  color: #bfbfbf;
+}
+.ticketAction .primary.wide {
+  margin-top: 5px;
+  white-space: normal;
+  min-height: 45px;
+  height: auto;
+  padding-block: 8px;
+}
+.sheet .tradeMode [aria-pressed='true']:first-child {
+  color: #101010;
+  background: #f6f6f6;
+}
+.sheet .tradeMode [aria-pressed='true']:last-child {
+  background: #363636;
+}
+.fundsPanel {
+  outline: none;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.fundsPanel small:not([data-tone]) {
+  color: #afafaf;
+}
+.fundHeader {
+  margin-bottom: 16px;
+}
+.fundHeader b,
+.settlement h3 {
+  font-size: 17px;
+  font-weight: 580;
+  letter-spacing: -0.032em;
+}
+.fundHeader button {
+  width: 40px;
+  height: 40px;
+}
+.accountBalances,
+.fundDetails {
+  border-radius: 16px;
+  border: 1px solid #303030;
+  background: linear-gradient(140deg, #1c1c1c, #121212);
+  margin: 16px 0;
+  padding: 16px;
+}
+.accountBalances {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 15px 10px;
+}
+.accountBalances > div:first-child,
+.walletBalance {
+  grid-column: 1 / -1;
+}
+.accountBalances > div:first-child {
+  border-bottom: 1px solid #343434;
+  padding-bottom: 14px;
+}
+.accountBalances strong {
+  font-size: clamp(23px, 6.6vw, 32px);
+  letter-spacing: -0.055em;
+  line-height: 1.28;
+}
+.accountBalances b {
+  font-size: 14px;
+}
+.walletBalance {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  border-top: 1px solid #343434;
+  padding-top: 14px;
+}
+.walletBalance small {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin-right: auto;
+}
+.walletBalance b {
+  font-size: 12px;
+}
+.walletBalance svg.lucide,
+.fundFoot svg.lucide {
+  width: 14px;
+  height: 14px;
+}
+.fundActions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.fundActions button {
+  height: 44px;
+  padding-inline: 8px;
+}
+.fundsPanel .wide {
+  margin: 12px 0 4px;
+  white-space: normal;
+}
+.holdingsTitle {
+  margin-top: 22px;
+  border-bottom: 1px solid #2a2a2a;
+  padding-bottom: 10px;
+}
+.holdingsTitle h3 {
+  margin: 0;
+}
+.holding,
+.emptyHoldings {
+  padding-block: 14px;
+  border-bottom: 1px solid #272727;
+}
+.holding small,
+.fundHeader small {
+  margin-top: 3px;
+}
+.holding .side {
+  margin-left: 3px;
+  font-size: 12px;
+}
+.emptyHoldings {
+  font-size: 13px;
+  color: #bbb;
+}
+.fundFoot {
+  margin-top: 13px;
+}
+.fundFoot .link {
+  display: inline-flex;
+  font-size: 12px;
+  gap: 3px;
+  color: #e5e5e5;
+}
+.fundInput {
+  margin-bottom: 6px;
+}
+.fundInput input[inputmode] {
+  font-size: 23px;
+  font-weight: 550;
+  letter-spacing: -0.035em;
+}
+.fundHint {
+  margin-bottom: 5px;
+}
+.fundDetails > div {
+  color: #bebebe;
+  font-size: 13px;
+  align-items: baseline;
+}
+.fundDetails > div + div {
+  margin-top: 12px;
+}
+.fundDetails b {
+  text-align: right;
+  color: #f8f8f8;
+  min-width: 0;
+}
+.fundsPanel .accept {
+  color: #ddd;
+  line-height: 1.55;
+}
+.fundsPanel .accept input {
+  flex: none;
+  margin: 0;
+  width: 18px;
+  height: 18px;
+}
+.fundsPanel .fundBack {
+  margin-top: 12px;
+  min-height: 36px;
+  margin-right: 12px;
+  gap: 6px;
+}
+.settlement h3 {
+  margin-bottom: 6px;
+}
+.settlement p {
+  margin-block: 8px;
+}
+@media (max-width: 410px) {
+  .fundsPanel .fundBack {
+    display: flex;
+    margin-top: 6px;
+  }
+  .accountBalances,
+  .fundDetails {
+    padding: 12px;
+  }
+  .walletBalance small {
+    width: 100%;
+  }
+  .walletBalance {
+    justify-content: flex-start;
+  }
+  .fundDetails > div {
+    font-size: 12px;
+  }
+  .fundHeader,
+  .sheet .accountLink {
+    gap: 8px;
+  }
+  .sheet .accountLink {
+    padding: 10px;
+  }
+  .accountBalances b {
+    font-size: 13px;
+  }
+}
+.tradeForm .tradeMode ~ .riskSwitch {
+  margin-top: 12px;
+}
+.tradeForm .budgetRow input[type='number'] {
+  font-size: 17px;
+}
+.fundAddress {
+  margin-top: 4px;
+  color: #bfbfbf;
+  font-size: 12px;
+}
+.fundAddress summary {
+  cursor: pointer;
+}
+.fundAddress code {
+  display: block;
+  margin-top: 6px;
+  user-select: all;
+}

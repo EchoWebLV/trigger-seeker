@@ -12,21 +12,37 @@ internal fun OrderStatus(model: TriggerModel, attempt: Attempt, newOrder: () -> 
     val context = LocalContext.current
     val signature = attempt.signature
     val awaiting = signature == null && model.awaitingWallet
-    var acknowledge by remember { mutableStateOf(false) }
+    var acknowledge by remember(attempt) { mutableStateOf(false) }
+    var now by remember(attempt) { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(attempt) {
+        while (!attempt.canClear(now)) {
+            delay(1000)
+            now = System.currentTimeMillis()
+        }
+    }
+    val state = attempt.receipt
+    LaunchedEffect(attempt) { model.checkOrderReceipt(attempt) }
     ScrollPage {
         Label("${attempt.symbol} · ${attempt.side} · ${timeLabel(attempt.time)}", color = direction(attempt.side))
         val title = when {
             awaiting -> "Waiting for wallet"
+            state == ReceiptState.Confirmed -> "Transaction confirmed"
+            state == ReceiptState.Failed -> "Transaction failed"
             signature != null -> "Order submitted"
             else -> "Order status unknown"
         }
         val message = when {
             awaiting -> "Complete the request in your wallet. Trigger won’t retry this order."
-            signature != null -> "Check Phoenix for confirmation and fills. A submitted order can remain unfilled."
+            state == ReceiptState.Confirmed -> "A confirmed limit can remain unfilled. Check your live positions and resting orders."
+            state == ReceiptState.Failed -> "Review the transaction and balances before placing another order."
+            signature != null -> "Waiting for confirmation. A submitted order can remain unfilled."
             else -> "The wallet didn’t return a submission receipt. Check Phoenix orders and fills first. Retrying could place a duplicate order."
         }
         Empty(title, message, IconArt.Clock) {
             if (awaiting) return@Empty
+            Action("View Phoenix account", Modifier.fillMaxWidth(), enabled = !model.busy, icon = IconArt.Wallet) {
+                model.openFunds()
+            }
             if (signature != null) {
                 LinkRow("View transaction", shorten(signature), IconArt.UpRight) {
                     context.browse("https://explorer.solana.com/tx/" + segment(signature))
@@ -37,8 +53,14 @@ internal fun OrderStatus(model: TriggerModel, attempt: Attempt, newOrder: () -> 
                 context.browse(phoenixUrl(attempt.symbol))
             }
             Gap()
-            Action("New order", Modifier.fillMaxWidth(), enabled = !model.busy) {
-                if (signature == null) acknowledge = true else newOrder()
+            if (state == ReceiptState.Pending) {
+                val seconds = ((attempt.time + UNKNOWN_WAIT_MS - now + 999) / 1000).coerceAtLeast(0)
+                Body(if (seconds > 0) "Wait $seconds seconds before clearing this warning. The order may still settle."
+                    else "Starting a new order requires a fresh Phoenix account check.")
+                Gap(8.dp)
+            }
+            Action("New order", Modifier.fillMaxWidth(), bright = false, enabled = !model.busy && attempt.canClear(now)) {
+                if (state == ReceiptState.Pending) acknowledge = true else newOrder()
             }
             Gap(12.dp)
             SyncAction(model, attempt.symbol)
@@ -113,7 +135,7 @@ internal fun ReviewOrder(model: TriggerModel, preview: LivePreview, changed: Boo
         Rule()
         UpcomingNotice(model, order.symbol)
         Gap(15.dp)
-        Body("Cross margin can expose your entire balance to liquidation. Conditional exits may not fill. Network fees apply." +
+        Body("This passive limit may remain unfilled. Cross margin can expose your entire balance to liquidation. Conditional exits may not fill. Network fees apply." +
             if (order.createsAccount) " Creating a conditional orders account may also require SOL for rent." else "")
         Gap(12.dp)
         Body("Estimates exclude fees and slippage. Review the transaction in your wallet. You can choose to sync and share positions after submission.")

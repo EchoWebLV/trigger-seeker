@@ -19,7 +19,7 @@ import {
 import { Token, tone } from './Art'
 import { levelPrice, percent, price, type Market, type Setup } from './model'
 import { PerpReview } from './PerpReview'
-import { categoryOf } from './markets'
+import { categoryOf, liveRestriction } from './markets'
 import { newsOrder, paperSizes, storyFilters, type StoryCard, type StoryFilter } from './newsCards'
 
 export type NewsActions = {
@@ -74,11 +74,11 @@ export function StoryTools({ filter, choose, amount, setAmount, layout, changeLa
         </button>
         <div className="newsSelect">
           <span>
-            Paper<span className="sizeLabel"> size</span>
+            Order<span className="sizeLabel"> size</span>
           </span>{' '}
           <b>${amount}</b>
           <ChevronDown />
-          <select aria-label="Paper size" value={amount} onChange={(e) => setAmount(Number(e.target.value))}>
+          <select aria-label="Order size" value={amount} onChange={(e) => setAmount(Number(e.target.value))}>
             {paperSizes.map((n) => (
               <option key={n} value={n}>
                 ${n}
@@ -220,6 +220,7 @@ export function NewsCard({
   const { item, choices, selected, until } = card
   const { market, priced = false, read, setup, reason } = selected ?? {}
   const symbol = market?.symbol ?? ''
+  const live = !!market && !liveRestriction(market)
   const thread = symbol + '-breakout'
   const key = setup ? setup.signalId : thread
   const done = !!actions.viewer && confirmed[key] === actions.viewer
@@ -228,7 +229,7 @@ export function NewsCard({
   // Re-check the exact card after guest creation or a signal lookup. A refresh can replace a setup in place.
   const signature = JSON.stringify(order ?? [scope, thread])
   // A new order needs a new DOM button. It must not inherit focus or a press from the previous order.
-  const actionKey = JSON.stringify([actions.viewer, signature])
+  const actionKey = JSON.stringify([actions.viewer, signature, live])
   const latest = useRef<{ signature: string; until: number }>(null)
   useLayoutEffect(() => {
     latest.current = { signature, until }
@@ -333,18 +334,19 @@ export function NewsCard({
                 market={market}
                 side={setup.side}
                 setup={setup}
+                amount={amount}
                 disabled={actions.busy}
                 review={() => actions.review(symbol, setup.id, setup.signalId, current, setup, amount)}
               />
               <div className="newsOrderActions">
                 {done ? (
-                  <button className="primary newsPositions" onClick={actions.positions}>
+                  <button className="secondary newsPositions" onClick={actions.positions}>
                     <Layers /> View positions
                   </button>
                 ) : (
                   <button
                     key={'paper:' + actionKey}
-                    className="primary newsPaper"
+                    className={(live ? 'secondary' : 'primary') + ' newsPaper'}
                     disabled={actions.busy}
                     onClick={() =>
                       actions.submit('paper', order, current, (id) => {
@@ -355,7 +357,6 @@ export function NewsCard({
                       })
                     }
                   >
-                    <Zap />{' '}
                     <span>
                       Paper {setup.side.toLowerCase()} {symbol} · ${amount}
                     </span>
@@ -365,7 +366,16 @@ export function NewsCard({
                   key={'review:' + actionKey}
                   className="secondary newsReview"
                   disabled={actions.busy}
-                  onClick={() => actions.review(symbol, setup.id, setup.signalId, current, undefined, amount)}
+                  onClick={() =>
+                    actions.review(
+                      symbol,
+                      setup.id,
+                      setup.signalId,
+                      current,
+                      live ? setup : undefined,
+                      amount,
+                    )
+                  }
                 >
                   Setup <ArrowUpRight />
                 </button>
@@ -376,7 +386,7 @@ export function NewsCard({
                     <Check /> Paper {setup.side.toLowerCase()} opened
                   </>
                 ) : (
-                  'One tap opens a public paper position at 1×. Adjust leverage in Setup.'
+                  'Paper opens a public paper position at 1× in one tap. Adjust leverage in Setup.'
                 )}
               </small>
             </>

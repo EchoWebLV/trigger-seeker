@@ -70,9 +70,21 @@ private suspend fun <T> readSnapshot(fetch: suspend () -> T?): T? = try {
     null
 }
 
+internal fun TicketLimits.missingExposureText(balance: PhoenixAccount?, byRisk: Boolean = false): String {
+    val purpose = if (byRisk) "see your account leverage" else "adjust leverage"
+    return when {
+        balance?.registered == false -> "Set up and fund your Phoenix account to $purpose."
+        balance?.collateralUsd == 0.0 && balance.positions.isEmpty() && balance.openOrders == 0L ->
+            "Deposit USDC to $purpose."
+        checkingAccount -> "Checking cross margin."
+        byRisk -> "Current account leverage unavailable."
+        else -> EXPOSURE_REQUIRED
+    }
+}
+
 @Composable
 internal fun ColumnScope.LeverageControls(
-    input: String, maximum: Int, limits: TicketLimits, paper: Boolean, wallet: Boolean,
+    input: String, maximum: Int, limits: TicketLimits, balance: PhoenixAccount?, paper: Boolean, wallet: Boolean,
     amount: Double, hasInputs: Boolean, busy: Boolean, set: (String) -> Unit,
 ) {
     val marketMax = limits.config?.tiers?.first()?.maxLeverage
@@ -100,7 +112,7 @@ internal fun ColumnScope.LeverageControls(
         limits.loading -> Body("Checking Phoenix size limits.")
         marketMax == null -> Body(CONFIG_REQUIRED)
         !paper && !wallet -> Body("Market tiers reach ${marketMax}x. Connect a wallet to check your maximum.")
-        !paper && limits.account == null -> Body(if (limits.checkingAccount) "Checking cross margin." else EXPOSURE_REQUIRED)
+        !paper && limits.account == null -> Body(limits.missingExposureText(balance))
         overCollateral -> Body("$OVER_COLLATERAL Reduce the amount or use 1x.", Down)
         !hasInputs -> Body("Market tiers reach ${marketMax}x. Enter an amount and price to check this position.")
         maximum == 1 -> Body("Only 1x fits this position and order limit.")

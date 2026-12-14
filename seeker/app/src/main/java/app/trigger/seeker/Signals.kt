@@ -18,6 +18,15 @@ internal fun Market.canReviewPhoenix(setup: Setup, now: Long) =
         setup.active(now) && setup.discussion.id.startsWith("$symbol-") &&
         setup.limit.isFinite() && setup.limit > 0
 
+// Do not turn a paper selection into a live ticket. The chosen mode is fixed
+// for the visit even if a later market refresh changes trading availability.
+internal fun Page.Trade.firstVenue(symbol: String, market: Market?): String {
+    val live = startPhoenix && phoenixMarkets[symbol]?.liveEnabled == true &&
+        (market == null || market.symbol == symbol && market.liveEnabled) &&
+        (setup == null || setup.limit.isFinite() && setup.limit > 0)
+    return if (live) "Phoenix" else "Paper"
+}
+
 internal const val UNAVAILABLE_SIGNAL = "Unavailable"
 
 // Discussion and watches belong to the strategy. A feed selection also identifies

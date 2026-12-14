@@ -17,11 +17,17 @@ import {
   type Exposure,
 } from './leverage'
 import { CrossEstimate, LeverageControl, StopWarning, useTicketData } from './leverageControls'
+import { LeverageSuggestion } from './LeverageSuggestion'
+import { allowsGuide, readGuide } from './guide'
+import { AccountLink, PhoenixPanel } from './Phoenix'
+import { pendingFunds, usePhoenixAccount, useReceipt, withWalletLock } from './phoenixAccount'
+import { currentAccount, shortfall, type PhoenixAccount } from './funds'
 import './leverage.css'
 import { categoryOf, liveRestriction, ownershipLabel } from './markets'
 import { ArrowUpRight, ShieldCheck } from 'lucide-react'
 import {
   api,
+  activeSession,
   assertSession,
   currency,
   levelPrice,
@@ -29,6 +35,7 @@ import {
   price,
   sameSession,
   short,
+  walletConnected,
   sendOrder,
   storage,
   save,
@@ -39,6 +46,16 @@ import {
   type Preview,
 } from './model'
 
+export type TradeDraft = {
+  order: string
+  leverage: number
+  side: Side
+  budget: string
+  riskMode: boolean
+  entry: string
+  stop: string
+  target: string
+}
 type Props = {
   series: [number, number][]
   market: Market
@@ -46,16 +63,18 @@ type Props = {
   copy?: CopyItem
   strategy?: Setup
   latest?: Setup
-  updateSetup: (s: Setup) => void
+  updateSetup: (s: Setup, mode: 'paper' | 'phoenix') => void
+  draft?: TradeDraft
   initialSide?: Side
   initialMode?: 'paper' | 'phoenix'
   initialUsd?: number
   session: Session | null
   send: <T>(path: string, body: object, guard?: () => void) => Promise<T>
-  onWallet: () => void
+  onWallet: (draft: TradeDraft) => void
   onDone: () => void
 }
 type Approval = { preview: Preview; exposure?: Exposure; revoked?: boolean }
+type OrderReceipt = { id: string; started: number; signature?: string }
 
 function matchesSetup(strategy: Setup, latest?: Setup, now = Date.now()) {
   return (
@@ -80,8 +99,9 @@ export function Trade({
   latest,
   updateSetup,
   initialSide,
-  initialMode = 'paper',
-  initialUsd = 100,
+  initialMode = 'phoenix',
+  initialUsd = 10,
+  draft,
   session,
   send,
   onWallet,
@@ -102,30 +122,58 @@ export function Trade({
   const tokenized = categoryOf(m) !== 'Crypto'
   const restriction = liveRestriction(m)
   const changed = !!strategy && !matchesSetup(strategy, latest)
-  const [mode, choose] = useState(initialMode)
-  const [side, direct] = useState<Side>(copy?.side || strategy?.side || initialSide || 'Long')
+  const [mode, choose] = useState(restriction && !draft ? 'paper' : initialMode)
+  const [side, direct] = useState<Side>(copy?.side || strategy?.side || draft?.side || initialSide || 'Long')
   const [sourceRejected, rejectSource] = useState(false)
-  const [order, amount] = useState(String(initialUsd))
-  const [leverage, setLeverage] = useState(1)
-  const [riskMode, setRiskMode] = useState(false)
-  const [budget, setBudget] = useState('5')
-  const [entry, limit] = useState(String(strategy?.limit || m.mark || m.price))
+  const [order, amount] = useState(draft?.order ?? String(initialUsd))
+  const [leverage, setLeverage] = useState(draft?.leverage ?? 1)
+  const [riskMode, setRiskMode] = useState(draft?.riskMode ?? false)
+  const [budget, setBudget] = useState(draft?.budget ?? '5')
+  const [entry, limit] = useState(draft?.entry ?? String(strategy?.limit || m.mark || m.price))
   const [stop, cut] = useState(
-    String(strategy?.stop || +(+entry * (side === 'Long' ? 0.98 : 1.02)).toPrecision(6)),
+    draft?.stop ?? String(strategy?.stop || +(+entry * (side === 'Long' ? 0.98 : 1.02)).toPrecision(6)),
   )
   const [target, take] = useState(
-    String(strategy?.target || +(+entry * (side === 'Long' ? 1.04 : 0.96)).toPrecision(6)),
+    draft?.target ?? String(strategy?.target || +(+entry * (side === 'Long' ? 1.04 : 0.96)).toPrecision(6)),
   )
   const [busy, setBusy] = useState(false)
   const [approval, accept] = useState<Approval>()
   const [error, warn] = useState('')
   const receiptKey = 'pending:' + user?.address + ':' + m.symbol
-  const [sent, receipt] = useState(() => (user?.address ? storage(receiptKey, '') : ''))
+  const [openedAt] = useState(Date.now)
+  const [verifiedOrder, verifyOrder] = useState('')
+  const [clearing, setClearing] = useState(false)
+  // Earlier versions stored just a signature or 'pending'. Start their wait at reopen.
+  const marker = user?.address ? storage<string | OrderReceipt | null>(receiptKey, null) : null
+  const sent = typeof marker === 'string' ? marker : marker ? marker.signature || 'pending' : ''
+  const started = marker && typeof marker !== 'string' ? marker.started : openedAt
+  const orderVersion = JSON.stringify(marker)
+  function recordOrder(value: OrderReceipt | null) {
+    save(receiptKey, value)
+    window.dispatchEvent(new Event('triggerFundsChanged'))
+  }
   const exact = (value: number) => '$' + value.toLocaleString('en-US', { maximumFractionDigits: 12 })
   const [preview, set] = useState<Preview>()
   const [time, tick] = useState(Date.now())
   const live = mode === 'phoenix'
   const wallet = !!session?.user.address
+  const connect = () => onWallet({ order, leverage, side, budget, riskMode, entry, stop, target })
+  const [panel, manage] = useState<'overview' | 'register' | 'deposit'>()
+  const receiptStatus = useReceipt(session, sent && sent !== 'pending' ? sent : undefined)
+  const uncertain = sent === 'pending' || receiptStatus.state === 'unknown'
+  const settled =
+    sent !== 'pending' && (receiptStatus.state === 'confirmed' || receiptStatus.state === 'failed')
+  const snapshot = usePhoenixAccount((live || sent) && wallet ? session : null)
+  const { refreshAfterReceipt, snapshotId } = snapshot
+  const [orderRead, setOrderRead] = useState<{ version: string; id: number }>()
+  useLayoutEffect(() => {
+    if (settled) setOrderRead({ version: orderVersion, id: refreshAfterReceipt() })
+  }, [settled, orderVersion, refreshAfterReceipt])
+  const awaitingRead = settled && (orderRead?.version !== orderVersion || snapshotId < orderRead.id)
+  const funds = awaitingRead ? { ...snapshot, account: undefined } : snapshot
+  const { account, pending } = funds
+  const canVerify = uncertain && !!account && Date.now() >= started + 90_000
+  const canClear = (settled && !!account) || (canVerify && verifiedOrder === orderVersion)
   const [rawConfig, publishConfig] = useTicketData<SizingConfig>(
     sent ? null : 'sizing/' + m.symbol,
     session,
@@ -133,7 +181,9 @@ export function Trade({
     newestSizing,
   )
   const [rawExposure, publishExposure] = useTicketData<Exposure>(
-    live && wallet && !restriction && !sent ? 'exposure/' + m.symbol : null,
+    live && wallet && account?.registered && account.collateralUsd > 0 && !restriction && !sent && !panel
+      ? 'exposure/' + m.symbol
+      : null,
     session,
     10_000,
     newestExposure,
@@ -146,14 +196,16 @@ export function Trade({
       : rawExposure && Date.now() - rawExposure.asOf >= exposureWindow
         ? 'Cross account data is stale. Only 1× sizing is available.'
         : 'Cross account unavailable. Only 1× sizing is available until the next check.'
-  const current = useRef({ config, exposure, session, latest })
+  const current = useRef({ config, exposure, session, latest, account })
   useLayoutEffect(() => {
-    current.current = { config, exposure, session, latest }
-  }, [config, exposure, session, latest])
+    current.current = { config, exposure, session, latest, account }
+  }, [config, exposure, session, latest, account])
+  const firstRender = useRef(true)
   useLayoutEffect(() => {
     set(undefined)
     accept(undefined)
-    setLeverage(1)
+    if (!firstRender.current) setLeverage(1)
+    firstRender.current = false
   }, [m.symbol, wallet ? session.token : null, user?.address || ''])
   // A session closing mid-review invalidates the preview. Keep the chosen mode
   // until the trader explicitly selects paper, even if an order was in flight.
@@ -178,7 +230,45 @@ export function Trade({
       : 1
   const invalid = exits && !validLevels(side, reference, +stop, +target)
   const oversized = usd < 1 || usd > (live ? 100000 : 1000000) || !Number.isFinite(usd)
+  const sizingAmount = risk || oversized ? 0 : (sizing.sizingUsd ?? usd)
+  const missing = (a: PhoenixAccount) => shortfall(sizingAmount, a.availableUsd)
+  const needsDeposit = (a: PhoenixAccount) => !a.collateralUsd || !a.availableUsd || missing(a) > 0
+  const suggested = account ? missing(account) : 0
+  const connected = wallet && walletConnected(session.user.address)
+  function fundingStep() {
+    if (!live) return ''
+    if (!wallet) return 'Connect wallet'
+    if (pending) return 'Check previous transaction'
+    if (!connected) return 'Reconnect wallet'
+    if (!account) return funds.loading ? 'Checking Phoenix…' : 'Refresh Phoenix account'
+    if (!account.registered) return 'Set up Phoenix'
+    if (needsDeposit(account)) return 'Deposit ' + (suggested ? suggested + ' ' : '') + 'USDC'
+    return !account.walletSol ? 'Check wallet SOL' : ''
+  }
+  const step = fundingStep()
+  function requireFunded(a = current.current.account) {
+    if (
+      !user?.address ||
+      !walletConnected(user.address) ||
+      pendingFunds(user.address) ||
+      !currentAccount(a, user.address) ||
+      !a.registered ||
+      !a.walletSol ||
+      needsDeposit(a)
+    )
+      throw Error('Your Phoenix account changed. Check available funds and review again.')
+  }
+  function openPanel(page: 'overview' | 'register' | 'deposit') {
+    set(undefined)
+    accept(undefined)
+    warn('')
+    manage(page)
+  }
   function leverageNotice() {
+    if (live && wallet && !account)
+      return funds.loading ? 'Checking Phoenix…' : 'Only 1× sizing is available until your balance refreshes.'
+    if (live && wallet && account && (!account.registered || !account.collateralUsd))
+      return 'Leverage stays at 1× until you fund your Phoenix account.'
     if (!config)
       return rawConfig === undefined
         ? 'Checking market limits…'
@@ -230,6 +320,50 @@ export function Trade({
     !navigator.onLine ||
     !currentSpot(m) ||
     (!!copy && live && !(m.mark > 0 && Math.abs(Date.now() - m.markTime) < 20000))
+  function ticketGuide() {
+    if (!strategy || !latest || !latest.leverageGuide || copy || risk || busy || panel || preview || sent)
+      return
+    const now = Date.now()
+    if (
+      strategy.status !== 'Triggered' ||
+      !matchesSetup(strategy, latest, now) ||
+      strategy.limit !== latest.limit ||
+      side !== latest.side ||
+      +entry !== latest.limit ||
+      +stop !== latest.stop ||
+      +target !== latest.target ||
+      restriction ||
+      m.liveEnabled !== true ||
+      stale ||
+      !navigator.onLine ||
+      !currentSpot(m, now) ||
+      !Number.isSafeInteger(m.markTime) ||
+      m.markTime > now + 5000 ||
+      now - m.markTime >= 20_000 ||
+      !(m.mark > 0 && Math.abs(1 - latest.limit / m.mark) < 0.15) ||
+      (side === 'Long' ? latest.limit > m.mark : latest.limit < m.mark)
+    )
+      return
+    const guide = readGuide(latest, m.symbol, m.price, now)
+    if (!guide?.leverage || guide.leverage > maximum) return
+    if (
+      live &&
+      wallet &&
+      (step ||
+        !currentAccount(account, session.user.address, now) ||
+        // An oversized current order suppresses its deposit step. Check the candidate independently.
+        shortfall(+order, account.availableUsd) > 0 ||
+        !currentExposure(exposure, m.symbol, now) ||
+        +order > exposure.collateralUsd ||
+        !walletConnected(session.user.address) ||
+        pendingFunds(session.user.address))
+    )
+      return
+    return allowsGuide(latest, config, +order, live, exposure?.netBaseLots ?? 0, now, m.price)
+      ? guide
+      : undefined
+  }
+  const guide = ticketGuide()
   // A poll can revoke consent while a separate final check is still in flight.
   // Clearing approval also prevents a later recovery from reviving that consent.
   const approvedReview = useRef<Approval | undefined>(undefined)
@@ -240,7 +374,10 @@ export function Trade({
     !changed &&
     !copyExpired &&
     !priceStale &&
-    !restriction
+    !restriction &&
+    !step &&
+    !sent &&
+    !panel
   )
   useLayoutEffect(() => {
     approvedReview.current = approved && canApprove ? approval : undefined
@@ -252,6 +389,7 @@ export function Trade({
     const { m: market, stale: delayed } = marketState.current
     if (market.symbol !== m.symbol || (live && !sameSession(session, current.current.session)))
       throw Error('The market or account changed. Review this ticket again.')
+    if (live) requireFunded()
     if (delayed || !navigator.onLine || !currentSpot(market)) throw Error('Waiting for fresh prices.')
     const reason = live && liveRestriction(market)
     if (reason) throw Error(reason)
@@ -285,13 +423,22 @@ export function Trade({
       copyExpired ||
       invalid ||
       oversized ||
-      blocked ||
+      (blocked && !step) ||
+      !!panel ||
       (live && restriction)
     )
       return
     setBusy(true)
     warn('')
     try {
+      if (live && step) {
+        if (pending) openPanel('overview')
+        else if (!connected) connect()
+        else if (!account) await funds.refresh()
+        else if (!account.registered) openPanel('register')
+        else openPanel(needsDeposit(account) ? 'deposit' : 'overview')
+        return
+      }
       requireActiveReview()
       if (!live) {
         const result = await send<{ id: string; leverage?: number; sizingUsd?: number }>(
@@ -306,7 +453,7 @@ export function Trade({
         )
         requirePaperSizing(request, result)
         if (mounted.current) onDone()
-      } else if (!user?.address) onWallet()
+      } else if (!user?.address) connect()
       else if (preview && remaining) {
         if (!approved || !approval || (sizing.leverage && !approval.exposure))
           throw Error('Please confirm the risk first.')
@@ -328,18 +475,21 @@ export function Trade({
         }
         const freshSetup = strategy && fresh.strategies.find((s) => matchesSetup(strategy, s))
         if (strategy && !freshSetup) throw Error('This setup changed. Choose a fresh card before signing.')
-        const [latestExposure, latestConfig] = sizing.leverage
-          ? await Promise.all([
-              api<Exposure>('exposure/' + m.symbol, session).catch((error) => {
+        const [freshAccount, latestExposure, latestConfig] = await Promise.all([
+          funds.refresh(),
+          sizing.leverage
+            ? api<Exposure>('exposure/' + m.symbol, session).catch((error) => {
                 publishExposure(null)
                 throw error
-              }),
-              api<SizingConfig>('sizing/' + m.symbol, session).catch((error) => {
+              })
+            : undefined,
+          sizing.leverage
+            ? api<SizingConfig>('sizing/' + m.symbol, session).catch((error) => {
                 publishConfig(null)
                 throw error
-              }),
-            ])
-          : []
+              })
+            : undefined,
+        ])
         if (sizing.leverage) {
           publishExposure(latestExposure ?? null)
           publishConfig(latestConfig ?? null)
@@ -347,6 +497,8 @@ export function Trade({
         const checkReview = () => {
           assertSession(session)
           requireActiveReview()
+          if (!freshAccount) throw Error('Could not verify available funds. Review your account again.')
+          requireFunded(freshAccount)
           if (approvedReview.current !== approval || preview.expires <= Date.now())
             throw Error('Your review changed or expired. Review the order again.')
           if (strategy && !matchesSetup(strategy, freshSetup))
@@ -365,17 +517,18 @@ export function Trade({
           requireFreshMark(preview, fresh.market)
         }
         checkReview()
-        const signature = await sendOrder(preview, request, () => {
-          checkReview()
-          if (storage(receiptKey, ''))
-            throw Error('A previous order may still be pending. Check Phoenix first.')
-          save(receiptKey, 'pending')
-          receipt('pending')
-          set(undefined)
-          accept(undefined)
+        await withWalletLock(user.address, async () => {
+          const tracked = { id: crypto.randomUUID(), started: Date.now() }
+          const signature = await sendOrder(preview, request, () => {
+            checkReview()
+            if (storage(receiptKey, ''))
+              throw Error('A previous order may still be pending. Check Phoenix first.')
+            recordOrder(tracked)
+            set(undefined)
+            accept(undefined)
+          })
+          recordOrder({ ...tracked, signature })
         })
-        save(receiptKey, signature)
-        receipt(signature)
       } else {
         const result = await send<Preview>(
           'preview',
@@ -410,6 +563,42 @@ export function Trade({
       setBusy(false)
     }
   }
+  async function clearOrder() {
+    if (busy || clearing || !canClear || !user?.address) return
+    verifyOrder('')
+    setClearing(true)
+    warn('')
+    try {
+      await withWalletLock(user.address, async () => {
+        assertSession(session)
+        if (uncertain) {
+          const fresh = await funds.refresh()
+          if (!currentAccount(fresh, user.address) || Date.now() < started + 90_000)
+            throw Error('Refresh your Phoenix account before clearing this order.')
+        }
+        assertSession(session)
+        if (!mounted.current || JSON.stringify(storage(receiptKey, null)) !== orderVersion)
+          throw Error('The previous order changed. Check its status again.')
+        recordOrder(null)
+        setLeverage(1)
+      })
+    } catch (e) {
+      warn((e as Error).message)
+    } finally {
+      setClearing(false)
+    }
+  }
+  if (panel && session?.user.address)
+    return (
+      <PhoenixPanel
+        state={funds}
+        session={session}
+        reconnect={connect}
+        initial={panel}
+        sizingAmount={sizingAmount}
+        back={() => manage(undefined)}
+      />
+    )
   const link = (
     <a
       className="link external"
@@ -417,7 +606,7 @@ export function Trade({
       target="_blank"
       rel="noreferrer"
     >
-      Fund or manage on Phoenix <ArrowUpRight />
+      View orders on Phoenix <ArrowUpRight />
     </a>
   )
   if (sent)
@@ -434,37 +623,71 @@ export function Trade({
           </>
         ) : (
           <>
-            <h3>Submitted to Solana</h3>
+            <h3 role="status">
+              {receiptStatus.state === 'confirmed'
+                ? 'Confirmed on Solana'
+                : receiptStatus.state === 'failed'
+                  ? 'Failed on Solana'
+                  : receiptStatus.state === 'unknown'
+                    ? 'Status unknown'
+                    : 'Submitted to Solana'}
+            </h3>
             <p>
-              Submission does not guarantee a fill. Verify your transaction before sharing an open position.
+              A passive limit can rest without filling. Check positions and resting orders before placing
+              another order.
             </p>
             <a
-              className="primary wide"
+              className="secondary wide"
               href={'https://solscan.io/tx/' + sent}
               target="_blank"
               rel="noreferrer"
             >
               Check transaction ↗
             </a>
+            {receiptStatus.state === 'unknown' && (
+              <button className="link" onClick={receiptStatus.retry}>
+                Check status again
+              </button>
+            )}
           </>
         )}
+        <button className="primary wide" disabled={busy || clearing} onClick={() => openPanel('overview')}>
+          My Phoenix account
+        </button>
+        <small>
+          {settled && !account
+            ? funds.loading
+              ? 'Checking Phoenix for positions and resting orders…'
+              : 'Open My Phoenix account to refresh your balance.'
+            : 'Close a filled position on Phoenix, then withdraw USDC to your wallet.'}
+        </small>
         {link}
-        <button
-          className="secondary wide"
-          disabled={busy}
-          onClick={() => {
-            try {
-              assertSession(session)
-            } catch {
-              return
-            }
-            save(receiptKey, '')
-            receipt('')
-            setLeverage(1)
-            warn('')
-          }}
-        >
-          I checked Phoenix · New order
+        {uncertain &&
+          !busy &&
+          !clearing &&
+          (canVerify ? (
+            <label className="accept">
+              <input
+                type="checkbox"
+                checked={verifiedOrder === orderVersion}
+                onChange={(e) => verifyOrder(e.target.checked ? orderVersion : '')}
+              />
+              I checked my wallet and Phoenix for this order.
+            </label>
+          ) : (
+            <small>
+              {Date.now() < started + 90_000
+                ? 'Wait 90 seconds before clearing an uncertain order.'
+                : 'Open My Phoenix account to refresh your balance.'}
+            </small>
+          ))}
+        {error && (
+          <p className="error" role="alert">
+            {error}
+          </p>
+        )}
+        <button className="secondary wide" disabled={busy || clearing || !canClear} onClick={clearOrder}>
+          {clearing ? 'Checking Phoenix…' : 'I checked Phoenix · New order'}
         </button>
       </>
     )
@@ -524,18 +747,7 @@ export function Trade({
       )}
       {!preview ? (
         <fieldset disabled={busy}>
-          <div className="pills large">
-            <button
-              type="button"
-              aria-pressed={!live}
-              onClick={() => {
-                if (live) setLeverage(1)
-                choose('paper')
-                warn('')
-              }}
-            >
-              Paper trade
-            </button>
+          <div className="pills large tradeMode" role="group" aria-label="Trade mode">
             <button
               type="button"
               aria-pressed={live}
@@ -549,7 +761,28 @@ export function Trade({
             >
               Phoenix · Live
             </button>
+            <button
+              type="button"
+              aria-pressed={!live}
+              onClick={() => {
+                if (live) setLeverage(1)
+                choose('paper')
+                warn('')
+              }}
+            >
+              Paper trade
+            </button>
           </div>
+          {live &&
+            !restriction &&
+            (wallet ? (
+              <AccountLink state={funds} open={() => openPanel('overview')} />
+            ) : (
+              <small className="tradeGuide">
+                Connect your wallet, add USDC and review your order. Closing keeps funds on Phoenix. Withdraw
+                to send them back to your wallet.
+              </small>
+            ))}
           {strategy ? (
             <div className="orderSetup">
               <h3>
@@ -567,6 +800,78 @@ export function Trade({
                 ))}
               </div>
             )
+          )}
+          {exits && (
+            <div className="pills riskSwitch">
+              <button type="button" aria-pressed={!risk} onClick={() => setRiskMode(false)}>
+                Order value
+              </button>
+              <button
+                type="button"
+                aria-pressed={risk}
+                onClick={() => {
+                  setLeverage(1)
+                  setRiskMode(true)
+                }}
+              >
+                Dollar risk
+              </button>
+            </div>
+          )}
+          <div className="budgetRow">
+            <label>
+              {risk ? 'Risk at stop (USD)' : leverage > 1 ? 'Sizing amount (USD)' : 'Order value (USD)'}
+              <input
+                type="number"
+                inputMode="decimal"
+                step="0.01"
+                min={risk ? 0.01 : 1}
+                required
+                max={risk || live ? 100000 : 1000000}
+                value={risk ? budget : order}
+                onChange={(e) => (risk ? setBudget : amount)(e.target.value)}
+              />
+            </label>
+            {!oversized && !invalid && reference > 0 && (
+              <div className="right">
+                <small>{risk ? 'Order value' : 'Estimated size'}</small>
+                <b>{risk ? '$' + number(usd) : number(usd / reference, 5) + ' ' + m.symbol}</b>
+              </div>
+            )}
+          </div>
+          {oversized && (
+            <small data-tone="loss">
+              {leverage > 1 && usd === 0 ? (
+                'Enter a sizing amount of at least $1 with up to two decimal places.'
+              ) : (
+                <>
+                  Choose an order value of $1 to {live ? '$100,000' : '$1,000,000'}
+                  {risk ? ' by adjusting risk or stop distance' : ''}.
+                </>
+              )}
+            </small>
+          )}
+          <LeverageControl
+            value={leverage}
+            maximum={maximum}
+            risk={risk}
+            change={(n) => {
+              setLeverage(n)
+              warn('')
+            }}
+            notice={leverageNotice()}
+          />
+          {guide && (
+            <LeverageSuggestion
+              guide={guide}
+              selected={leverage}
+              apply={() => {
+                if (!guide.leverage || guide !== ticketGuide() || !sameSession(session, activeSession()))
+                  return
+                setLeverage(guide.leverage)
+                warn('')
+              }}
+            />
           )}
           {exits && (
             <>
@@ -630,66 +935,8 @@ export function Trade({
                   {side === 'Long' ? 'above' : 'below'} entry. All prices must be positive.
                 </small>
               )}
-              <div className="pills riskSwitch">
-                <button type="button" aria-pressed={!risk} onClick={() => setRiskMode(false)}>
-                  Order value
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={risk}
-                  onClick={() => {
-                    setLeverage(1)
-                    setRiskMode(true)
-                  }}
-                >
-                  Dollar risk
-                </button>
-              </div>
             </>
           )}
-          <div className="budgetRow">
-            <label>
-              {risk ? 'Risk at stop (USD)' : leverage > 1 ? 'Sizing amount (USD)' : 'Order value (USD)'}
-              <input
-                type="number"
-                inputMode="decimal"
-                step="0.01"
-                min={risk ? 0.01 : 1}
-                required
-                max={risk || live ? 100000 : 1000000}
-                value={risk ? budget : order}
-                onChange={(e) => (risk ? setBudget : amount)(e.target.value)}
-              />
-            </label>
-            {!oversized && !invalid && reference > 0 && (
-              <div className="right">
-                <small>{risk ? 'Order value' : 'Estimated size'}</small>
-                <b>{risk ? '$' + number(usd) : number(usd / reference, 5) + ' ' + m.symbol}</b>
-              </div>
-            )}
-          </div>
-          {oversized && (
-            <small data-tone="loss">
-              {leverage > 1 && usd === 0 ? (
-                'Enter a sizing amount of at least $1 with up to two decimal places.'
-              ) : (
-                <>
-                  Choose an order value of $1 to {live ? '$100,000' : '$1,000,000'}
-                  {risk ? ' by adjusting risk or stop distance' : ''}.
-                </>
-              )}
-            </small>
-          )}
-          <LeverageControl
-            value={leverage}
-            maximum={maximum}
-            risk={risk}
-            change={(n) => {
-              setLeverage(n)
-              warn('')
-            }}
-            notice={leverageNotice()}
-          />
           {!invalid && !oversized && reference > 0 && (
             <div className="ticketEstimates" aria-live="polite">
               {!risk && (
@@ -722,13 +969,15 @@ export function Trade({
           )}
           {live ? (
             <>
-              <CrossEstimate
-                exposure={exposure}
-                side={side}
-                usd={!oversized && !invalid ? usd : undefined}
-                wallet={wallet}
-                unavailable={exposureStatus}
-              />
+              {account?.registered && account.collateralUsd > 0 && (
+                <CrossEstimate
+                  exposure={exposure}
+                  side={side}
+                  usd={!oversized && !invalid ? usd : undefined}
+                  wallet={wallet}
+                  unavailable={exposureStatus}
+                />
+              )}
               <small>
                 Phoenix mark {m.mark ? price(m.mark) : 'unavailable'} · Cross margin. Use a passive limit.
                 Your full cross collateral is at risk. Stops can fail. Estimates exclude fees, funding, gaps
@@ -832,7 +1081,7 @@ export function Trade({
           {error}
         </p>
       )}
-      {blocked && (preview || !overCollateral) && (
+      {blocked && !step && (preview || !overCollateral) && (
         <small className="sizingWarning" role="status" data-tone="loss">
           {issue}
         </small>
@@ -846,7 +1095,7 @@ export function Trade({
         <div className="note" role="status">
           This setup changed.{' '}
           {latest?.status === 'Triggered' ? (
-            <button className="link" type="button" onClick={() => updateSetup(latest)}>
+            <button className="link" type="button" onClick={() => updateSetup(latest, mode)}>
               Review new levels ↗
             </button>
           ) : (
@@ -854,40 +1103,66 @@ export function Trade({
           )}
         </div>
       )}
-      <button
-        className="primary wide"
-        disabled={
-          changed ||
-          priceStale ||
-          (live && !!restriction) ||
-          copyExpired ||
-          busy ||
-          invalid ||
-          oversized ||
-          blocked ||
-          !!(preview && remaining && !approved)
-        }
-      >
-        {live && restriction
-          ? 'Live orders unavailable'
-          : copyExpired
-            ? 'Review expired'
-            : priceStale
-              ? 'Waiting for fresh prices'
-              : busy
-                ? 'Please wait…'
-                : !live
-                  ? 'Open paper ' + side.toLowerCase()
-                  : !user?.address
-                    ? 'Connect wallet'
-                    : !preview
-                      ? 'Simulate & review order'
-                      : remaining
-                        ? 'Review in wallet · ' + remaining + 's'
-                        : 'Refresh preview'}
-        <ShieldCheck />
-      </button>
-      {live && link}
+      <div className="ticketAction">
+        {live &&
+          wallet &&
+          !restriction &&
+          !changed &&
+          !copyExpired &&
+          !priceStale &&
+          (pending ? (
+            <small>Review your last wallet action before continuing.</small>
+          ) : !connected ? (
+            <small>Reconnect the wallet for {short(session.user.address)}.</small>
+          ) : !account ? (
+            !funds.loading && (
+              <small role="status">Balance unavailable or out of date. Refresh to try again.</small>
+            )
+          ) : !account.registered ? (
+            <small>Register once, then add USDC. Each step needs wallet approval.</small>
+          ) : !account.walletSol ? (
+            <small>Add SOL to your wallet for network fees.</small>
+          ) : (
+            needsDeposit(account) && (
+              <small>Wallet · {account.walletUsd} USDC. Review a deposit separately before trading.</small>
+            )
+          ))}
+        <button
+          key={mode + ':' + (step || (preview ? 'sign' : 'preview'))}
+          className="primary wide"
+          disabled={
+            changed ||
+            priceStale ||
+            (live && !!restriction) ||
+            copyExpired ||
+            busy ||
+            invalid ||
+            oversized ||
+            (blocked && !step) ||
+            (live && connected && !account && funds.loading && !pending) ||
+            !!(!step && preview && remaining && !approved)
+          }
+        >
+          {live && restriction
+            ? 'Live orders unavailable'
+            : copyExpired
+              ? 'Review expired'
+              : priceStale
+                ? 'Waiting for fresh prices'
+                : busy
+                  ? 'Please wait…'
+                  : !live
+                    ? 'Open paper ' + side.toLowerCase()
+                    : step
+                      ? step
+                      : !preview
+                        ? 'Simulate & review order'
+                        : remaining
+                          ? 'Review in wallet · ' + remaining + 's'
+                          : 'Refresh preview'}
+          <ShieldCheck />
+        </button>
+      </div>
     </form>
   )
 }

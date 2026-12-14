@@ -1,5 +1,8 @@
 package app.trigger.seeker
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import com.solana.mobilewalletadapter.common.util.Base58
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
@@ -26,8 +29,33 @@ internal fun attemptKey(origin: String, user: User): String {
     return MessageDigest.getInstance("SHA-256").digest(scope.encodeToByteArray()).toHexString()
 }
 
-// A missing signature means the result is unknown. A stored attempt never causes a retry.
+internal const val UNKNOWN_WAIT_MS = 90_000L
+
+// Only RPC can settle an order. Restoring a saved signature starts a fresh status check.
 internal data class Attempt(val symbol: String, val side: String, val time: Long, val signature: String? = null) {
+    var receipt by mutableStateOf(ReceiptState.Pending)
+        private set
+
+    suspend fun checkReceipt(fetchState: suspend (String) -> ReceiptState) {
+        val id = signature ?: return
+        if (receipt == ReceiptState.Pending) receipt = fetchState(id)
+    }
+
+    fun canClear(now: Long) = receipt != ReceiptState.Pending || now - time >= UNKNOWN_WAIT_MS
+
+    // A refresh can outlive a session or be superseded by a signed receipt.
+    suspend fun checkClear(
+        wallet: String, current: () -> Attempt?, refresh: suspend () -> PhoenixAccount?,
+        clock: () -> Long = System::currentTimeMillis,
+    ) {
+        require(this === current()) { "Order status changed. Review the latest transaction." }
+        if (receipt != ReceiptState.Pending) return
+        require(canClear(clock())) { "Wait 90 seconds before clearing an uncertain order." }
+        val account = refresh()
+        require(this === current() && canClear(clock())) { "Order status changed. Review the latest transaction." }
+        require(account?.current(wallet, clock()) == true) { "Couldn’t refresh Phoenix. Your order warning is still active." }
+    }
+
     fun encode(): String = objectOf("symbol" to symbol, "side" to side, "time" to time, "signature" to signature).toString()
 
     companion object {

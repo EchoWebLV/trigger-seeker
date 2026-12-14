@@ -31,7 +31,7 @@ async function checkSlot(rpc, slot) {
   return at
 }
 
-function quoteLots(amount) {
+export function quoteLots(amount) {
   requireData(
     amount?.decimals === QUOTE_DECIMALS &&
       Number.isSafeInteger(amount.value) &&
@@ -55,7 +55,6 @@ function totals(account, symbol) {
       !Array.isArray(values),
   )
   const collateral = quoteLots(margin.effectiveCollateral)
-  requireData(collateral > 0)
   const sizes = new Map()
   for (const row of positions) {
     const key = row.symbol
@@ -90,6 +89,32 @@ function totals(account, symbol) {
   }
 }
 
+// A trader with no available collateral still needs to see every position
+// and be able to fund or reduce it. Only leveraged entries require a surplus.
+export async function readCrossSnapshot(client, address, rpc, symbol) {
+  const started = Date.now()
+  const state = await client.api.traders().getTraderStateSnapshot(address, { traderPdaIndex: 0 })
+  requireData(
+    state.authority === address &&
+      state.traderPdaIndex === 0 &&
+      Number.isSafeInteger(state.slotIndex) &&
+      state.slotIndex >= 0 &&
+      Array.isArray(state.snapshot.subaccounts),
+  )
+  const accounts = new Map()
+  for (const account of state.snapshot.subaccounts) {
+    const index = account.subaccountIndex
+    requireData(Number.isSafeInteger(index) && index >= 0 && !accounts.has(index))
+    accounts.set(index, account)
+  }
+  const account = accounts.get(0)
+  requireData(account)
+  const amounts = totals(account, symbol)
+  const asOf = Math.min(started, await checkSlot(rpc, state.slot))
+  requireFreshExposure({ asOf })
+  return { account, state, asOf, amounts }
+}
+
 export async function readExposure(client, user, symbol, rpc) {
   check(user, 'Reconnect to Trigger', 401)
   check(
@@ -98,28 +123,10 @@ export async function readExposure(client, user, symbol, rpc) {
     403,
   )
   validSymbol(symbol)
-  const started = Date.now()
   try {
-    const state = await client.api.traders().getTraderStateSnapshot(user.address, { traderPdaIndex: 0 })
-    requireData(
-      state.authority === user.address &&
-        state.traderPdaIndex === 0 &&
-        Number.isSafeInteger(state.slotIndex) &&
-        state.slotIndex >= 0 &&
-        Array.isArray(state.snapshot.subaccounts),
-    )
-    const accounts = new Map()
-    for (const account of state.snapshot.subaccounts) {
-      const index = account.subaccountIndex
-      requireData(Number.isSafeInteger(index) && index >= 0 && !accounts.has(index))
-      accounts.set(index, account)
-    }
-    requireData(accounts.has(0))
-    const amounts = totals(accounts.get(0), symbol)
-    const asOf = Math.min(started, await checkSlot(rpc, state.slot))
-    const exposure = { symbol, asOf, ...amounts }
-    requireFreshExposure(exposure)
-    return exposure
+    const { asOf, amounts } = await readCrossSnapshot(client, user.address, rpc, symbol)
+    requireData(amounts.collateralUsd > 0)
+    return { symbol, asOf, ...amounts }
   } catch {
     // Upstream errors can include the wallet, raw account data or RPC URL.
     check(false, unavailable, 503)

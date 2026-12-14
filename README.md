@@ -1,24 +1,48 @@
 # Trigger
 
-**Is the trader still in?** Check whether a position is still open, compare the entry with today's price and watch for an exit. Try the same direction with a simulated trade in your browser.
+**Is the trader still in?** Check whether a position is still open, compare the entry with today's price and watch for an exit. Open a Phoenix ticket with your own size and exits. Practice is available without a wallet.
 
-[Try Copy Trade](https://trigger-production-5dc72541.up.railway.app/copy) · [Watch the demo](https://trigger-production-5dc72541.up.railway.app/demo) · [Market news](https://trigger-production-5dc72541.up.railway.app/news) · [Explore stocks](https://trigger-production-5dc72541.up.railway.app/stocks) · [Explore markets](https://trigger-production-5dc72541.up.railway.app/) · [Download MP4](https://github.com/EchoWebLV/trigger-seeker/releases/download/v1.6.0/Trigger-Demo.mp4) · [Release and checksum](https://github.com/EchoWebLV/trigger-seeker/releases/tag/v1.6.0)
+[Try Copy Trade](https://trigger-production-5dc72541.up.railway.app/copy) · [Watch the demo](https://trigger-production-5dc72541.up.railway.app/demo) · [Market news](https://trigger-production-5dc72541.up.railway.app/news) · [Explore stocks](https://trigger-production-5dc72541.up.railway.app/stocks) · [Explore markets](https://trigger-production-5dc72541.up.railway.app/) · [Download MP4](https://github.com/EchoWebLV/trigger-seeker/releases/download/v1.7.0/Trigger-Demo.mp4) · [Release and checksum](https://github.com/EchoWebLV/trigger-seeker/releases/tag/v1.7.0)
 
 Built for [Long Tail, Consumer Apps with CoinGecko Data](https://superteam.fun/earn/listing/long-tail-consumer-apps-with-coingecko-data/) in December 2026. Trigger's new Copy Trade feature connects a sample of public positions from Phoenix and Hyperliquid to CoinGecko market context, an independent simulation and an exit watch. The browser handles the full practice flow. The native Android app is optional.
 
 ![Trigger on the web with SOL positions, price gaps and a paper thesis](docs/copy-trade.png)
+
+## Trade on Phoenix
+
+1. Open **Trade**. Supported markets start on **Phoenix · Live** with $10 at 1×. Connecting and signing in do not send USDC. An existing account can use its available balance.
+2. A new wallet gets **Set up Phoenix** in the ticket. Review the network fee and any SOL rent, then approve in your wallet. Trigger uses [Phoenix onboarding](https://docs.phoenix.trade/sdk/register). Registration requires a wallet that supports partial signing.
+3. Review the suggested **Deposit** or edit it. The default ticket suggests 10 USDC if nothing is available, or 6 more if 4 USDC are already available. Fees or outstanding orders can affect the usable balance. A deposit requires its own approval and never places a trade.
+4. Return to the ticket. Check the side, size, leverage, entry and exits. Review and approve the order separately. An accepted limit order may rest without a fill. Check Phoenix before retrying or cancelling.
+5. The Phoenix account panel lists your open cross positions. **Close** requests a full reduce-only order with a 1% adverse price limit from the reviewed mark. If the order cannot fill in full at that limit it may fail or expire. The close fee estimate uses the standard market rate. Your account rate may differ. Check the resulting position and any outstanding orders. Closing leaves remaining collateral in Phoenix.
+6. Select **Withdraw** to send available USDC back to the same connected wallet. Review the amount, fee and expected receipt. [Phoenix withdrawal rules](https://docs.phoenix.trade/phoenix/collateral-and-accounts/collateral) apply. A queue, balance change or unavailable quote can block a withdrawal.
+
+The app never needs your seed phrase. Allow SOL for network fees and account rent. Registration, transfers, opening and closing are separate wallet actions. If the app loses a confirmation, check wallet activity and Phoenix before retrying. The earlier video tour shows practice mode.
 
 ## Try it in a minute
 
 1. Open [SOL Copy Trade](https://trigger-production-5dc72541.up.railway.app/copy) in any modern browser. No wallet, install or deposit is needed to practice. A guest profile is created on your first action. Paper trades and posts are public.
 2. Pick a position. Long means a bet on a rise, short on a fall. The big dollar figure is the size of the position. It tells you nothing about the trader's profit or confidence.
 3. Compare **Avg. entry** with **Spot now**. The price gap is today's CoinGecko spot price divided by the trader's average entry, minus one. For example, an entry of $100 and a spot price of $105 give a +5% gap. This says nothing about leverage, fees or the trader's actual return.
-4. Choose **Watch exit** for a notification, or **Copy trade** to open a ticket. Keep **Paper trade** selected and enter your own amount. The copy uses the same direction once. A source change can require a fresh review. The simulation fills at the current server spot price and you choose when to close it in **Positions**.
+4. Choose **Watch exit** for a notification, or **Copy trade** to open a ticket. For a simulation, select **Paper trade** and enter your own amount. The copy uses the same direction once. A source change can require a fresh review. The simulation fills at the current server spot price and you choose when to close it in **Positions**.
 5. Check **SOL → Theses** for the labeled demo. Open the linked position to see its outcome. To reproduce an exit notification immediately, use a second browser profile to open a paper position and attach it to a thesis. Follow that profile from the first browser. Close the second profile's trade, then open the alert in **Notifications**.
+
+![The default Phoenix ticket with size and leverage controls before login](docs/phoenix.png)
+
+## How Opportunities suggests leverage
+
+![An example of leverage suggestions and stop estimates for two opportunities](docs/opportunities.png)
+
+An active opportunity can show a **3× to 10× suggestion** with a signal strength and a short explanation. Trigger scores trend alignment, RSI and volume relative to recent activity. Reversals use RSI extremes and volume. These are rules for comparing setups, not win probabilities. See the [scoring rules](API.md).
+
+- The card assumes a $10 sizing amount and no existing position. Trigger checks the Phoenix size tier and measures the move to the stop from the full spot price, the displayed entry and the order limit. It uses the largest distance.
+- Trigger lowers the suggestion until the estimated loss at the stop is at most 6% of the sizing amount before costs. For example, $10 at 5× gives $50 of exposure. A 1% move against that position costs about $0.50 before costs. A stop over 2% away rules out even 3×.
+- The 6% threshold only filters suggestions. Slippage, fees, funding, liquidation or an unfilled stop can cause larger losses. This rule does not measure account risk or predict which trades will work.
+- Eligible tickets still start at 1×. Tap **Use** beside the suggested multiplier to preview the size. You can also adjust it manually. A change in the setup, available collateral, size or venue limits can make the suggestion unavailable. It never submits an order.
 
 ## Adjust leverage on a trade
 
-Open **Trade** on a market, or select a setup in **Opportunities**. A paper ticket starts at **1×**. In the ticket, choose **Order value** if you have switched to Dollar risk. Move the **Leverage** slider or use the step buttons. For example, a $25 sizing amount at 3× gives $75 of position value. A 1% adverse move on that position costs about $0.75 before costs. The ticket shows the estimated loss at the stop when exits are specified.
+Open **Trade** on a market, or select a setup in **Opportunities**. A new ticket starts at **1×**. In the ticket, choose **Order value** if you have switched to Dollar risk. Move the **Leverage** slider or use the step buttons. For example, a $25 sizing amount at 3× gives $75 of position value. A 1% adverse move on that position costs about $0.75 before costs. The ticket shows the estimated loss at the stop when exits are specified.
 
 ![Trigger paper ticket with position value and the cost of a 1% adverse move](docs/leverage.png)
 
@@ -31,7 +55,7 @@ Open **Trade** on a market, or select a setup in **Opportunities**. A paper tick
 
 Open [News](https://trigger-production-5dc72541.up.railway.app/news) for a cross-market view or select the current ticker. Before reviewing a trade, check what is scheduled for the next seven UTC days. A calendar date never guarantees that an event has happened or that the price will move.
 
-News opens in **List** view with one story per row. Choose **Grid** beside the paper size to bring back cards. On a wide screen, Grid shows two cards side by side. The browser remembers the layout on this device when local storage is available. You can switch views without losing the current filter, selected market or paper size.
+News opens in **List** view with one story per row. Choose **Grid** beside the order size to bring back cards. On a wide screen, Grid shows two cards side by side. The browser remembers the layout on this device when local storage is available. You can switch views without losing the current filter, selected market or order size.
 
 ![Trigger News in List view with a chart beside each supported story and a calendar on the right](docs/news-list.png)
 
@@ -51,7 +75,7 @@ News opens in **List** view with one story per row. Choose **Grid** beside the p
 
 1. Choose a ticker on a story to see the chart and its **Bullish**, **Bearish** or **Mixed** label. Trigger explains which words in the headline support its reading. These rules can miss context. The publisher and CoinGecko do not provide the label.
 2. Select **Trade-ready** to look for stories under 24 hours old that agree with a current strategy for that exact market. The global search also checks up to eight active coin feeds. An empty list means no match was found in the available coverage.
-3. Check the entry, take profit and stop loss. Pick a **Paper size** of $10, $25, $50 or $100. One tap on the paper button opens a **public simulation** at the latest server quote. The server verifies the story, direction, signal and displayed levels again. Check **Positions** before retrying an interrupted request.
+3. Check the entry, take profit and stop loss. Pick an **Order size** of $10, $25, $50 or $100. One tap on the paper button opens a **public simulation** at the latest server quote. The server verifies the story, direction, signal and displayed levels again. Check **Positions** before retrying an interrupted request.
 4. Choose **Setup** to inspect the strategy in the usual ticket. Live Phoenix orders still require separate review and wallet approval. For a mixed reading or missing setup, **Watch** follows the ticker’s Breakout strategy for future alerts. Save a story in your browser with the bookmark button.
 
 A scheduled event can appear on the chart and ticket without changing the order, strategy or wallet checks. Stale calendar data cannot generate a new ticket warning. OpenRouter is not required or connected. No wallet address, thesis or trade details go to an external model.
@@ -81,7 +105,7 @@ Public positions are perpetual contracts. Trigger checks the exact [trade.xyz](h
 | Strategies | Setups derived from CoinGecko prices and volume, with entry, stop, target and a historical replay. |
 | Positions | Trades people shared in Trigger, including labeled simulations and verified Phoenix positions. |
 | Theses | Traders' own posts, trade links, replies and reactions. Market activity adds recent Phoenix fills and a market summary. |
-| Copy Trade | Sampled open positions, venue filters, price gaps, market context, exit watches and a paper-first one-time ticket. |
+| Copy Trade | Sampled open positions, venue filters, price gaps, market context, exit watches and a one-time Phoenix ticket with a separate practice mode. |
 
 ## Where the copy data comes from
 
@@ -100,7 +124,7 @@ Public positions are perpetual contracts. Trigger checks the exact [trade.xyz](h
 3. In **SOL → Theses**, open the labeled paper demo to see its linked outcome. Tap an author to follow future activity. **Alerts → Device alerts → Start for 1 hour** enables 20-second checks with an ongoing Android notification and a stop control. Normal background checks use Android scheduling and can be delayed.
 4. To reproduce a fresh exit, use two separate demo accounts. Open a paper trade on desktop, attach it to a thesis and follow that author from the phone. Close the desktop paper position. Tap the exit alert on the phone and inspect the original thesis. A follow never copies or closes your own position.
 
-Version 1.6.0 uses the same release certificate as versions 1.1.0 through 1.5.0. Android cannot install it over the old locally signed debug build. Save any guest-session information you need before deciding to remove a debug build. Local test data stays separate from the public service. The hosted app uses public profiles. Paper positions and posts are public. Sharing a Phoenix position also discloses associated wallet activity for that symbol.
+Version 1.7.0 uses the same release certificate as versions 1.1.0 through 1.6.0. Android cannot install it over the old locally signed debug build. Save any guest-session information you need before deciding to remove a debug build. Local test data stays separate from the public service. The hosted app uses public profiles. Paper positions and posts are public. Sharing a Phoenix position also discloses associated wallet activity for that symbol.
 
 ## How CoinGecko API is used
 
@@ -114,7 +138,7 @@ The phone app is Kotlin and Jetpack Compose. Seeker Connect uses the available w
 
 - Open SOL or SKR. Drag along the line to inspect spot history or switch to a week or a month. Some markets have no qualifying signal. **Opportunities** scans 42 markets, puts watched setups first, then sorts by first observation. Rank describes relevance, with no prediction of success. Android labels the tab **Explore**.
 - Each card has a 30-day hypothetical scorecard. Open the replay for the trades and cost assumptions. Strategy details show technical indicators, original signal history, linked participants and the discussion.
-- Tap **Open long** or **Open short** on a Strategies card to select its direction, entry, take profit (TP) and stop loss (SL). A paper order starts with an editable $100 amount. Select Phoenix to inspect the proposed limit before review. No trade is sent on the first tap. Use Details to discuss the setup and replay the past 30 days. A watch produces an alert when a fresh observation changes from Watching to Triggered. Watches never open trades.
+- Tap **Open long** or **Open short** on a Strategies card to select its direction, entry, take profit (TP) and stop loss (SL). On supported markets the Phoenix ticket opens at $10 and 1×. Check the proposed limit or switch to **Paper trade** to simulate. No trade is sent on the first tap. Use Details to discuss the setup and replay the past 30 days. A watch produces an alert when a fresh observation changes from Watching to Triggered. Watches never open trades.
 - In a selected ticket, drag either TP or SL. Use the number fields or arrow keys on desktop. **Dollar risk** sets a target loss at the stop. Size equals risk times entry divided by the stop distance, rounded down to cents. Review dollar gain and loss before confirming. The estimate excludes slippage, fees, gaps and funding. Actual losses can exceed it. Edits change your order only.
 - Open a paper position. Select it in Positions, write a thesis and attach the trade. A second account can comment, react and follow. Close the simulation and revisit the original post to see the outcome.
 - On Seeker, add the **Trigger** widget from the home screen and enable **Device alerts** in Alerts. Public lock-screen signals are a separate opt-in. The widget and signal alerts recheck the selected signal and open a prefilled ticket. Old links cannot trade a replacement signal.
@@ -159,7 +183,7 @@ For native builds use JDK 21, Android SDK 37 and the included Gradle wrapper. Se
 - Sync first to share open Phoenix positions for the selected symbol. To associate a particular trade, open a signal's discussion and deliberately link one eligible position. It must match your wallet, side and market and have opened since first observation. The link is permanent. The trader declares the association and Phoenix verifies the position. Counts exclude Phoenix data unverified for over three minutes.
 - Paper positions simulate immediate fills at the current server reference price. Paper PnL uses the full simulated quantity once. It omits fees, funding and liquidation. A card trade stores its TP and SL. The running service closes it at the first fresh sampled quote at or through either level and sends an alert. Gaps, downtime and polling delays affect that fill. Paper trades opened with the general Trade button have manual exits only.
 - [Phoenix](https://docs.phoenix.trade/sdk/orders) supplies perpetual marks, funding, open interest, fills and shared position history. An open position’s PnL is an estimate based on available mark and recorded cash flows. A closed position shows Phoenix’s reported net PnL. Sync requires the wallet owner’s consent and imports open positions for the selected symbol, including trades placed from other Phoenix clients. Shared positions stay public as they change or close. Recent shared positions refresh while the service runs.
-- Live previews require a registered, funded Phoenix account. The server constructs a cross-margin limit order with two conditional exits, checks the live mark and runs an unsigned RPC simulation. The clients check the signer, pinned market, lot size, price ticks, instruction layout and exit packet before explicit approval. The wallet decides whether to sign and submit. There is no automatic order execution or automatic syncing of every wallet position. Manage orders, cancellations and collateral on Phoenix. Cross margin risks liquidation. Exits can fail to fill. Check Phoenix before retrying an interrupted submission.
+- Live previews require a registered, funded Phoenix account. The server constructs a cross-margin limit order with two conditional exits, checks the live mark and runs an unsigned RPC simulation. The clients check the signer, pinned market, lot size, price ticks, instruction layout and exit packet before explicit approval. The wallet decides whether to sign and submit. There is no automatic order execution or automatic syncing of every wallet position. Use Phoenix directly to inspect and cancel resting orders. Cross margin risks liquidation. Exits can fail to fill. Check Phoenix before retrying an interrupted submission.
 - Android uses a timed foreground service for optional live alerts and WorkManager for regular background checks. Background execution can be deferred by Android. These alerts are unsuitable as time-critical risk controls.
 
 ## Hosting and signing
@@ -196,10 +220,12 @@ For browser checks start a separate API from the project root and run the test c
 TRIGGER_DATA=data/qa PORT=8789 npm start
 # Second terminal
 npm run e2e
-node scripts/check-wallet.mjs
+TRIGGER_TEST_PHOENIX=1 node scripts/check-wallet.mjs
+node --experimental-strip-types --test desktop/funds*.test.mjs
 node scripts/check-cards.mjs
 node --experimental-strip-types --test desktop/leverage.test.mjs desktop/phoenixSizing.test.mjs
 node scripts/check-leverage.mjs
+node scripts/check-guide.mjs
 node scripts/check-insights.mjs
 node scripts/check-copy.mjs
 node scripts/check-stocks.mjs
@@ -211,4 +237,4 @@ node scripts/check-news-expiry.mjs
 node --experimental-strip-types scripts/check-phoenix.mjs
 ```
 
-The leverage check uses a disposable guest and a paper order on the QA service. It verifies the displayed maximum and downside, the stored size and close, direct Phoenix review, and the fallback when limits expire. It never signs. The news check exercises the current CoinGecko news and insights feeds, the event calendar and a ticket warning when an unlock is imminent. The read-only layout check tests List and Grid at phone, tablet and desktop widths, including keyboard controls, saved preferences and filter state. The news card check uses an isolated server to test bookmarks, per-market interpretation, alerts and a paper order when a story qualifies. The isolated gesture tests cover a signal changing during a tap. The separate expiry check injects a local calendar fixture and advances the browser clock through midnight UTC. The live card checks need at least one active setup. The copy checks need a sampled SOL or NVDA position on the corresponding market that remains open and unchanged through review. A real quote change during a run can legitimately prevent submission. The live checks use real setups. The gesture and expiry tests use isolated fixtures. To inspect coverage of all 42 markets on the main local service, use `node scripts/check-markets.mjs` with that service on port 8787. The final command above uses public network reads and unsigned simulation on a fresh, unfunded address. Tests never request a real wallet’s private key. See [API contract](API.md), [Android details](seeker/README.md) and [acknowledgements](NOTICE.md).
+The wallet check optionally verifies that a fresh public address returns to its $10 ticket with a SOL fee warning. The account tests use an intercepted browser wallet and the same unsigned registration, deposit, withdrawal and close examples as the Android tests. They never broadcast a transaction. The guide check reads current opportunities and Phoenix tiers, applies a suggestion in a disconnected ticket and resets to 1×. It blocks all browser writes. The leverage check uses a disposable guest and a paper order on the QA service. It verifies the displayed maximum and downside, the stored size and close, direct Phoenix review, and the fallback when limits expire. It never signs. The news check exercises the current CoinGecko news and insights feeds, the event calendar and a ticket warning when an unlock is imminent. The read-only layout check tests List and Grid at phone, tablet and desktop widths, including keyboard controls, saved preferences and filter state. The news card check uses an isolated server to test bookmarks, per-market interpretation, alerts and a paper order when a story qualifies. The isolated gesture tests cover a signal changing during a tap. The separate expiry check injects a local calendar fixture and advances the browser clock through midnight UTC. The live card checks need at least one active setup. The copy checks need a sampled SOL or NVDA position on the corresponding market that remains open and unchanged through review. A real quote change during a run can legitimately prevent submission. The live checks use real setups. The gesture and expiry tests use isolated fixtures. To inspect coverage of all 42 markets on the main local service, use `node scripts/check-markets.mjs` with that service on port 8787. The final command above uses public network reads and unsigned simulation on a fresh, unfunded address. Tests never request a real wallet’s private key. See [API contract](API.md), [Android details](seeker/README.md) and [acknowledgements](NOTICE.md).

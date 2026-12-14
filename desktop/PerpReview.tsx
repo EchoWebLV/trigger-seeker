@@ -6,12 +6,13 @@ import { number, type Market, type Setup, type Side } from './model'
 type Props = {
   market?: Market
   setup?: Setup
+  amount?: number
   side: Side
   disabled: boolean
   review: () => void
 }
 
-export function PerpReview({ market, setup, side, disabled, review }: Props) {
+export function PerpReview({ market, setup, amount, side, disabled, review }: Props) {
   const restriction = market ? liveRestriction(market) : 'Market unavailable'
   const distance = setup && setup.entry > 0 ? Math.abs(1 - setup.stop / setup.entry) * 100 : null
   return (
@@ -34,7 +35,7 @@ export function PerpReview({ market, setup, side, disabled, review }: Props) {
           disabled={disabled}
           onClick={review}
         >
-          Phoenix Live <ArrowUpRight />
+          {amount ? 'Phoenix ' + side.toLowerCase() + ' · $' + amount : 'Phoenix Live'} <ArrowUpRight />
         </button>
       )}
     </div>

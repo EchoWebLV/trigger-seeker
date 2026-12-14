@@ -101,14 +101,14 @@ internal fun NewsReader.cards(
                     match != null || symbol == null -> null
                     !current -> "Waiting for a fresh story."
                     now < story.at -> "Check the story time."
-                    now - story.at >= UTC_DAY -> "Paper trades require a story under 24h old."
+                    now - story.at >= UTC_DAY -> "Trading requires a story under 24h old."
                     read == null -> "No Trigger read for $symbol."
                     side == null -> "Mixed signals. No trade direction."
                     market == null -> "Waiting for a fresh $symbol price."
                     currentScan == null -> "Waiting for a fresh setup scan."
                     else -> "No active $symbol ${side.lowercase()} setup matches."
                 }
-                add(NewsCard(section, scope, ready, story, symbol, market, read, !current, match, reason, paperSize))
+                add(NewsCard(section, scope, ready, story, symbol, market, read, !current, match, reason, orderSize))
             }
         }
     }

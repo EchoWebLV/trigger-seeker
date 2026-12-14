@@ -2,14 +2,18 @@ import { getWallets } from '@wallet-standard/app'
 import {
   SolanaSignMessage,
   SolanaSignAndSendTransaction,
+  SolanaSignTransaction,
   type SolanaSignMessageFeature,
   type SolanaSignAndSendTransactionFeature,
+  type SolanaSignTransactionFeature,
 } from '@solana/wallet-standard-features'
 import type { Wallet, WalletAccount } from '@wallet-standard/base'
 import type { StandardConnectFeature } from '@wallet-standard/features'
 import bs58 from 'bs58'
 import type { MarketFilter } from './markets'
 import type { Exposure } from './leverage'
+import type { FundsPreview, FundsRequest } from './funds'
+import type { LeverageGuide } from './guide'
 
 export type User = { id: string; name: string; address: string }
 export type Session = { token: string; user: User }
@@ -59,6 +63,7 @@ export type Signal = {
 export type Opportunity = { symbol: string; price: number; rank: number; setup: Setup }
 export type Scan = { items: Opportunity[]; updated: number; scanned: number; total: number }
 export type Setup = Thread & {
+  leverageGuide?: LeverageGuide
   signalId: string
   started: number
   expires: number
@@ -205,7 +210,12 @@ export const age = (n: number) => {
         : Math.floor(s / 86400) + 'd'
 }
 export const stamp = (n: number) =>
-  new Date(n).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+  new Date(n).toLocaleString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
 export const short = (a: string) => a.slice(0, 4) + '…' + a.slice(-4)
 export function storage<T>(k: string, byDefault: T): T {
   try {
@@ -236,7 +246,8 @@ export async function api<T>(path: string, displayed: Session | null, body?: obj
   if (token && !['guest', 'challenge', 'login'].includes(path)) headers.Authorization = 'Bearer ' + token
   const res = await fetch('/api/' + path, {
     method: body ? 'POST' : 'GET',
-    cache: publicSizing || path.startsWith('exposure/') ? 'no-store' : undefined,
+    cache:
+      publicSizing || path.startsWith('exposure/') || path.startsWith('phoenix-') ? 'no-store' : undefined,
     credentials: publicSizing ? 'omit' : undefined,
     headers,
     body: body ? JSON.stringify(body) : undefined,
@@ -265,10 +276,12 @@ export const installed = () =>
     .get()
     .filter((w) => 'standard:connect' in w.features && SolanaSignMessage in w.features)
 let connected: { wallet: Wallet; account: WalletAccount } | undefined
-export async function signIn(wallet: Wallet, displayed: Session | null) {
+export async function signIn(wallet: Wallet, displayed: Session | null, guard?: () => void) {
   assertSession(displayed)
+  guard?.()
   const features = wallet.features as StandardConnectFeature & SolanaSignMessageFeature
   const { accounts } = await features['standard:connect'].connect()
+  guard?.()
   const account = accounts.find((a) => a.chains.includes('solana:mainnet'))
   if (!account) throw Error('Choose a Solana mainnet account')
   const address = account.address
@@ -284,10 +297,12 @@ export async function signIn(wallet: Wallet, displayed: Session | null) {
         '\nThis verifies your wallet. No transaction or transfer.'
   )
     throw Error('Unexpected sign-in challenge')
+  guard?.()
   const [signed] = await features[SolanaSignMessage].signMessage({
     account,
     message: new TextEncoder().encode(message),
   })
+  guard?.()
   const session = await api<Session>('login', displayed, {
     address,
     message,
@@ -295,29 +310,90 @@ export async function signIn(wallet: Wallet, displayed: Session | null) {
   })
   if (session.user.address !== account.address) throw Error('The wallet and account do not match.')
   assertSession(displayed)
+  guard?.()
   connected = { wallet, account }
   return session
 }
 export function unlink() {
   connected = undefined
 }
+export function walletConnected(address: string) {
+  return (
+    !!connected &&
+    connected.account.address === address &&
+    connected.wallet.accounts.some((a) => a.address === address && a.chains.includes('solana:mainnet'))
+  )
+}
+function signingWallet(address: string) {
+  if (!connected || !walletConnected(address))
+    throw Error('Reconnect the matching Solana wallet before signing.')
+  return connected
+}
+
+export async function sendFunds(
+  preview: FundsPreview,
+  request: FundsRequest,
+  session: Session,
+  checkReview: () => void,
+  beforeDispatch: (signature?: string) => void,
+) {
+  const address = session.user.address
+  const { checkedFunds, checkedRegistrationSignature } = await import('./fundsWire')
+  const transaction = await checkedFunds(preview, request, address)
+  const signer = signingWallet(address)
+  const { wallet, account } = signer
+  const guard = () => {
+    assertSession(session)
+    if (signer !== signingWallet(address) || preview.expires <= Date.now())
+      throw Error('The wallet changed or the review expired. Review the action again.')
+    checkReview()
+  }
+  const chain = 'solana:mainnet'
+  if (request.action === 'register') {
+    const feature = (wallet.features as Partial<SolanaSignTransactionFeature>)[SolanaSignTransaction]
+    if (!feature) throw Error('Use a wallet with Solana transaction signing to set up Phoenix.')
+    guard()
+    // The wallet may modify its input in place. Retain the checked original.
+    const [result] = await feature.signTransaction({ account, chain, transaction: transaction.slice() })
+    const signed = checkedRegistrationSignature(transaction, result?.signedTransaction)
+    const signature = checkedSignature(signed.slice(1, 65))
+    guard()
+    beforeDispatch(signature)
+    const response = await api<{ signature: string }>('phoenix-register', session, {
+      transaction: btoa(String.fromCharCode(...signed)),
+    })
+    if (response?.signature !== signature)
+      throw Error('Registration receipt mismatch. Check your wallet and Phoenix before retrying.')
+    return signature
+  }
+  const feature = (wallet.features as Partial<SolanaSignAndSendTransactionFeature>)[
+    SolanaSignAndSendTransaction
+  ]
+  if (!feature) throw Error('Use a wallet that can sign and send Solana transactions.')
+  guard()
+  beforeDispatch()
+  const [submitted] = await feature.signAndSendTransaction({ account, chain, transaction })
+  return checkedSignature(submitted?.signature)
+}
 export async function sendOrder(
   preview: Preview,
   request: import('./order').Request,
   beforeDispatch: () => void,
 ) {
-  if (!connected || preview.address !== connected.account.address)
-    throw Error('Reconnect the matching Solana wallet before signing.')
   if (preview.expires < Date.now()) throw Error('Order preview expired. Request a fresh quote.')
-  const { wallet, account } = connected
+  const { checkedOrder } = await import('./order')
+  const transaction = checkedOrder(preview, request)
+  const { wallet, account } = signingWallet(preview.address)
   const feature = (wallet.features as Partial<SolanaSignAndSendTransactionFeature>)[
     SolanaSignAndSendTransaction
   ]
   if (!feature) throw Error('This wallet cannot submit transactions. Use Phoenix directly.')
-  const { checkedOrder } = await import('./order')
-  const transaction = checkedOrder(preview, request)
   beforeDispatch()
-  const [submitted] = await feature.signAndSendTransaction({ account, chain: 'solana:mainnet', transaction })
+  const [submitted] = await feature.signAndSendTransaction({
+    account,
+    chain: 'solana:mainnet',
+    transaction,
+  })
   return checkedSignature(submitted?.signature)
 }
 export function checkedSignature(signature?: Uint8Array) {

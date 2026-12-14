@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto'
+import { guidePlans } from './leverage-guide.js'
 export const schema = `
   CREATE TABLE IF NOT EXISTS signals(id TEXT PRIMARY KEY, symbol TEXT, setup TEXT, started INTEGER, ended INTEGER, body TEXT);
   CREATE INDEX IF NOT EXISTS signal_history ON signals(symbol,started DESC);
@@ -191,7 +192,7 @@ export function scanner(feed, db, symbols, timeout = 9000) {
       updated = Date.now()
     for (const room of rooms) {
       if (Date.now() - room.updated > 150000 || Date.now() - room.market.updated > 360000) continue
-      const plans = db.evaluate(room)
+      const plans = guidePlans(feed, room, db.evaluate(room))
       if (!plans.length) continue
       scanned++
       updated = Math.min(updated, room.updated)

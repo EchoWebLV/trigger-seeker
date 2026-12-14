@@ -41,7 +41,7 @@ try {
   // passive limit independently of the spot entry, target and stop.
   const [response] = await Promise.all([
     p.waitForResponse(origin + '/api/room/' + symbol + '?range=1D'),
-    opportunity.locator('.ideaCTA').click(),
+    opportunity.getByRole('button', { name: /^Paper (long|short)/ }).click(),
   ])
   assert.equal(response.status(), 200)
   const room = await response.json()
@@ -63,6 +63,8 @@ try {
   const n = (txt) => Number(txt.replace(/[$,]/g, ''))
   assert.deepEqual([n(entry), n(take), n(stop)], [plan.entry, plan.target, plan.stop])
   await card.click()
+  assert.equal(await button('Phoenix · Live').getAttribute('aria-pressed'), 'true')
+  await button('Paper trade').click()
   const input = (k) => p.locator('.tradeInputs .' + k + ' input')
   assert.equal(+(await input('Target').inputValue()), n(take))
   assert.equal(+(await input('Stop').inputValue()), n(stop))

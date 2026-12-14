@@ -329,8 +329,11 @@ private fun ColumnScope.SetupBody(model: TriggerModel, setup: Setup) {
             }
         }
         if (setup.triggered || unavailable) {
-            Action("Open ${setup.side.lowercase()}", Modifier.weight(1f), accent = direction(setup.side),
-                enabled = !unavailable && !model.busy && model.current(setup)) { model.open(Page.Trade(setup)) }
+            val live = model.room?.market?.canReviewPhoenix(setup, System.currentTimeMillis()) == true
+            Action((if (live) "Phoenix " else "Paper ") + setup.side.lowercase(), Modifier.weight(1f),
+                accent = direction(setup.side), enabled = !unavailable && !model.busy && model.current(setup)) {
+                model.open(Page.Trade(setup, startPhoenix = live))
+            }
         }
     }
     Gap(10.dp)

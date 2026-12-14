@@ -1,5 +1,6 @@
 package app.trigger.seeker
 
+import android.annotation.SuppressLint
 import android.content.Context
 import androidx.core.content.edit
 import kotlinx.coroutines.Dispatchers
@@ -101,9 +102,43 @@ class Store(context: Context) {
         return Attempt.decode(saved)
     }
 
-    internal suspend fun saveAttempt(key: String, attempt: Attempt?): Boolean = withContext(Dispatchers.IO) {
-        // Wait for durable storage before allowing a wallet request. apply() cannot guarantee this.
-        submissions.edit().putString(key, attempt?.encode()).commit()
+    // The KTX helper discards commit's result. Signing requires a durable warning first.
+    @SuppressLint("UseKtx")
+    private fun saveStatus(key: String, value: String?) = submissions.edit().putString(key, value).commit()
+
+    internal suspend fun saveAttempt(key: String, attempt: Attempt): Boolean = withContext(Dispatchers.IO) {
+        synchronized(submissions) { saveStatus(key, attempt.encode()) }
+    }
+
+    internal suspend fun clearAttempt(key: String, expected: Attempt): Boolean = withContext(Dispatchers.IO) {
+        synchronized(submissions) {
+            val current = submissions.getString(key, null)?.let { Attempt.decode(it) }
+            // An interrupted signature write may leave the original pending marker.
+            (current == expected || current == expected.copy(signature = null)) && saveStatus(key, null)
+        }
+    }
+
+    internal fun fundsSession(api: Api, user: User?): FundsSession? {
+        if (user?.wallet != true || api.token == null) return null
+        val key = "phoenix-" + attemptKey(api.origin, user)
+        val marker = submissions.getString(key, null)?.let { FundsAttempt.decode(it) }
+        // The same wallet may be restored in a second activity. Only replace our
+        // own durable marker, never a newer in-flight transaction.
+        var saved = marker
+        return FundsSession(user.address, marker, fetch = {
+            require(matches(api))
+            api.get("phoenix-account").also { require(matches(api)) }
+        }, persist = { value ->
+            withContext(Dispatchers.IO) {
+                synchronized(submissions) {
+                    val current = submissions.getString(key, null)?.let { FundsAttempt.decode(it) }
+                    if (current != saved) false
+                    else saveStatus(key, value?.encode()).also {
+                        if (it) saved = value
+                    }
+                }
+            }
+        })
     }
 
     fun setSession(session: Session?, origin: String = this.origin) = synchronized(prefs) {

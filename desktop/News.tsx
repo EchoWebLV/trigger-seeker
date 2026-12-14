@@ -502,7 +502,11 @@ function Calls({ feed, scope }: { feed?: NewsFeed; scope: string }) {
 }
 
 export type NewsScope = { market: string; focused: boolean }
-type Props = MarketLinks & { scope: NewsScope; changeScope: (scope: NewsScope) => void; actions: NewsActions }
+type Props = MarketLinks & {
+  scope: NewsScope
+  changeScope: (scope: NewsScope) => void
+  actions: NewsActions
+}
 
 export function NewsPage({ scope: { market, focused }, changeScope, actions, ...links }: Props) {
   const scope = focused ? market : ''
@@ -510,7 +514,7 @@ export function NewsPage({ scope: { market, focused }, changeScope, actions, ...
     storage<unknown>('newsLayout', null) === 'grid' ? 'grid' : 'list',
   )
   const [filter, choose] = useState<StoryFilter>('Latest')
-  const [amount, setAmount] = useState(25)
+  const [amount, setAmount] = useState(10)
   // Keep the user's global choices across reloads of the scoped feed.
   const [selection, select] = useState<Record<string, string>>({})
   const {

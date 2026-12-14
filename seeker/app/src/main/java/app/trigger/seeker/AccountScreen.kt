@@ -320,7 +320,11 @@ fun ProfileScreen(model: TriggerModel, account: User?) {
                 }
             }
             if (mine) {
-                if (!user.wallet) {
+                if (user.wallet) {
+                    LinkRow("Phoenix account", "Balances, deposits, live positions and withdrawals", IconArt.Wallet) {
+                        model.openFunds()
+                    }
+                } else {
                     Action("Connect wallet", Modifier.fillMaxWidth(), icon = IconArt.Wallet, enabled = !model.busy) {
                         dialog = "wallet"
                     }

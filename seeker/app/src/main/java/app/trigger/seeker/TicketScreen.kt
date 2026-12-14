@@ -29,30 +29,22 @@ private val levelInput = Regex("[0-9]{0,12}(\\.[0-9]{0,14})?")
 
 @Composable
 fun TradeScreen(model: TriggerModel, page: Page.Trade) {
+    val draft = model.ticketDraft(page) ?: return
+    key(draft) { draft.EditTicket(model) }
+}
+
+@Composable
+private fun TicketDraft.EditTicket(model: TriggerModel) {
     val setup = page.setup
     val source = page.source
     val context = LocalContext.current
     val host = LocalActivity.current as ComponentActivity
     val quote = model.room?.market
-    val symbol = model.symbol
     val tokenized = isTokenized(symbol)
     val priceType = quoteName(symbol)
-    val canUsePhoenix = quote?.liveEnabled == true && quote.symbol == symbol && model.fresh
+    val canUsePhoenix = quote?.liveEnabled == true && quote.symbol == symbol && model.fresh &&
+        (setup == null || setup.limit.isFinite() && setup.limit > 0)
     val manual = setup == null && source == null
-    var venue by remember { mutableStateOf(if (page.startPhoenix) "Phoenix" else "Paper") }
-    val paper = venue == "Paper"
-    var side by remember { mutableStateOf(source?.side ?: setup?.side ?: "Long") }
-    var limit by remember(venue, side) { mutableStateOf(if (source != null && !paper) {
-        source.passiveInput(quote)
-    } else "") }
-    var mode by remember { mutableStateOf("Order size") }
-    val byRisk = mode == "Dollar risk" && (setup != null || manual && !paper)
-    var leverage by remember(venue, mode) { mutableStateOf("1") }
-    var amount by remember(venue, mode) {
-        mutableStateOf(if (paper && !manual && !byRisk) (page.newsAmount ?: 100).toString() else "")
-    }
-    var stop by remember(side) { mutableStateOf(setup?.stop?.let(::priceInput).orEmpty()) }
-    var target by remember(side) { mutableStateOf(setup?.target?.let(::priceInput).orEmpty()) }
     var review by remember { mutableStateOf<PaperReview?>(null) }
     var live by remember { mutableStateOf<LivePreview?>(null) }
     val spot = remember(setup) { quote?.price?.takeIf {
@@ -90,16 +82,8 @@ fun TradeScreen(model: TriggerModel, page: Page.Trade) {
     if (receipt != null) {
         OrderStatus(model, receipt) {
             live = null
-            amount = ""
-            leverage = "1"
-            mode = "Order size"
-            limit = ""
-            stop = setup?.stop?.let(::priceInput).orEmpty()
-            target = setup?.target?.let(::priceInput).orEmpty()
-            side = source?.side ?: setup?.side ?: "Long"
             review = null
-            venue = if (setup != null && canUsePhoenix) "Phoenix" else "Paper"
-            model.newOrder()
+            model.newOrder(receipt)
         }
         return
     }
@@ -111,17 +95,22 @@ fun TradeScreen(model: TriggerModel, page: Page.Trade) {
             val reason = if (quote != null && !quote.liveEnabled) quote.paperOnlyReason
                 else "Refresh the market and review a new quote."
             Empty("Live orders paused", reason, IconArt.Clock) {
-                Action("Return to paper", Modifier.fillMaxWidth(), enabled = !model.busy) { venue = "Paper" }
-                LinkRow("Refresh market", art = IconArt.Refresh) { model.refresh() }
+                Action("Refresh market", Modifier.fillMaxWidth(), enabled = !model.busy) { model.refresh() }
+                LinkRow("Practice with paper", art = IconArt.Trade) { if (!model.busy) chooseVenue("Paper", quote) }
             }
         }
         return
     }
+    val funds = model.funds
+    if (!paper && funds != null && model.fundsPanel == null) WatchFunds(model, funds)
+    val balance = funds?.current(now)
+    val sizingAmount = sizingUsd
+    val ready = balance?.funded(sizingAmount) == true && !funds.pending
     val monitor = rememberTicketMonitor(model, !paper, byRisk)
     val limits = monitor.limits.current(symbol, now)
     val preview = live
     if (preview != null) {
-        ReviewOrder(model, preview, changed, monitor.invalidation, cancel = { live = null }) {
+        ReviewOrder(model, preview, changed, monitor.invalidation ?: FUNDS_CHANGED.takeUnless { ready }, cancel = { live = null }) {
             live = null
             amount = ""
             leverage = "1"
@@ -139,22 +128,29 @@ fun TradeScreen(model: TriggerModel, page: Page.Trade) {
         missingEntry -> null
         else -> sizing?.limitIssue(config, account, symbol, side, paper, requireNotNull(entry), now)
     }
+    fun currentChoice(time: Long): GuideChoice? {
+        if (model.busy || !model.fresh || model.ticketDraft(page) !== this || model.attempt != null ||
+            model.fundsPanel != null || review != null || live != null) return null
+        val account = model.funds?.takeUnless { it.pending }?.current(time)
+        return guideChoice(model.room, monitor.limits, spot, account, model.user?.address, time)
+    }
     ScrollPage {
         if (canUsePhoenix) {
-            Choices(listOf("Paper", "Phoenix"), venue, Modifier.fillMaxWidth()) {
-                if (!model.busy && venue != it) {
-                    if (manual) mode = "Order size"
-                    venue = it
-                }
+            Choices(listOf("Phoenix", "Paper"), venue, Modifier.fillMaxWidth()) {
+                if (!model.busy) chooseVenue(it, quote)
             }
             Gap(15.dp)
-        } else if (quote != null && !quote.liveEnabled) {
+        } else if (quote != null && (!quote.liveEnabled || setup != null)) {
             Label("Paper only")
-            Body(quote.paperOnlyReason, PaperWhite)
+            Body(if (!quote.liveEnabled) quote.paperOnlyReason else "No live entry is available for this setup.", PaperWhite)
             Gap(15.dp)
         }
         Label(if (paper) "Simulation · public" else "Solana mainnet · real funds")
         Gap(4.dp)
+        if (!paper) {
+            TicketFunds(model, balance, sizingAmount)
+            Gap(15.dp)
+        }
         if (tokenized) {
             Body(if (paper) "This simulation uses a CoinGecko tokenized reference price. You receive no ownership of the underlying asset."
                 else "This order trades a Phoenix perpetual. Its price can differ from the tokenized chart. You receive no ownership of the underlying asset.")
@@ -171,7 +167,7 @@ fun TradeScreen(model: TriggerModel, page: Page.Trade) {
                 Body(if (paper) "Your simulated position and result will be public. No funds move."
                     else "Choose your direction, passive limit and conditional exits.")
                 Gap(12.dp)
-                Choices(listOf("Long", "Short"), side, Modifier.fillMaxWidth()) { if (!model.busy) side = it }
+                Choices(listOf("Long", "Short"), side, Modifier.fillMaxWidth()) { if (!model.busy) chooseSide(it) }
                 if (paper) PairRow(priceType, quote?.price?.let(::indicativeUsd) ?: "Unavailable")
             }
             if (!paper) {
@@ -236,7 +232,7 @@ fun TradeScreen(model: TriggerModel, page: Page.Trade) {
         }
         if (setup != null || manual && !paper) {
             Gap(16.dp)
-            Choices(listOf("Order size", "Dollar risk"), mode, Modifier.fillMaxWidth()) { if (!model.busy) mode = it }
+            Choices(listOf("Order size", "Dollar risk"), mode, Modifier.fillMaxWidth()) { if (!model.busy) chooseMode(it) }
         }
         Gap(12.dp)
         Column {
@@ -261,8 +257,16 @@ fun TradeScreen(model: TriggerModel, page: Page.Trade) {
             }
             Gap(12.dp)
             if (!byRisk) {
-                LeverageControls(leverage, maximum, limits, paper, wallet, budget, !missingEntry && budget >= 1, model.busy) {
+                LeverageControls(leverage, maximum, limits, balance, paper, wallet, budget, !missingEntry && budget >= 1, model.busy) {
                     leverage = it
+                }
+                currentChoice(now)?.let { choice ->
+                    key(choice) {
+                        Gap(12.dp)
+                        GuideSummary(choice.guide) {
+                            useGuide(choice, currentChoice(System.currentTimeMillis()))
+                        }
+                    }
                 }
                 Gap(8.dp)
             } else Body("Dollar risk sizes the position from your stop. No multiplier applies.")
@@ -288,7 +292,7 @@ fun TradeScreen(model: TriggerModel, page: Page.Trade) {
             if (!paper && wallet) {
                 when {
                     account != null -> CrossRows(account, side, usd.takeIf { validAmount(it, false) })
-                    byRisk -> Body(if (limits.checkingAccount) "Checking cross margin." else "Current account leverage unavailable.")
+                    byRisk -> Body(limits.missingExposureText(balance, byRisk = true))
                 }
             }
             if (paper) {
@@ -314,7 +318,7 @@ fun TradeScreen(model: TriggerModel, page: Page.Trade) {
                 changed -> Body("This signal or its levels changed. Review the latest setup.", PaperWhite)
             }
             Gap(12.dp)
-            if (paper || wallet) {
+            if (paper || ready) {
                 Action(if (paper) "Review paper trade" else "Preview Phoenix order", Modifier.fillMaxWidth(),
                     enabled = !model.busy && valid && model.fresh && !changed && issue == null && sizingIssue == null, loading = model.busy) {
                     model.signedIn {
@@ -328,14 +332,12 @@ fun TradeScreen(model: TriggerModel, page: Page.Trade) {
                         else model.preview(ticket, monitor) { live = it }
                     }
                 }
-            } else Action("Connect wallet", Modifier.fillMaxWidth(), icon = IconArt.Wallet, enabled = !model.busy) {
-                if (model.user != null) model.home(Tab.Profile) else model.login(host)
-            }
+            } else Body("Check the Phoenix account above to continue.")
         }
         if (canUsePhoenix) {
             Gap(20.dp)
             Rule()
-            LinkRow("Open Phoenix", "Registration, margin, live orders and cancellations.", IconArt.UpRight) {
+            LinkRow("Open Phoenix", "Review resting limits and cancellations.", IconArt.UpRight) {
                 context.browse(phoenixUrl(symbol))
             }
             if (!paper && wallet) SyncAction(model, symbol)

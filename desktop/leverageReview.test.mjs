@@ -101,6 +101,18 @@ async function ticket(t, { expires = now + 60_000, initial = exposure } = {}) {
       tiers: [{ maxLeverage: 25, maxSizeBaseLots: 5000 }],
     },
     'exposure/SOL': initial,
+    'phoenix-account': {
+      address,
+      asOf: now,
+      registered: true,
+      walletUsd: 0,
+      walletSol: 1,
+      collateralUsd: 200,
+      availableUsd: 200,
+      withdrawableUsd: 190,
+      openOrders: 0,
+      positions: [],
+    },
     challenge: {
       message:
         'Sign in to Trigger\nWallet: ' +
@@ -112,12 +124,13 @@ async function ticket(t, { expires = now + 60_000, initial = exposure } = {}) {
     login: { token: 'fixture', user: { address, id: 'fixture', name: 'Test' } },
     preview: { ...quote, exposure, leverage: 2, sizingUsd: 100 },
   }
-  await page.route('**/*', (route) => {
+  await page.route('**/*', async (route) => {
     const url = new URL(route.request().url())
     if (url.origin !== origin) return route.abort()
     if (!url.pathname.startsWith('/api/'))
       return route.fulfill({ path: join(dist, url.pathname === '/' ? 'index.html' : url.pathname) })
     const json = api[url.pathname.slice(5)]
+    if (url.pathname === '/api/phoenix-account') json.asOf = await page.evaluate(() => Date.now())
     return json ? route.fulfill({ json }) : route.fulfill({ status: 503, json: { error: 'No fixture' } })
   })
   const button = (name) => page.getByRole('button', { name, exact: true })
@@ -129,8 +142,10 @@ async function ticket(t, { expires = now + 60_000, initial = exposure } = {}) {
   await button('Offline fixture').click()
   await page.locator('dialog').waitFor({ state: 'detached' })
   await page.locator('.ideaBody').first().click()
-  await button('Phoenix · Live').click()
+  assert.equal(await button('Phoenix · Live').getAttribute('aria-pressed'), 'true')
   await slider.waitFor()
+  assert.equal(await page.locator('.budgetRow input').inputValue(), '10')
+  await page.locator('.budgetRow input').fill('100')
   async function holdFinalExposure(beforeConsent) {
     await page.locator('.crossEstimate').waitFor()
     await button('Increase leverage').click()

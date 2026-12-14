@@ -56,19 +56,19 @@ internal fun StoryTools(reader: NewsReader, busy: Boolean) {
             Box {
                 var expanded by remember { mutableStateOf(false) }
                 Row(Modifier.heightIn(min = 46.dp).clip(CircleShape).border(1.dp, Line, CircleShape)
-                    .clickable(!busy, role = Role.Button, onClickLabel = "Choose paper size") { expanded = true }
+                    .clickable(!busy, role = Role.Button, onClickLabel = "Choose order size") { expanded = true }
                     .padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(5.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    Text("Paper size", color = Muted, fontSize = 13.sp)
-                    Text("\$${reader.paperSize}", fontSize = 13.sp, fontWeight = Strong)
+                    Text("Order size", color = Muted, fontSize = 13.sp)
+                    Text("\$${reader.orderSize}", fontSize = 13.sp, fontWeight = Strong)
                     Glyph(IconArt.Down, 14.dp, Muted)
                 }
                 DropdownMenu(expanded, onDismissRequest = { expanded = false }, containerColor = Panel) {
                     newsSizes.forEach { size ->
                         DropdownMenuItem(text = { Text("\$$size") }, onClick = {
-                            reader.paperSize = size
+                            reader.orderSize = size
                             expanded = false
-                        }, trailingIcon = { if (size == reader.paperSize) Glyph(IconArt.Check, 16.dp) })
+                        }, trailingIcon = { if (size == reader.orderSize) Glyph(IconArt.Check, 16.dp) })
                     }
                 }
             }
@@ -107,6 +107,14 @@ internal fun HeadlineCard(model: TriggerModel, card: NewsCard, now: Long) {
         }
         key(card.actionKey(generation)) {
             if (setup != null) {
+                val live = market?.canReviewPhoenix(setup, now) == true
+                if (live) {
+                    Action("Phoenix ${setup.side.lowercase()} · \$${card.usd}", Modifier.fillMaxWidth(),
+                        enabled = !model.busy, icon = IconArt.Trade) {
+                        model.reviewNews(card, generation, details = false)
+                    }
+                    Gap(12.dp)
+                }
                 Text("Public paper position · 1x · $symbol ${setup.name}", fontSize = 13.sp, color = Muted)
                 val estimate = Levels(market?.price ?: setup.entry, setup.stop, setup.target).estimate(card.usd.toDouble())
                 Text("Est. stop ${signed(-estimate.loss.toDouble(), false)} · Target ${signed(estimate.gain.toDouble(), false)}",
@@ -114,13 +122,15 @@ internal fun HeadlineCard(model: TriggerModel, card: NewsCard, now: Long) {
                 Gap(8.dp)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Action("Paper ${setup.side.lowercase()} · \$${card.usd}", Modifier.weight(1f),
-                        enabled = !model.busy, icon = IconArt.Bolt) { model.paperNews(card, generation) }
+                        enabled = !model.busy, bright = false, icon = IconArt.Bolt) { model.paperNews(card, generation) }
                     Action("Setup", Modifier.border(1.dp, Line, CircleShape), bright = false,
                         enabled = !model.busy, icon = IconArt.UpRight) { model.reviewNews(card, generation) }
                 }
-                Gap(8.dp)
-                Action("Review size and leverage", Modifier.fillMaxWidth(), bright = false, enabled = !model.busy) {
-                    model.reviewNews(card, generation, details = false)
+                if (!live) {
+                    Gap(8.dp)
+                    Action("Review paper size and leverage", Modifier.fillMaxWidth(), enabled = !model.busy) {
+                        model.reviewNews(card, generation, details = false)
+                    }
                 }
             } else {
                 card.reason?.let { Text(it, color = Muted, fontSize = 13.sp, lineHeight = 18.sp) }

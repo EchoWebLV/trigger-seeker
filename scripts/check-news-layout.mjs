@@ -15,7 +15,7 @@ const page = await browser.newPage({ viewport: desktop, reducedMotion: 'reduce' 
 page.setDefaultTimeout(16000)
 const button = (name) => page.getByRole('button', { name, exact: true })
 const rows = page.locator('.newsStories .newsStory')
-const amount = page.getByLabel('Paper size', { exact: true })
+const amount = page.getByLabel('Order size', { exact: true })
 const issues = []
 page.on('pageerror', (error) => issues.push(error.message))
 await page.route('**/*', (route) => {
@@ -145,7 +145,7 @@ try {
     'PASS',
     engine,
     widths.length,
-    'widths per layout, keyboard, preference, storage failure, filters, saved story, paper size, no writes',
+    'widths per layout, keyboard, preference, storage failure, filters, saved story, order size, no writes',
   )
 } finally {
   await browser.close()

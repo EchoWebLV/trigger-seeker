@@ -168,7 +168,8 @@ private fun CopyCard(model: TriggerModel, source: CopySource, now: Long, room: R
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Action(if (tracked) "Unfollow" else "Follow exit", Modifier.weight(1f), bright = false,
                 enabled = !model.busy && (tracked || canCopy)) { model.watchCopy(source) }
-            Action("Copy once", Modifier.weight(1f), enabled = canCopy) { model.openCopy(source) }
+            Action(if (room?.market?.liveEnabled == true) "Copy on Phoenix" else "Paper copy",
+                Modifier.weight(1f), enabled = canCopy) { model.openCopy(source) }
         }
         if (tracked) {
             Gap(10.dp)

@@ -203,9 +203,9 @@ class LeverageTest {
         assertFalse(quote.copy(stale = true).canReviewPhoenix(plan, now))
         assertFalse(quote.copy(symbol = "BTC").canReviewPhoenix(plan, now))
         assertFalse(quote.canReviewPhoenix(plan.copy(limit = 0.0), now))
-        assertFalse(Page.Trade(plan, newsAmount = 25).startPhoenix)
-        assertThrows(IllegalArgumentException::class.java) { Page.Trade(plan, startPhoenix = true, newsAmount = 25) }
-        assertThrows(IllegalArgumentException::class.java) { Page.Trade(null, startPhoenix = true) }
+        assertFalse(Page.Trade(plan, startPhoenix = false, newsAmount = 25).startPhoenix)
+        assertTrue(Page.Trade(plan, newsAmount = 25).startPhoenix)
+        assertTrue(Page.Trade(null).startPhoenix)
     }
 
     @Test fun aPublicPaperPositionShowsOnlyItsOwnSizingAndNeverMultipliesPnlAgain() {

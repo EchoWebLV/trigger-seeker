@@ -11,9 +11,11 @@ import { createNews } from './news.js'
 import { newsForSetups, paperFromNews } from './news-orders.js'
 import { createCallouts } from './callouts.js'
 import { scanner } from './signals.js'
+import { guidePlans } from './leverage-guide.js'
 import { Social, check, validSymbol, setupId, requirePlan, orderSizing, requireSizing } from './social.js'
 import { preview, syncWallet, rpcUrl } from './phoenix.js'
 import { readExposure, requireFreshExposure } from './exposure.js'
+import { createFunds } from './funds.js'
 
 const port = Number(process.env.PORT || 8787),
   host = process.env.HOST || '127.0.0.1'
@@ -29,6 +31,7 @@ const feed = createFeed({
   onSpot: (markets, updated) => store.settleSpot(markets, updated),
 })
 const copy = copyService(store, feed, createCopySources(feed))
+const funds = createFunds({ client: feed.client, rpc, store })
 const solana = discovery({ key: process.env.COINGECKO_API_KEY })
 const opportunities = scanner(feed, store, universe)
 const news = createNews({ key: process.env.CG_DEMO === '1' ? undefined : process.env.COINGECKO_API_KEY })
@@ -112,6 +115,12 @@ async function route(req, url) {
       return { ...coverage, ...social }
     }
     if (a === 'markets') return feed.list()
+    if (a === 'phoenix-account' || (kind === 'phoenix-receipt' && a === kind + '/' + param)) {
+      check(viewer, 'Reconnect to Trigger', 401)
+      check(!url.search, 'Unexpected account parameters.')
+      limit(kind + ':' + viewer.id, kind === 'phoenix-account' ? 30 : 60)
+      return funds(kind, token, param)
+    }
     if (kind === 'sizing' && a === 'sizing/' + param) {
       validSymbol(param)
       return requireSizing(await feed.sizing(param), param)
@@ -146,7 +155,8 @@ async function route(req, url) {
       validSymbol(param)
       const range = url.searchParams.get('range') || '1D'
       check(['1D', '1W', '1M'].includes(range))
-      return store.room(await feed.room(param, range), viewer)
+      const room = store.room(await feed.room(param, range), viewer)
+      return { ...room, strategies: guidePlans(feed, room, room.strategies) }
     }
     if (kind === 'profile' && param) return store.profile(param, viewer, (await feed.list()).markets)
     if (kind === 'replay' && setupId(param)) {
@@ -173,6 +183,11 @@ async function route(req, url) {
   }
   check(viewer, 'Reconnect to Trigger', 401)
   limit(viewer.id, 60)
+  if (a === 'phoenix-intent' || a === 'phoenix-register') {
+    check(!url.search, 'Unexpected account parameters.')
+    limit(a + ':' + viewer.id, 12)
+    return funds(a, token, body)
+  }
   let sizing
   if (body.leverage !== undefined || body.sizingUsd !== undefined) {
     check(a === 'paper' || a === 'preview', 'Leverage requires a new ticket.')

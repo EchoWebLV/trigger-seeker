@@ -97,5 +97,17 @@ export function createMarketReader({ request = fetch, now = Date.now } = {}) {
     const { rows, asOf } = await current()
     return marketSizing(symbol, rows.get(symbol), asOf, now())
   }
-  return { sessions, sizing }
+  // The room already requested the shared session snapshot. Suggestions
+  // never initiate a fetch or wait for another refresh during the scan.
+  function guideSizing(symbol) {
+    const at = now()
+    if (!snapshot || at < snapshot.asOf || at >= snapshot.expires) return null
+    const market = snapshot.rows.get(symbol)
+    if (market?.isolatedOnly !== false || !tradingSession(symbol, market, at).liveEnabled) return null
+    const config = marketSizing(symbol, market, snapshot.asOf, at)
+    if (config && assets[symbol])
+      config.sessionEnds = Date.parse(market.metadata.calendar.nextMarketTransitionUtc) - 45000
+    return config
+  }
+  return { sessions, sizing, guideSizing }
 }

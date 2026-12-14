@@ -1,0 +1,150 @@
+[
+  {
+    "request": {
+      "action": "register"
+    },
+    "preview": {
+      "action": "register",
+      "address": "BVYBagGJWGXpv9Ron41zEmt1vpscXvV9NzE6tEqSz5K",
+      "transaction": "AgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgEECgKwE2BlCXMEG/LyekJBsCJ+Q+VktoadhFxyiWa6gmZGz/MMgVbEO8zrk+T9XWEfNfUZvB9wV/AW/X6mkp6HQi4VyKqSPeNhD5lhLzv3uGRMNwyQ8bvtiQhmF/6lLlCOE1FCXlM4mvKYVgCDLrXZ2wWbY1ZFgehmjqbWfzZ69Sl37VCu1oJuTGsiiie7jEeAzf1yOaaAxFhzJvIrK4+/gurwxDko6CGt/I6eRhSaHnNb6D4x9h/IaQ+F1u5OIr60WgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHa8vXDPSbJtV/5j5N3rcL8YSAp/JIw1ZJajhpFpOR8rOcNb7Vo5D6/yWSpAVbDvpVjsIFwZ8q2lOvIPv3bN+huhXJsCytbz69maLfBuDafsByZhfzBZ/C0KZvx19HsKldCgoD/zkGwVkY751uAKLA8HgTABxS5sj4wQvsJonVDICCAcICQcAAAQGEkvz4KcBBTMggAAAAAAAAAAAAAgICAkHAQMEBQIYz6oRFTUjWJcGAAAAAAEBAQMBAgEEAQUB",
+      "expires": 1900000030000,
+      "feeLamports": 10000,
+      "rentLamports": 0,
+      "feeUsd": 0
+    }
+  },
+  {
+    "request": {
+      "action": "register"
+    },
+    "preview": {
+      "action": "register",
+      "address": "BVYBagGJWGXpv9Ron41zEmt1vpscXvV9NzE6tEqSz5K",
+      "transaction": "AgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgEDCQKwE2BlCXMEG/LyekJBsCJ+Q+VktoadhFxyiWa6gmZGz/MMgVbEO8zrk+T9XWEfNfUZvB9wV/AW/X6mkp6HQi4VyKqSPeNhD5lhLzv3uGRMNwyQ8bvtiQhmF/6lLlCOE1FCXlM4mvKYVgCDLrXZ2wWbY1ZFgehmjqbWfzZ69Sl37VCu1oJuTGsiiie7jEeAzf1yOaaAxFhzJvIrK4+/gurwxDko6CGt/I6eRhSaHnNb6D4x9h/IaQ+F1u5OIr60Wh2vL1wz0mybVf+Y+Td63C/GEgKfySMNWSWo4aRaTkfKznDW+1aOQ+v8lkqQFWw76VY7CBcGfKtpTryD792zfoboVybAsrW8+vZmi3wbg2n7AcmYX8wWfwtCmb8dfR7CpXQoKA/85BsFZGO+dbgCiwPB4EwAcUubI+MEL7CaJ1QyAQcIBwgGAQMEBQIYz6oRFTUjWJcGAAAAAAEBAQMBAgEEAQUB",
+      "expires": 1900000030000,
+      "feeLamports": 10000,
+      "rentLamports": 0,
+      "feeUsd": 0
+    }
+  },
+  {
+    "request": {
+      "action": "deposit",
+      "amountUsd": 10
+    },
+    "preview": {
+      "action": "deposit",
+      "amountUsd": 10,
+      "address": "BVYBagGJWGXpv9Ron41zEmt1vpscXvV9NzE6tEqSz5K",
+      "transaction": "AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAgSArATYGUJcwQb8vJ6QkGwIn5D5WS2hp2EXHKJZrqCZkYVyKqSPeNhD5lhLzv3uGRMNwyQ8bvtiQhmF/6lLlCOEx2vL1wz0mybVf+Y+Td63C/GEgKfySMNWSWo4aRaTkfKYeNC4vQIbem0JBN7goaTYrie5x4vd9zxdnYSREYsbdEJMH9l8evp+hpRI7zKtPiJFc50vm8ef30bcz+UEdPrZtTH6TnskIbE2rrp2oYGWe3TifLuu8PFZ1AjOmSsGVcS7VCu1oJuTGsiiie7jEeAzf1yOaaAxFhzJvIrK4+/gurwxDko6CGt/I6eRhSaHnNb6D4x9h/IaQ+F1u5OIr60WgXQjKBDfudWK2ZI521QlK81C1fDggtnFvyW53fUSandDQWO2xRPyUwaGKN1mA0ISUJnVI+l/8l6MKFjvn+vEXEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFfULQ3u+BKCY6M4d75KSo2kBengBXhK8mrSn67kj8vpjJclj04kifG7PRApFI4NgwtaE5na/xCEBI572Nvp+FnGUx1zALRVDOABphQ66isIPx6wcbhWfXYOzBJXA8RnyMb6evO+2606PWXzaqvJdDGxu+TC0vbg5HymAgNFL11hznDW+1aOQ+v8lkqQFWw76VY7CBcGfKtpTryD792zfoboVybAsrW8+vZmi3wbg2n7AcmYX8wWfwtCmb8dfR7CpQbd9uHXZaGT2cvhRs7reawctIXtX1s3kTqM9YV+/wCpdCgoD/zkGwVkY751uAKLA8HgTABxS5sj4wQvsJonVDIDDAYACQAIChEBAQ0IAAsOCAMJBREQ8iPGiVLh8raAlpgAAAAAAA8KDxACAAkGBBEHARDKJzTTNRT6WICWmAAAAAAA",
+      "expires": 1900000030000,
+      "feeLamports": 5000,
+      "rentLamports": 0,
+      "feeUsd": 0
+    }
+  },
+  {
+    "request": {
+      "action": "withdraw",
+      "amountUsd": 4.54321
+    },
+    "preview": {
+      "action": "withdraw",
+      "amountUsd": 4.54321,
+      "address": "BVYBagGJWGXpv9Ron41zEmt1vpscXvV9NzE6tEqSz5K",
+      "transaction": "AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAgUArATYGUJcwQb8vJ6QkGwIn5D5WS2hp2EXHKJZrqCZkYadTXR3Anu6PlOjT54quckUqzt0NDsm9rl0D/QMyVI0RXIqpI942EPmWEvO/e4ZEw3DJDxu+2JCGYX/qUuUI4THa8vXDPSbJtV/5j5N3rcL8YSAp/JIw1ZJajhpFpOR8omsWHMhcDgSzn3fq/kmAytMi+FxtA252VPY2eqimSM0mHjQuL0CG3ptCQTe4KGk2K4nuceL3fc8XZ2EkRGLG3RCTB/ZfHr6foaUSO8yrT4iRXOdL5vHn99G3M/lBHT62bUx+k57JCGxNq66dqGBlnt04ny7rvDxWdQIzpkrBlXEu1QrtaCbkxrIoonu4xHgM39cjmmgMRYcybyKyuPv4Lq8MQ5KOghrfyOnkYUmh5zW+g+MfYfyGkPhdbuTiK+tFoF0IygQ37nVitmSOdtUJSvNQtXw4ILZxb8lud31Emp3Q0FjtsUT8lMGhijdZgNCElCZ1SPpf/JejChY75/rxFxAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABX1C0N7vgSgmOjOHe+SkqNpAXp4AV4SvJq0p+u5I/L6YyXJY9OJInxuz0QKRSODYMLWhOZ2v8QhASOe9jb6fhZxlMdcwC0VQzgAaYUOuorCD8esHG4Vn12DswSVwPEZ8jG+nrzvtutOj1l82qryXQxsbvkwtL24OR8pgIDRS9dYc5w1vtWjkPr/JZKkBVsO+lWOwgXBnyraU68g+/ds36G6FcmwLK1vPr2Zot8G4Np+wHJmF/MFn8LQpm/HX0ewqUG3fbh12Whk9nL4UbO63msHLSF7V9bN5E6jPWFfv8AqXQoKA/85BsFZGO+dbgCiwPB4EwAcUubI+MEL7CaJ1QyBQ4GAAsACgwTAQETAwsNAAkE6lJFAAAAAAAOBgAFABAMEwEBEQwREgMACAEGCxMJAgQQyl5eKpvjWGHqUkUAAAAAAA8IAA0QCgULBxMRtxJGnJRtoSIB6lJFAAAAAAA=",
+      "expires": 1900000030000,
+      "feeLamports": 5000,
+      "rentLamports": 0,
+      "feeUsd": 0.5
+    }
+  },
+  {
+    "request": {
+      "action": "close",
+      "symbol": "SOL",
+      "netBaseLots": 56,
+      "mark": 60
+    },
+    "preview": {
+      "action": "close",
+      "symbol": "SOL",
+      "netBaseLots": 56,
+      "mark": 60,
+      "address": "BVYBagGJWGXpv9Ron41zEmt1vpscXvV9NzE6tEqSz5K",
+      "transaction": "AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAIKArATYGUJcwQb8vJ6QkGwIn5D5WS2hp2EXHKJZrqCZkYadTXR3Anu6PlOjT54quckUqzt0NDsm9rl0D/QMyVI0RXIqpI942EPmWEvO/e4ZEw3DJDxu+2JCGYX/qUuUI4THa8vXDPSbJtV/5j5N3rcL8YSAp/JIw1ZJajhpFpOR8pZQzBUxbJLqOqoIX/f+QNvuZxLwZEZqXGqSDPsYEwjH8iCRor6aAVCakxs3TJRxecwyC/zdOmnMw74VEe9RqVY7VCu1oJuTGsiiie7jEeAzf1yOaaAxFhzJvIrK4+/gurwxDko6CGt/I6eRhSaHnNb6D4x9h/IaQ+F1u5OIr60Ws5w1vtWjkPr/JZKkBVsO+lWOwgXBnyraU68g+/ds36G6FcmwLK1vPr2Zot8G4Np+wHJmF/MFn8LQpm/HX0ewqV0KCgP/OQbBWRjvnW4AosDweBMAHFLmyPjBC+wmidUMgEICggJAwAGAQcCBAVBWnbA/MBjJ5ECAQE1FwAAAAAAADgAAAAAAAAAADgAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAA=",
+      "expires": 1900000030000,
+      "feeLamports": 5000,
+      "rentLamports": 0,
+      "feeUsd": 0,
+      "limitTicks": 5941,
+      "limit": 59.40999999999999
+    }
+  },
+  {
+    "request": {
+      "action": "close",
+      "symbol": "BTC",
+      "netBaseLots": -4,
+      "mark": 66000
+    },
+    "preview": {
+      "action": "close",
+      "symbol": "BTC",
+      "netBaseLots": -4,
+      "mark": 66000,
+      "address": "BVYBagGJWGXpv9Ron41zEmt1vpscXvV9NzE6tEqSz5K",
+      "transaction": "AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAIKArATYGUJcwQb8vJ6QkGwIn5D5WS2hp2EXHKJZrqCZkYadTXR3Anu6PlOjT54quckUqzt0NDsm9rl0D/QMyVI0RXIqpI942EPmWEvO/e4ZEw3DJDxu+2JCGYX/qUuUI4THa8vXDPSbJtV/5j5N3rcL8YSAp/JIw1ZJajhpFpOR8qNeYw789J9kM+fCPEVWdHBmpfywioELJFV7eiJd8t+GLyU8ni39KA4PdU5f7pxtrBHqV/50b+731rrC7SFgBWy7VCu1oJuTGsiiie7jEeAzf1yOaaAxFhzJvIrK4+/gurwxDko6CGt/I6eRhSaHnNb6D4x9h/IaQ+F1u5OIr60Ws5w1vtWjkPr/JZKkBVsO+lWOwgXBnyraU68g+/ds36G6FcmwLK1vPr2Zot8G4Np+wHJmF/MFn8LQpm/HX0ewqV0KCgP/OQbBWRjvnW4AosDweBMAHFLmyPjBC+wmidUMgEICggJAwAGAQcCBAVBWnbA/MBjJ5ECAAFkBAEAAAAAAAQAAAAAAAAAAAQAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAA=",
+      "expires": 1900000030000,
+      "feeLamports": 5000,
+      "rentLamports": 0,
+      "feeUsd": 0,
+      "limitTicks": 66660,
+      "limit": 66660
+    }
+  },
+  {
+    "request": {
+      "action": "close",
+      "symbol": "MSTR",
+      "netBaseLots": -345,
+      "mark": 64.12
+    },
+    "preview": {
+      "action": "close",
+      "symbol": "MSTR",
+      "netBaseLots": -345,
+      "mark": 64.12,
+      "address": "BVYBagGJWGXpv9Ron41zEmt1vpscXvV9NzE6tEqSz5K",
+      "transaction": "AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAIKArATYGUJcwQb8vJ6QkGwIn5D5WS2hp2EXHKJZrqCZkYadTXR3Anu6PlOjT54quckUqzt0NDsm9rl0D/QMyVI0RXIqpI942EPmWEvO/e4ZEw3DJDxu+2JCGYX/qUuUI4THa8vXDPSbJtV/5j5N3rcL8YSAp/JIw1ZJajhpFpOR8rggfnUN36RtfO6gE9PhGSs/gW84jbHpRZIMGrHVviyceCwjnFf0RclwYWBWsecnAgh+SvlSS0/uXUbkLP5o7wJ7VCu1oJuTGsiiie7jEeAzf1yOaaAxFhzJvIrK4+/gurwxDko6CGt/I6eRhSaHnNb6D4x9h/IaQ+F1u5OIr60Ws5w1vtWjkPr/JZKkBVsO+lWOwgXBnyraU68g+/ds36G6FcmwLK1vPr2Zot8G4Np+wHJmF/MFn8LQpm/HX0ewqV0KCgP/OQbBWRjvnW4AosDweBMAHFLmyPjBC+wmidUMgEICggJAwAGAQcCBQRBWnbA/MBjJ5ECAAH5/AAAAAAAAFkBAAAAAAAAAFkBAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAA=",
+      "expires": 1900000030000,
+      "feeLamports": 5000,
+      "rentLamports": 0,
+      "feeUsd": 0,
+      "limitTicks": 64761,
+      "limit": 64.761
+    }
+  },
+  {
+    "request": {
+      "action": "close",
+      "symbol": "PUMP",
+      "netBaseLots": 2134,
+      "mark": 0.001234
+    },
+    "preview": {
+      "action": "close",
+      "symbol": "PUMP",
+      "netBaseLots": 2134,
+      "mark": 0.001234,
+      "address": "BVYBagGJWGXpv9Ron41zEmt1vpscXvV9NzE6tEqSz5K",
+      "transaction": "AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAIKArATYGUJcwQb8vJ6QkGwIn5D5WS2hp2EXHKJZrqCZkYadTXR3Anu6PlOjT54quckUqzt0NDsm9rl0D/QMyVI0RXIqpI942EPmWEvO/e4ZEw3DJDxu+2JCGYX/qUuUI4THa8vXDPSbJtV/5j5N3rcL8YSAp/JIw1ZJajhpFpOR8oy3siElu/SOr2OXEo1bWXN7GpjVlG4g45VEaMiLOgmTc859UKbJBnaK5W4Adb7SoNeWdM3xYuEjN4RLX8FRNb97VCu1oJuTGsiiie7jEeAzf1yOaaAxFhzJvIrK4+/gurwxDko6CGt/I6eRhSaHnNb6D4x9h/IaQ+F1u5OIr60Ws5w1vtWjkPr/JZKkBVsO+lWOwgXBnyraU68g+/ds36G6FcmwLK1vPr2Zot8G4Np+wHJmF/MFn8LQpm/HX0ewqV0KCgP/OQbBWRjvnW4AosDweBMAHFLmyPjBC+wmidUMgEICggJAwAGAQcCBQRBWnbA/MBjJ5ECAQG5LwAAAAAAAFYIAAAAAAAAAFYIAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAA=",
+      "expires": 1900000030000,
+      "feeLamports": 5000,
+      "rentLamports": 0,
+      "feeUsd": 0,
+      "limitTicks": 12217,
+      "limit": 0.0012217
+    }
+  }
+]

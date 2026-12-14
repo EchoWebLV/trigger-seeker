@@ -170,7 +170,7 @@ try {
     const alert = page.locator('.tradeForm .eventStrip')
     await alert.waitFor()
     assert.match(await alert.innerText(), /unlock/i)
-    assert.equal(await page.locator('dialog .budgetRow input').inputValue(), '100')
+    assert.equal(await page.locator('dialog .budgetRow input').inputValue(), '10')
     await shot('ticket')
     await page.setViewportSize({ width: 350, height: 842 })
     await widthCheck(350)

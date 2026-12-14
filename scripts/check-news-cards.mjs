@@ -58,7 +58,7 @@ async function tradeReady() {
 }
 try {
   await load()
-  assert.equal(await page.getByLabel('Paper size', { exact: true }).inputValue(), '25')
+  assert.equal(await page.getByLabel('Order size', { exact: true }).inputValue(), '10')
   await page.locator('.newsSpark').first().waitFor()
   const labels = await page.locator('.newsTone').allInnerTexts()
   assert.ok(labels.length && labels.every((l) => ['Bullish', 'Bearish', 'Mixed'].includes(l.trim())))
@@ -113,7 +113,7 @@ try {
     assert.equal(levels.length, 3)
     console.log('Trade-ready', await page.locator('.newsStory').count(), 'cards, first', symbol, tone)
     if (isolated) {
-      await page.getByLabel('Paper size', { exact: true }).selectOption('50')
+      await page.getByLabel('Order size', { exact: true }).selectOption('50')
       const paper = ready.locator('.newsPaper')
       assert.match(await paper.innerText(), /\$50/)
       const headline = (await ready.locator('h3').innerText()).trim()
@@ -182,15 +182,16 @@ try {
       )
       await load()
       await tradeReady()
-      await page.getByLabel('Paper size', { exact: true }).selectOption('10')
+      await page.getByLabel('Order size', { exact: true }).selectOption('10')
       await ready.locator('.newsReview').click()
       await page.locator('dialog .orderSetup').waitFor()
-      assert.equal(await button('Paper trade').getAttribute('aria-pressed'), 'true')
+      const mode = (await button('Phoenix · Live').isDisabled()) ? 'Paper trade' : 'Phoenix · Live'
+      assert.equal(await button(mode).getAttribute('aria-pressed'), 'true')
       assert.equal(await page.locator('dialog .budgetRow input').inputValue(), '10')
       assert.equal(await page.locator('dialog #ticketLeverage').inputValue(), '1')
       assert.equal(writes.filter((path) => path === '/api/paper').length, 1)
       await button('Close dialog').click()
-      console.log('PASS Setup preserves the selected News amount and starts in Paper at 1×')
+      console.log('PASS Setup preserves the selected News amount and opens the supported ticket at 1×')
     }
   } else {
     await page.locator('.newsStories .newsEmpty').waitFor()

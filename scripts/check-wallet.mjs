@@ -84,8 +84,54 @@ try {
   )
   await page.goto(origin)
   await page.locator('.intro').waitFor({ state: 'detached' })
-  await page.getByRole('button', { name: 'Connect wallet', exact: true }).click()
+  const testSetup = process.env.TRIGGER_TEST_PHOENIX === '1'
+  const inDialog = (name) => page.locator('dialog').getByRole('button', { name, exact: true })
+  const writes = []
+  if (testSetup) {
+    await page.route('**/api/**', (route) => {
+      const { pathname } = new URL(route.request().url())
+      if (
+        route.request().method() !== 'GET' &&
+        ['/api/phoenix-intent', '/api/phoenix-register', '/api/preview', '/api/paper'].includes(pathname)
+      ) {
+        writes.push(pathname)
+        return route.abort()
+      }
+      return route.fallback()
+    })
+    await page.getByRole('button', { name: 'Trade SOL', exact: true }).click()
+    assert.equal(await inDialog('Phoenix · Live').getAttribute('aria-pressed'), 'true')
+    assert.equal(await page.locator('.tradeForm .budgetRow input').inputValue(), '10')
+    await inDialog('Connect wallet').click()
+  } else {
+    await page.getByRole('button', { name: 'Connect wallet', exact: true }).click()
+  }
+  const accountRead = testSetup && page.waitForResponse(origin + '/api/phoenix-account')
   await page.getByRole('button', { name: 'Trigger Test Wallet' }).click()
+  if (accountRead) {
+    const response = await accountRead
+    assert.equal(response.status(), 200)
+    const account = await response.json()
+    assert.equal(account.address, address)
+    assert.equal(account.walletSol, 0)
+    assert.equal(account.walletUsd, 0)
+    assert.equal(account.registered, false)
+    await inDialog('Set up Phoenix').click()
+    const blocked = inDialog('Review registration')
+    await blocked.waitFor()
+    assert.ok(await blocked.isDisabled())
+    await page
+      .locator('.fundsPanel')
+      .getByText(/Add SOL/)
+      .waitFor()
+    await inDialog('Back to ticket').click()
+    assert.equal(await page.locator('.tradeForm .budgetRow input').inputValue(), '10')
+    await inDialog('Close dialog').click()
+    assert.deepEqual(writes, [])
+    console.log(
+      'PASS empty wallet on Solana, same $10 ticket after login, SOL fee warning, no wallet transactions',
+    )
+  }
   await page.locator('dialog').waitFor({ state: 'detached' })
   assert.equal(count, 1)
   const first = await page.evaluate(() => JSON.parse(localStorage.getItem('trigger:session')))

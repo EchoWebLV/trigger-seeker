@@ -286,7 +286,7 @@ internal class NewsReader(
     private val channels = mutableMapOf<String?, NewsChannel>()
     var section by mutableStateOf(NewsSection.Latest)
     var readyOnly by mutableStateOf(false)
-    var paperSize by mutableIntStateOf(25)
+    var orderSize by mutableIntStateOf(10)
     val assets = mutableStateMapOf<String, String>()
     var selected by mutableStateOf<String?>(null)
         private set

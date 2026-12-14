@@ -481,9 +481,9 @@ button.newsWatch {
   font-size: 14px;
   padding: 0 12px;
 }
-.newsOrderActions .primary {
+.newsOrderActions :is(.newsPaper, .newsPositions) {
   flex: auto;
-  font-weight: 640;
+  font-weight: 550;
 }
 .newsOrderActions .newsPaper {
   white-space: normal;

@@ -42,7 +42,7 @@ try {
   await button(p, 'Show saved markets').click()
   await p.locator('.coinRow').filter({ hasText: 'SOL' }).first().click()
   await button(p, 'Trade SOL').click()
-  await button(p, 'Phoenix · Live').click()
+  assert.equal(await button(p, 'Phoenix · Live').getAttribute('aria-pressed'), 'true')
   await p
     .locator('dialog')
     .getByText(/Phoenix mark/)

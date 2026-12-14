@@ -67,7 +67,7 @@ try {
     await shot('scan-' + width)
   }
   await page.setViewportSize({ width: 390, height: 844 })
-  await page.locator('.scanCard .ideaCTA').first().click()
+  await page.locator('.scanCard .phoenixReview').first().click()
   await page.locator('.exitPlot').waitFor()
   await shot('ticket-phone')
   await close()
@@ -81,7 +81,10 @@ try {
     for (const s of json.strategies) s.signalId = 'a-different-trigger'
     await route.fulfill({ response: r, json })
   })
-  await page.locator('.scanCard .ideaCTA').first().click()
+  await page.locator('.scanCard .phoenixReview').first().click()
+  await page.getByText('The setup changed. Check the latest levels before reviewing on Phoenix.').waitFor()
+  assert.equal(await page.locator('.tradeForm').count(), 0)
+  await page.locator('.scanCard').first().getByRole('button', { name: /^Paper (long|short)/ }).click()
   await page.getByText('That signal ended or is stale.', { exact: false }).waitFor()
   assert.equal(await page.locator('.tradeForm').count(), 0)
   assert.deepEqual(errors, [])

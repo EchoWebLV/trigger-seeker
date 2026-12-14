@@ -116,7 +116,7 @@ export function createFeed({
   }),
 } = {}) {
   mkdirSync(dir, { recursive: true })
-  const { sessions: session, sizing } = createMarketReader({ request })
+  const { sessions: session, sizing, guideSizing } = createMarketReader({ request })
   const stats = new Map(),
     memory = new Map(),
     pending = new Map(),
@@ -303,6 +303,7 @@ export function createFeed({
   return {
     list,
     sizing,
+    guideSizing,
     room,
     series,
     client,

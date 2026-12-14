@@ -44,7 +44,9 @@ private fun SetupFeed(model: TriggerModel) {
     LaunchedEffect(feed) {
         while (true) {
             now = System.currentTimeMillis()
-            delay(10_000)
+            val nextExpiry = feed?.leverageGuides?.values
+                ?.minOfOrNull { if (it.expires > now) it.expires - now else 10_000L }
+            delay(minOf(nextExpiry ?: 10_000L, 10_000L))
         }
     }
     val active = feed?.current(now).orEmpty().filter { filter == "All" || categoryOf(it.symbol) == filter }
@@ -95,6 +97,28 @@ private fun SetupFeed(model: TriggerModel) {
 
 internal fun percent(value: Double?, digits: Int = 1): String =
     value?.let { String.format(Locale.US, "%.${digits}f%%", it) } ?: "N/A"
+
+@Composable
+internal fun ColumnScope.GuideSummary(guide: LeverageGuide, onUse: (() -> Unit)? = null) {
+    val multiple = guide.leverage
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.weight(1f)) {
+            Label("Signal strength · ${guide.strength}")
+            Heading(if (multiple == null) "No suggestion" else "Suggestion · ${multiple}×", 18)
+        }
+        if (multiple != null && onUse != null) Action("Use ${multiple}×", bright = false, onClick = onUse)
+    }
+    Gap(4.dp)
+    Text(guide.reason, color = PaperWhite, fontSize = 13.sp, lineHeight = 18.sp)
+    if (multiple != null) {
+        guide.capText?.let { Text(it, color = PaperWhite, fontSize = 13.sp, lineHeight = 18.sp) }
+        Gap(4.dp)
+        Text("${guide.lossText} Losses can be higher.", color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
+        Text("Based on $10 with no position. Your account or size may lower limits.",
+            color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
+    }
+}
 
 @Composable
 internal fun Scorecard(score: Score?) {

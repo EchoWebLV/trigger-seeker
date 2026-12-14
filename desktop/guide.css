@@ -1,0 +1,113 @@
+.guideBasis {
+  display: block;
+  margin-top: 3px;
+}
+.scanCard .ta {
+  flex: 0 0 auto;
+}
+.scanCard > :is(.compactScore, .sub) {
+  margin-top: auto;
+}
+.scanGrid .scanCard > .perpReview {
+  margin-top: 0;
+  min-height: 40px;
+}
+.guideUnavailable {
+  padding: 11px 12px;
+  border: 1px dashed #ffffff24;
+  border-radius: 12px;
+}
+.leverageGuide {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+  padding: 11px 12px;
+  border: 1px solid #ffffff21;
+  border-radius: 12px;
+  background: #0004;
+  color: #b6b6b6;
+  font-size: 12px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.tradeForm .leverageGuide {
+  background: #191919;
+  margin-bottom: 12px;
+}
+.guideTitle,
+.guideTitle strong,
+.guideStrength {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.guideTitle {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  margin-bottom: 2px;
+}
+.guideTitle strong {
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 560;
+}
+.guideTitle strong b {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: #333;
+  font: 600 14px/1.35 var(--mono);
+}
+.guideStrength,
+.guideLimit,
+.leverageGuide b {
+  color: #ebebeb;
+  font-weight: 540;
+}
+.guideStrength > span {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+}
+.guideStrength i {
+  background: #484848;
+  width: 3px;
+  height: 5px;
+  border-radius: 1px;
+}
+.guideStrength i:nth-child(2) {
+  height: 8px;
+}
+.guideStrength i:nth-child(3) {
+  height: 11px;
+}
+.guideStrength i:nth-child(4) {
+  height: 14px;
+}
+.guideStrength i[data-lit='true'] {
+  background: currentColor;
+}
+.guideTitle button {
+  margin-left: auto;
+  min-height: 35px;
+  padding: 6px 13px;
+  font-size: 13px;
+  font-weight: 600;
+  border: 1px solid #666;
+  background: #303030;
+  color: white;
+  white-space: nowrap;
+}
+.guideTitle button:enabled:hover {
+  background: #444;
+}
+.guideTitle button:disabled {
+  opacity: 1;
+  color: #c9c9c9;
+  border-color: #444;
+  background: transparent;
+}
+@media (max-width: 355px) {
+  .guideTitle button {
+    width: 100%;
+  }
+}

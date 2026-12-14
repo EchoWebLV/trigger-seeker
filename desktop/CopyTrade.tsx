@@ -23,7 +23,6 @@ import {
 import { tone } from './Art'
 import { categoryOf, liveRestriction, ownershipLabel, referenceAsset } from './markets'
 import { currentSource, currentSpot, type CopyFeed, type CopyItem } from './copy'
-import { PerpReview } from './PerpReview'
 
 function elapsed(when: number) {
   const label = age(when)
@@ -140,8 +139,10 @@ export function CopyTrade({ market, session, stale, paused, send, notify, review
     <section className="copyFeed" aria-label="Copy trade positions">
       <h2>Copy a {symbol} trade</h2>
       <p className="copyGuide">
-        <b className="side Long">Long</b> expects a rise. <b className="side Short">Short</b> expects a fall.
-        Try a one-time simulation without funds. Choose your own amount and close it in Positions.
+        <b className="side Long">Long</b> expects a rise. <b className="side Short">Short</b> expects a fall.{' '}
+        {restriction
+          ? 'Choose your own size for a one-time simulation.'
+          : 'Review a one-time Phoenix trade at your own size. You can also choose paper in the ticket.'}
       </p>
       {tokenized && (
         <p className="copyGuide">
@@ -270,18 +271,6 @@ export function CopyTrade({ market, session, stale, paused, send, notify, review
                   {item.thesis}
                 </p>
               )}
-              {!restriction && (
-                <PerpReview
-                  market={market}
-                  side={item.side}
-                  disabled={!fresh || !spotReady || !!watching}
-                  review={() => {
-                    if (currentSource(item, symbol) && currentSpot(market) && navigator.onLine)
-                      review(item, 'phoenix')
-                    else refresh()
-                  }}
-                />
-              )}
               <div className="copyActions">
                 <button
                   className="secondary"
@@ -293,10 +282,11 @@ export function CopyTrade({ market, session, stale, paused, send, notify, review
                   {watching === item.id ? 'Saving…' : item.following ? 'Stop watching' : 'Watch exit'}
                 </button>
                 <button
-                  className="primary"
+                  className={restriction ? 'primary' : 'primary phoenixReview'}
                   disabled={!fresh || !spotReady || !!watching}
                   onClick={() => {
-                    if (currentSource(item, symbol) && currentSpot(market) && navigator.onLine) review(item)
+                    if (currentSource(item, symbol) && currentSpot(market) && navigator.onLine)
+                      review(item, restriction ? 'paper' : 'phoenix')
                     else refresh()
                   }}
                 >

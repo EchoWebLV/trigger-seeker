@@ -89,6 +89,10 @@ try {
   assert.equal((await page.request.get(origin + '/api/exposure/SOL')).status(), 401)
   await goto('/')
   await button('Trade SOL').click()
+  await ready(true)
+  assert.equal(await amount.inputValue(), '10')
+  await shot('phoenix')
+  await button('Paper trade').click()
   await ready(false)
   await amount.fill('25')
   const limit = maxSizingLeverage(
@@ -172,6 +176,7 @@ try {
     })
     for (const index of receipts.keys()) {
       await button('Trade SOL').click()
+      await button('Paper trade').click()
       await ready(false)
       await button('Increase leverage').click()
       await button('Open paper long').click()
@@ -213,11 +218,11 @@ try {
   const news = page.locator('.newsStory:has(.phoenixReview)').first()
   if (await news.count()) {
     assert.match(await news.locator('.newsDisclosure').innerText(), /1×/)
-    await page.getByLabel('Paper size', { exact: true }).selectOption('10')
+    await page.getByLabel('Order size', { exact: true }).selectOption('25')
     await shot('news')
     await news.locator('.phoenixReview').click()
     await ready(true)
-    assert.equal(await amount.inputValue(), '10')
+    assert.equal(await amount.inputValue(), '25')
     await close()
     console.log('PASS News to Phoenix review keeps selected amount at 1×')
   } else console.log('No active News setup on this run.')

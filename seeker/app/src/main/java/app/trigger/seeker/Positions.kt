@@ -95,6 +95,9 @@ fun PositionsScreen(model: TriggerModel, room: Room) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = Pad, vertical = 12.dp)) {
         item {
             MarketTitle(model, "Positions")
+            LinkRow("Phoenix account", if (model.funds?.pending == true) "Check transaction"
+                else "Deposit USDC, close live positions and withdraw", IconArt.Wallet) { model.openFunds() }
+            Rule()
             Spacer(Modifier.height(14.dp))
             Body(if (room.market.tokenized) "Paper trades simulate tokenized reference prices. Phoenix positions are perpetual contracts. Neither gives ownership of the underlying asset."
                 else "Shared by Trigger participants. Paper trades are simulations. Phoenix positions reflect the latest sync.")
@@ -105,7 +108,7 @@ fun PositionsScreen(model: TriggerModel, room: Room) {
         }
         if (positions.isEmpty()) item {
             Empty(when (filter) {
-                "Open" -> "No open positions"
+                "Open" -> "No shared open positions"
                 "Closed" -> "No closed positions"
                 else -> "No positions shared"
             }, "Paper trade at the current ${quoteName(model.symbol).lowercase()} price or share a verified Phoenix position.", IconArt.Positions)
@@ -234,7 +237,8 @@ fun PositionScreen(model: TriggerModel, position: Position) {
                 Modifier.fillMaxWidth(), enabled = canClose && !model.busy) { close = true }
         }
         if (owner && !p.paper) {
-            Action("Manage on Phoenix", Modifier.fillMaxWidth(), icon = IconArt.UpRight) { context.browse(phoenixUrl(p.symbol)) }
+            Action("Manage live positions", Modifier.fillMaxWidth(), icon = IconArt.Wallet) { model.openFunds() }
+            LinkRow("View orders on Phoenix", art = IconArt.UpRight) { context.browse(phoenixUrl(p.symbol)) }
             Gap(12.dp)
             SyncAction(model, p.symbol)
         }
