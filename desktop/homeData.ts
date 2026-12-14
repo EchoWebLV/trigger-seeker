@@ -28,6 +28,7 @@ export type HomeCoin = {
 export type Snapshot = { updated: number; partial: string[]; coins: HomeCoin[] }
 export type Kind = 'whales' | 'news' | 'setups'
 export type Satellite = { kind: Kind; label: string; id: string; description: string }
+export type SatelliteOrder = (Pick<Satellite, 'kind' | 'id' | 'label'> | undefined)[]
 export type Circle = { x: number; y: number; r: number }
 export type Cluster = Circle & { moons: Circle[] }
 const validText = (s: string) => typeof s === 'string' && !!s.trim()
@@ -139,8 +140,30 @@ export function satellites(c: HomeCoin): Satellite[] {
   return signals
 }
 
+// Keep positions, never signal data. Reserve the actual surviving records before
+// assigning replacements or new arrivals, even when there are fewer slots than signals.
+export function satelliteSlots(signals: Satellite[], capacity: number, previous: SatelliteOrder = []) {
+  const slots = Array<Satellite | undefined>(capacity).fill(undefined)
+  const waiting = signals.slice()
+  for (const match of ['id', 'label', 'kind'] as const) {
+    for (let i = 0; i < capacity; i++) {
+      const prior = previous[i]
+      if (!prior || slots[i]) continue
+      const index = waiting.findIndex((s) => s.kind === prior.kind && s[match] === prior[match])
+      if (index >= 0) slots[i] = waiting.splice(index, 1)[0]
+    }
+  }
+  for (let i = 0; i < capacity && waiting.length; i++) slots[i] ??= waiting.shift()
+  return slots
+}
+
 export function stableOrder(previous: string[], symbols: string[]) {
-  return [...previous.filter((s) => symbols.includes(s)), ...symbols.filter((s) => !previous.includes(s))]
+  // Reserve a missing ticker's place until it returns or a new ticker needs it.
+  // This remembers only the symbol. A missing quote never renders a control.
+  if (!symbols.length) return []
+  const arrivals = symbols.filter((s) => !previous.includes(s))
+  const slots = previous.map((s) => (symbols.includes(s) ? s : (arrivals.shift() ?? s)))
+  return [...slots, ...arrivals]
 }
 
 const wide = [

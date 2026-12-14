@@ -374,3 +374,227 @@ test('the watch monitor honors a recorded Phoenix close without needing discover
   assert.equal(store.inbox(viewer.id, 0)[0].copyExit, true)
   assert.deepEqual(await list(), [])
 })
+
+async function homeWhale(t) {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
+  const f = setup(t)
+  f.state.item = { ...f.state.item, symbol: 'XRP', size: 250, usd: 25000 }
+  const visible = () => f.service.observations(25000).items
+  await f.service.scan('XRP')
+  const id = visible()[0].id
+  const refresh = () => f.service.refreshHomePositions([id])
+  return { ...f, visible, refresh, id }
+}
+
+test('direct Home observations outlast scan expiry and hourly cleanup without refreshing Copy Trade', async (t) => {
+  const { service, state, sources, store, visible, id, refresh } = await homeWhale(t)
+  const initial = Date.now()
+  let checks = 0
+  sources.lookup = async (item, review) => {
+    assert.equal(review, false)
+    assert.equal(item.observed, Date.now() - 60000)
+    checks++
+    return { ...item, usd: item.usd + 1, observed: Date.now() }
+  }
+  t.mock.timers.tick(59999)
+  await refresh()
+  assert.equal(checks, 0)
+  t.mock.timers.tick(1)
+  for (let i = 1; i <= 63; i++) {
+    await Promise.all([refresh(), refresh(), refresh()])
+    assert.equal(checks, i)
+    assert.deepEqual(visible(), [
+      { symbol: 'XRP', id, side: 'Long', venue: 'Phoenix', usd: 25000 + i, observed: Date.now() },
+    ])
+    if (i === 2) {
+      assert.equal(service.observations(25000).coverage.has('XRP'), false)
+      assert.equal(store.one('SELECT observed FROM copy_source WHERE version=?', id).observed, initial)
+      await assert.rejects(service.verify({ symbol: 'XRP', side: 'Long', copyId: id }), { status: 409 })
+    }
+    if (i === 61) {
+      state.missing = true
+      await service.scan('SOL')
+      assert.equal(store.one('SELECT version FROM copy_source WHERE version=?', id), undefined)
+    }
+    t.mock.timers.tick(60000)
+  }
+  t.mock.timers.tick(60000)
+  await refresh()
+  assert.equal(checks, 63)
+  assert.deepEqual(visible(), [])
+})
+
+test('Home suppresses failed, closed, changed and invalid renewals without touching watches', async (t) => {
+  const { state, store, service, sources, visible, viewer, refresh, id } = await homeWhale(t)
+  service.watch(viewer, { symbol: 'XRP', copyId: id, enable: true })
+  for (const change of [
+    null,
+    new Error('offline'),
+    { side: 'Short' },
+    { origin: 'other' },
+    { opened: Date.now() },
+    { wallet: 'B'.repeat(44) },
+    { size: 251 },
+    { entry: 110 },
+    { usd: 24999 },
+    { observed: Date.now() },
+  ]) {
+    state.item.observed = Date.now()
+    await service.scan('XRP')
+    assert.equal(visible()[0].id, id)
+    t.mock.timers.tick(60000)
+    let checks = 0
+    sources.lookup = async (item) => {
+      checks++
+      if (change instanceof Error) throw change
+      return change && { ...item, observed: Date.now(), ...change }
+    }
+    await refresh()
+    assert.deepEqual(visible(), [])
+    t.mock.timers.tick(15000)
+    await refresh()
+    assert.equal(checks, 1)
+    assert.equal(store.one('SELECT version FROM copy_source').version, id)
+    assert.equal(store.all('SELECT * FROM copy_watch').length, 1)
+    assert.deepEqual(store.inbox(viewer.id, 0), [])
+  }
+})
+
+test('late Home reads cannot overwrite a more recent scan, changed version or confirmed exit', async (t) => {
+  const { state, service, sources, visible, refresh, id } = await homeWhale(t)
+  for (const next of ['empty', 'newer', 'changed']) {
+    state.missing = false
+    state.item.observed = Date.now()
+    await service.scan('XRP')
+    t.mock.timers.tick(60000)
+    const late = Promise.withResolvers()
+    sources.lookup = () => late.promise
+    const pending = refresh()
+    const old = { ...state.item, observed: Date.now(), usd: 90000 }
+    t.mock.timers.tick(1)
+    state.item.observed = Date.now()
+    if (next === 'changed') {
+      sources.lookup = async () => ({ ...state.item, size: 300 })
+      await assert.rejects(service.verify({ symbol: 'XRP', side: 'Long', copyId: id }), { status: 409 })
+    } else {
+      state.missing = next === 'empty'
+      await service.scan('XRP')
+    }
+    late.resolve(old)
+    await pending
+    assert.deepEqual(
+      visible().map((w) => w.usd),
+      next === 'newer' ? [25000] : [],
+    )
+    t.mock.timers.tick(21000)
+  }
+  state.item.observed = Date.now()
+  await service.scan('XRP')
+  const nextId = visible()[0].id
+  assert.notEqual(nextId, id)
+  t.mock.timers.tick(60000)
+  sources.lookup = async (item) => ({ ...item, observed: Date.now() })
+  await service.refreshHomePositions([nextId])
+  sources.lookup = async () => null
+  await assert.rejects(service.verify({ symbol: 'XRP', side: 'Long', copyId: nextId }), { status: 409 })
+  assert.deepEqual(visible(), [])
+})
+
+test('Home bounds checks per venue and shares only requested versions across viewers', async (t) => {
+  const { state, service, sources, visible } = await homeWhale(t)
+  t.mock.timers.tick(21000)
+  const items = Array.from({ length: 18 }, (_, i) => ({
+    ...state.item,
+    venue: i < 6 ? 'Phoenix' : 'Hyperliquid',
+    wallet: i < 6 ? state.item.wallet : '0x' + i.toString(16).padStart(40, '0'),
+    origin: String(i),
+    observed: Date.now() - i,
+    usd: i === 0 ? 24999 : 30000,
+  }))
+  sources.scan = async () => ({ items, unavailable: [] })
+  await service.scan('XRP')
+  t.mock.timers.tick(60000)
+  const ids = service.observations(0).items.map((w) => w.id)
+  const hidden = visible().find((w) => w.observed === Date.now() - 60017).id
+  const selected = ids.filter((id) => id !== hidden)
+  const calls = []
+  const gate = Promise.withResolvers()
+  sources.lookup = async (item) => {
+    calls.push(Number(item.origin))
+    await gate.promise
+    return { ...item, observed: Date.now() }
+  }
+  const requests = Array.from({ length: 20 }, () => service.refreshHomePositions([...selected, ...selected]))
+  gate.resolve()
+  await Promise.all(requests)
+  assert.deepEqual(calls, [16, 15, 14, 13, 12, 11, 10, 9, 5, 4])
+  t.mock.timers.tick(14999)
+  await service.refreshHomePositions(ids)
+  assert.equal(calls.length, 10)
+  t.mock.timers.tick(1)
+  await service.refreshHomePositions(selected)
+  assert.deepEqual(calls.slice(10), [8, 7, 6, 3, 2])
+  t.mock.timers.tick(15000)
+  await service.refreshHomePositions(selected)
+  assert.deepEqual(calls.slice(15), [1])
+})
+
+for (const check of ['smaller value', 'new size', 'flat', 'outage', 'same terms']) {
+  test('Home ignores a pre-check discovery after a direct read with ' + check, async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
+    const { state, service, sources } = setup(t)
+    const start = Date.now()
+    const wallet = '0x' + 'a'.repeat(40)
+    const position = (seconds, side = 'Long') => ({
+      ...state.item,
+      venue: 'Hyperliquid',
+      wallet,
+      symbol: 'XRP',
+      origin: [wallet, 'XRP', side].join(':'),
+      side,
+      usd: 40000,
+      entry: 100,
+      size: 400,
+      opened: 0,
+      observed: start + seconds * 1000,
+    })
+    state.item = position(0)
+    const visible = () => service.observations(25000).items
+    await service.scan('XRP')
+    const { id } = visible()[0]
+    t.mock.timers.tick(60000)
+    sources.lookup = async () => {
+      if (check === 'flat') return null
+      if (check === 'outage') throw Error('unavailable')
+      return {
+        ...position(60),
+        usd: check === 'smaller value' ? 24000 : 35000,
+        size: check === 'new size' ? 350 : 400,
+      }
+    }
+    await service.refreshHomePositions([id])
+    const expected =
+      check === 'same terms'
+        ? [{ id, symbol: 'XRP', side: 'Long', venue: 'Hyperliquid', usd: 35000, observed: start + 60000 }]
+        : []
+    assert.deepEqual(visible(), expected)
+    t.mock.timers.tick(1000)
+    state.item = position(40)
+    await service.scan('XRP')
+    assert.deepEqual(visible(), expected)
+    t.mock.timers.tick(21000)
+    state.missing = true
+    await service.scan('XRP')
+    assert.deepEqual(visible(), [])
+    t.mock.timers.tick(21000)
+    state.missing = false
+    state.item = { ...position(59, check === 'flat' ? 'Short' : 'Long'), size: 450 }
+    await service.scan('XRP')
+    assert.deepEqual(visible(), [])
+    t.mock.timers.tick(21000)
+    state.item = { ...position(124), size: 350 }
+    await service.scan('XRP')
+    assert.equal(visible()[0].observed, Date.now())
+    assert.notEqual(visible()[0].id, id)
+  })
+}

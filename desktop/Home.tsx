@@ -36,10 +36,12 @@ import {
   bubbleLayout,
   freshPulse,
   satellites,
+  satelliteSlots,
   stableOrder,
   type HomeCoin,
   type Kind,
   type Satellite,
+  type SatelliteOrder,
   type Snapshot,
   type Cluster,
 } from './homeData'
@@ -394,7 +396,7 @@ function Detail({
                 ordered(c.setups).map((p) => (
                   <button
                     className="pulsePlan"
-                    key={p.signalId}
+                    key={JSON.stringify([p.signalId, p.side, p.entry, p.stop, p.target])}
                     disabled={a.busy}
                     onClick={() => a.review(s, p)}
                     aria-label={'Review ' + s + ' ' + p.name + ' ' + p.side + ' setup'}
@@ -513,11 +515,27 @@ function ClusterView({
   onPick: (f: Focus) => void
 }) {
   const active = focus?.symbol === c.symbol
-  const signals = satellites(c)
-    .filter((s) => filter === 'all' || s.kind === filter)
-    .slice(0, slot.moons.length)
+  const [orders, remember] = useState<Partial<Record<Filter, SatelliteOrder>>>({})
+  const previous = orders[filter]
+  const signals = satelliteSlots(
+    satellites(c).filter((s) => filter === 'all' || s.kind === filter),
+    slot.moons.length,
+    previous ?? orders.all,
+  )
+  useLayoutEffect(() => {
+    if (
+      previous?.length === signals.length &&
+      signals.every(
+        (s, i) =>
+          s?.id === previous[i]?.id && s?.kind === previous[i]?.kind && s?.label === previous[i]?.label,
+      )
+    )
+      return
+    const order = signals.map((s) => s && { id: s.id, kind: s.kind, label: s.label })
+    remember((all) => ({ ...all, [filter]: order }))
+  }, [signals, filter, previous])
   const d = slot.r * 2
-  const muted = filter !== 'all' && !signals.length && !active
+  const muted = filter !== 'all' && !signals.some(Boolean) && !active
   const vars = {
     left: slot.x,
     top: slot.y,
@@ -550,17 +568,20 @@ function ClusterView({
             {move(c)}
           </span>
         </button>
-        {signals.map((s, i) => (
-          <SignalBubble
-            key={s.kind + s.id}
-            s={s}
-            slot={slot}
-            co={c}
-            index={i}
-            onPick={onPick}
-            focus={focus}
-          />
-        ))}
+        {signals.map(
+          (s, i) =>
+            s && (
+              <SignalBubble
+                key={s.kind + ':' + s.label + ':' + s.id}
+                s={s}
+                slot={slot}
+                co={c}
+                index={i}
+                onPick={onPick}
+                focus={focus}
+              />
+            ),
+        )}
       </div>
     </div>
   )
@@ -673,7 +694,7 @@ function PulseList({
               {signals.length ? (
                 signals.map((s) => (
                   <button
-                    key={s.kind + s.id}
+                    key={s.kind + ':' + s.label + ':' + s.id}
                     title={s.description}
                     data-tone={signalTone(s.label)}
                     aria-label={c.symbol + ' ' + label[s.kind] + ', ' + s.label}
@@ -774,28 +795,41 @@ export function HomePage(props: HomeProps) {
     arrange((prev) => (prev.join(',') === keyOrder ? prev : keyOrder ? keyOrder.split(',') : []))
     if (sorted) reset(undefined)
   }, [keyOrder, sorted])
-  const coins = displayed.map((s) => quotes.find((c) => c.symbol === s)!)
+  const slots = displayed.map((s) => quotes.find((c) => c.symbol === s))
+  const coins = slots.filter((coin) => coin !== undefined)
   const perPage = size.w >= 710 && size.h >= 420 ? 10 : 5
-  const pages = Math.max(1, Math.ceil(coins.length / perPage))
+  // Page and list counts include live quotes only. The map keeps each slot's
+  // original index even when its neighbor expires.
+  const groups = []
+  for (let i = 0; i < slots.length; i += perPage) {
+    const group = slots.slice(i, i + perPage)
+    if (group.some(Boolean)) groups.push(group)
+  }
+  const pages = Math.max(1, groups.length)
   const selectedIndex = coins.findIndex((c) => c.symbol === chosen?.symbol)
-  const activePage = selectedIndex < 0 ? Math.min(page, pages - 1) : Math.floor(selectedIndex / perPage)
-  const first = activePage * perPage
-  const visible = coins.slice(first, first + perPage)
-  const active = selectedIndex < 0 ? visible[0] : coins[selectedIndex]
+  const activePage =
+    selectedIndex < 0
+      ? Math.min(page, pages - 1)
+      : groups.findIndex((group) => group.includes(coins[selectedIndex]))
+  const visible = groups[activePage] ?? []
+  const lead = visible.find((coin) => coin !== undefined)
+  const first = lead ? coins.indexOf(lead) : 0
+  const active = selectedIndex < 0 ? lead : coins[selectedIndex]
   const focus = active && (selectedIndex < 0 ? { symbol: active.symbol } : chosen!)
   useLayoutEffect(() => {
+    if (page >= pages) go(pages - 1)
     if (chosen && selectedIndex < 0) {
       openSheet(false)
       setChosen(undefined)
       onIntentChange?.()
     }
-  }, [chosen, selectedIndex, onIntentChange])
+  }, [chosen, selectedIndex, onIntentChange, page, pages])
   const layout = useMemo(
-    () => (size.w && size.h ? bubbleLayout(size.w, size.h, visible.length) : []),
-    [size.w, size.h, visible.length],
+    () => (size.w && size.h ? bubbleLayout(size.w, size.h, perPage) : []),
+    [size.w, size.h, perPage],
   )
   const lastIntent = useRef<string>('')
-  const binding = active && JSON.stringify([active.symbol, active.setups])
+  const binding = active ? JSON.stringify([active.symbol, active.setups]) : ''
   useLayoutEffect(() => {
     if (lastIntent.current !== binding) onIntentChange?.()
     lastIntent.current = binding
@@ -931,6 +965,7 @@ export function HomePage(props: HomeProps) {
           ) : (
             visible.map(
               (c, i) =>
+                c &&
                 layout[i] && (
                   <ClusterView
                     key={c.symbol}
@@ -959,7 +994,8 @@ export function HomePage(props: HomeProps) {
                 <ChevronLeft />
               </button>
               <span aria-live="polite">
-                {coins.length ? first + 1 : 0}–{first + visible.length} <small>of</small> {coins.length}
+                {coins.length ? first + 1 : 0}–{first + visible.filter(Boolean).length} <small>of</small>{' '}
+                {coins.length}
               </span>
               <button
                 type="button"

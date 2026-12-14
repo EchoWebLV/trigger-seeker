@@ -1,6 +1,6 @@
 import { coinSymbols } from './markets.js'
 import { freshQuote, freshSnapshot } from './freshness.js'
-import { articleLink } from './news.js'
+import { articleLink, homeNewsLead } from './news.js'
 import { scanner } from './signals.js'
 import { setupId } from './social.js'
 
@@ -63,12 +63,13 @@ function positions(coin, items, now) {
   coin.whales.sort((a, b) => b.usd - a.usd || a.id.localeCompare(b.id))
 }
 
-function stories(coin, feeds, now) {
+function stories(symbol, feeds, now) {
   const titles = new Set()
+  const rows = new Map()
   for (const feed of feeds) {
     if (!newsFeed(feed)) continue
     for (const row of feed.items) {
-      if (!row || row.cached !== false || !Array.isArray(row.symbols) || !row.symbols.includes(coin.symbol))
+      if (!row || row.cached !== false || !Array.isArray(row.symbols) || !row.symbols.includes(symbol))
         continue
       const { id, kind, title, source, url, at } = row
       const provider = kind === 'news' ? 'CoinGecko news' : kind === 'insight' ? 'CoinGecko AI' : ''
@@ -89,16 +90,21 @@ function stories(coin, feeds, now) {
         !Array.isArray(row.reads)
       )
         continue
-      const reads = row.reads.filter((r) => r?.symbol === coin.symbol)
+      const reads = row.reads.filter((r) => r?.symbol === symbol)
       const tone = reads[0]?.tone
       if (reads.length !== 1 || !['Bullish', 'Bearish', 'Mixed'].includes(tone)) continue
-      if (titles.has(title.toLowerCase()) || coin.news.some((item) => item.id === id)) continue
+      // The same story can be independently revalidated in a ticker feed.
+      // Prefer that complete fresh row over an older global copy.
+      const expiresAt = Math.min(at + day, row.expiresAt)
+      const prior = rows.get(id)
+      if (prior ? prior.expiresAt >= expiresAt : titles.has(title.toLowerCase())) continue
       titles.add(title.toLowerCase())
-      coin.news.push({ id, kind, tone, title, source, url, at, expiresAt: Math.min(at + day, row.expiresAt) })
+      rows.set(id, { id, kind, tone, title, source, url, at, expiresAt })
     }
   }
-  coin.news.sort((a, b) => Number(a.tone === 'Mixed') - Number(b.tone === 'Mixed') || b.at - a.at)
-  coin.news = coin.news.slice(0, 4)
+  return [...rows.values()]
+    .sort((a, b) => Number(a.tone === 'Mixed') - Number(b.tone === 'Mixed') || b.at - a.at)
+    .slice(0, 4)
 }
 
 function plans(coin, items, active, now) {
@@ -162,7 +168,81 @@ export function createHome({ feed, news, opportunities, activeSignals, copy, now
   let nextNews = 0,
     nextBatch = 0,
     busy = false
-  const scans = []
+  const scans = [],
+    setupStarts = []
+
+  async function headlinesFor(slot, symbol) {
+    try {
+      return await news.headlines(symbol)
+    } catch {
+      // Transport failures leave the original, independently expiring rows.
+      // A successful empty response always replaces them.
+      return slot.value
+    }
+  }
+
+  function scanSetups(batchAt) {
+    const at = now()
+    while (setupStarts.length && at - setupStarts[0] >= minute) setupStarts.shift()
+    if (setups.pending || setupStarts.length >= 2) return
+    // On first visit the shared quote can already be nearly 55 seconds old.
+    // A genuinely newer batch may spend the second scan in this minute early.
+    if (freshSnapshot(batchAt, at) && batchAt - setups.value?.updated >= 55000 && batchAt !== setups.batch)
+      setups.next = at
+    if (at < setups.next) return
+    setupStarts.push(at)
+    setups.batch = batchAt
+    refresh(setups, at, 30000, opportunities)
+  }
+
+  async function expandNews() {
+    // If a poll arrives just ahead of its slot, wait in the background
+    // instead of losing an entire 15-second turn. Never queue a second page.
+    const wait = nextNews - now()
+    if (wait > 1000) return
+    if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait))
+    const at = now()
+    const global = headlines.value
+    if (
+      at < nextNews ||
+      !newsFeed(global) ||
+      global.unavailable.includes('CoinGecko news') ||
+      global.cached.includes('CoinGecko news')
+    )
+      return
+    const due = []
+    for (const { symbol } of ranked(quotes.value?.markets, at)) {
+      if (!scoped.has(symbol)) scoped.set(symbol, { first: at })
+      const slot = scoped.get(symbol)
+      if (slot.pending || at < slot.next) continue
+      // A coin can gain global coverage after its first scoped request.
+      // Spend the next slot where a missing update would remove a bubble.
+      const covered = stories(symbol, [global], at)
+      if (
+        covered.length &&
+        stories(symbol, [slot.value], at).every((n) => covered.some((g) => g.id === n.id))
+      )
+        continue
+      due.push({ symbol, slot, deadline: slot.next ?? slot.first + 5 * minute, covered: !!covered.length })
+    }
+    if (!due.length) return
+    const { symbol, slot } = due.sort(
+      (a, b) => Number(a.covered) - Number(b.covered) || a.deadline - b.deadline,
+    )[0]
+    nextNews = at + 15000
+    refresh(slot, at, minute, async () => {
+      const feed = await headlinesFor(slot, symbol)
+      if (newsFeed(feed) && !feed.cached.length && !feed.unavailable.length) {
+        const deadlines = feed.items.map((row) => row?.expiresAt).filter(timestamp)
+        const deadline = deadlines.length ? Math.min(...deadlines) : feed.refreshAt
+        if (timestamp(deadline) && deadline > now()) {
+          slot.next = deadlines.length && deadline - homeNewsLead > now() ? deadline - homeNewsLead : deadline
+        } else if (!deadlines.length) slot.next = now() + 5 * minute
+      }
+      return feed
+    })
+    return slot.pending
+  }
 
   // One short queue per foreground tick. Six full discoveries per rolling
   // minute cost at most 84 Phoenix, 24 Solana and 246 Hyperliquid units.
@@ -195,24 +275,27 @@ export function createHome({ feed, news, opportunities, activeSignals, copy, now
 
   async function snapshot() {
     const start = now()
-    const scanSetups = () => refresh(setups, now(), 30000, opportunities)
     refresh(quotes, start, 5000, async () => {
       const batch = await feed.crypto()
       const scan = setups.value
-      if (!scan?.total || scan.scanned !== scan.total || scan.updated !== batch.updated) scanSetups()
+      if (!scan?.total || scan.scanned !== scan.total || scan.updated !== batch.updated)
+        scanSetups(batch.updated)
       return batch
     })
-    refresh(headlines, start, 15000, () => news.headlines())
+    refresh(headlines, start, 15000, () => headlinesFor(headlines))
     // Start cold reads in parallel. Recheck even a complete scan after a
     // minute if the quote provider keeps returning the same batch.
     if (!quotes.value || start >= setups.next + 30000) scanSetups()
     if (quotes.pending && !ranked(quotes.value?.markets, start).length) await quotes.pending
     // A cached scan usually finishes within this same request. Slow work
-    // stays shared in the background, with one time budget for both reads.
-    if (quotes.pending || setups.pending) {
+    // stays shared in the background, with one time budget across sources.
+    if (quotes.pending || setups.pending || headlines.pending || start >= nextNews - 1000) {
       let timer
       await Promise.race([
-        Promise.resolve(quotes.pending).then(() => setups.pending),
+        Promise.all([
+          Promise.resolve(quotes.pending).then(() => setups.pending),
+          Promise.all([quotes.pending, headlines.pending]).then(expandNews),
+        ]),
         new Promise((resolve) => {
           timer = setTimeout(resolve, 75)
         }),
@@ -270,32 +353,21 @@ export function createHome({ feed, news, opportunities, activeSignals, copy, now
     )
       partial.push('setups')
 
-    // Expand sparse global coverage one ticker at a time. Never start a
-    // second batch on a client's quick follow-up or while nobody is here.
-    if (
-      global &&
-      !global.unavailable.includes('CoinGecko news') &&
-      !global.cached.includes('CoinGecko news') &&
-      updated >= nextNews
-    ) {
-      const due = (s) => scoped.get(s)?.next || 0
-      const symbol = symbols.filter((s) => updated >= due(s)).sort((a, b) => due(a) - due(b))[0]
-      if (symbol) {
-        nextNews = updated + 15000
-        const slot = scoped.get(symbol) || {}
-        scoped.set(symbol, slot)
-        refresh(slot, updated, 5 * minute, async () => {
-          const value = await news.headlines(symbol)
-          slot.next = now() + 5 * minute
-          return value
-        })
-      }
-    }
     for (const coin of coins) {
       positions(coin, items, updated)
-      stories(coin, [global, scoped.get(coin.symbol)?.value], updated)
+      coin.news = stories(coin.symbol, [global, scoped.get(coin.symbol)?.value], updated)
       if (active) plans(coin, scan.items, active, updated)
     }
+    // A broad scan of the smaller markets takes longer than the two-minute
+    // observation lifetime. Recheck just their displayed positions in the
+    // background. These reads cannot delay a quote or authorize a copy.
+    const renewalIds = coins
+      .filter((coin) => !liquid.includes(coin.symbol))
+      .flatMap((coin) => coin.whales.map((w) => w.id))
+    if (renewalIds.length && copy.refreshHomePositions)
+      void copy.refreshHomePositions(renewalIds).catch(() => {
+        // The last verified observation still has its original deadline.
+      })
     return { updated, partial, coins }
   }
   let pending

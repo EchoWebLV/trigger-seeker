@@ -5,7 +5,8 @@ import { check, id, validSymbol } from './social.js'
 
 const hour = 3600000,
   maxAge = 120000,
-  confirmationWindow = 45000
+  confirmationWindow = 45000,
+  homeWhaleUsd = 25000
 const venues = ['Phoenix', 'Hyperliquid']
 const positive = (x) => Number.isFinite(x) && x > 0
 const fresh = (x) => positive(x) && Date.now() - x < maxAge && x <= Date.now() + 5000
@@ -98,6 +99,13 @@ export function copyService(store, feed, sources) {
   const pending = new Map(),
     scans = new Map(),
     confirmations = new Map()
+  // Only the latest discovery per symbol can seed this public sample. A
+  // direct Home read never updates the Copy Trade record or its review age.
+  const home = new Map()
+  // Keep the last direct observation even when a wallet drops out of the
+  // sample. Hyperliquid has one net position across both sides per coin.
+  const homeFloor = new Map()
+  const homeKey = (src, k) => (src.venue === 'Hyperliquid' ? src.symbol + ':' + src.wallet.toLowerCase() : k)
   const byKey = (k) => store.one('SELECT * FROM copy_source WHERE key=?', k)
   // Only direct evidence can retire a position. Falling out of a sample is inconclusive.
   function exitEvidence(src) {
@@ -161,6 +169,9 @@ export function copyService(store, feed, sources) {
       label,
       prior?.checked || 0,
     )
+    const sample = home.get(k)
+    if (sample && sample.id !== version) home.delete(k)
+    else if (sample && src.observed > sample.source.observed) home.set(k, { id: version, source: { ...src } })
     return byKey(k)
   }
   async function scan(symbol) {
@@ -170,6 +181,7 @@ export function copyService(store, feed, sources) {
     if (pending.has(symbol)) return pending.get(symbol)
     const work = (async () => {
       for (const [k, at] of closedAt) if (at + maxAge < Date.now()) closedAt.delete(k)
+      for (const [k, at] of homeFloor) if (!fresh(at)) homeFloor.delete(k)
       let result
       try {
         result = await sources.scan(symbol)
@@ -177,19 +189,27 @@ export function copyService(store, feed, sources) {
         result = { unavailable: venues, items: [] }
       }
       const unavailable = venues.filter((v) => result.unavailable?.includes(v))
-      const versions = new Set()
+      const sample = new Map()
       store.transaction(() => {
         for (const item of result.items.slice(0, 40)) {
           if (!validRaw(item, symbol) || unavailable.includes(item.venue)) continue
           const row = remember(item)
-          if (row && row.observed === item.observed) versions.add(row.version)
+          if (!row) continue
+          const floor = homeFloor.get(homeKey(item, row.key)) || 0
+          if (item.observed <= floor) {
+            const current = home.get(row.key)
+            if (current?.id === row.version && current.source.observed >= floor) sample.set(row.key, current)
+          } else if (row.observed === item.observed)
+            sample.set(row.key, { id: row.version, source: { ...item } })
         }
         store.exec(
           'DELETE FROM copy_source WHERE observed<? AND NOT EXISTS (SELECT 1 FROM copy_watch w WHERE w.key=copy_source.key)',
           Date.now() - hour,
         )
       })
-      const data = { unavailable, versions, at: Date.now() }
+      for (const [k, item] of home) if (item.source.symbol === symbol) home.delete(k)
+      for (const [k, item] of sample) home.set(k, item)
+      const data = { unavailable, at: Date.now() }
       scans.set(symbol, data)
       return data
     })()
@@ -200,24 +220,85 @@ export function copyService(store, feed, sources) {
       pending.delete(symbol)
     }
   }
-  // Only versions in the latest successful sample can appear on Home. A
-  // missing wallet, flat position or failed venue removes a bubble without
-  // retiring a watch. Only a separate confirmation can establish an exit.
+  // A renewed position is evidence for one wallet only. It never advances
+  // the age of the full market scan or delays the next discovery.
   function observations(minUsd) {
     const coverage = new Map([...scans].filter(([, scan]) => fresh(scan.at)))
     const items = []
-    for (const { symbol, version, raw } of store.all(
-      "SELECT symbol,version,raw FROM copy_source WHERE observed>? AND json_extract(raw,'$.usd')>=?",
-      Date.now() - maxAge,
-      minUsd,
-    )) {
-      if (!coverage.get(symbol)?.versions.has(version)) continue
-      const source = JSON.parse(raw)
-      if (!validRaw(source, symbol) || exitEvidence(source) != null) continue
-      const { side, venue, usd, observed } = source
-      items.push({ symbol, id: version, side, venue, usd, observed })
+    for (const [k, { id, source }] of home) {
+      const { symbol, side, venue, usd, observed } = source
+      if (
+        !fresh(observed) ||
+        observed < (homeFloor.get(homeKey(source, k)) || 0) ||
+        (usd >= minUsd && exitEvidence(source) != null)
+      )
+        home.delete(k)
+      else if (usd >= minUsd) items.push({ symbol, id, side, venue, usd, observed })
     }
     return { coverage, items }
+  }
+  async function renew(k, sample) {
+    const { id, source } = sample
+    const started = Date.now()
+    let next
+    try {
+      next = await sources.lookup(source, false)
+    } catch {
+      // Failed checks suppress Home only. They are never exit notifications.
+    }
+    const current =
+      validRaw(next, source.symbol) &&
+      keyFor(next) === k &&
+      Number.isSafeInteger(next.observed) &&
+      next.observed > source.observed &&
+      next.observed <= Date.now() &&
+      Date.now() - next.observed < confirmationWindow
+    // A flat or failed read has no provider timestamp. Require a later
+    // observation before showing that source again, even after an empty scan.
+    const key = homeKey(source, k)
+    homeFloor.set(key, Math.max(homeFloor.get(key) || 0, current ? next.observed : started))
+    // A newer scan, review or close supersedes this exact sample, including
+    // when the new scan returned the same version but a different mark.
+    if (home.get(k) !== sample) return
+    if (
+      !current ||
+      !sameTerms(source, next) ||
+      next.opened !== source.opened ||
+      next.usd < homeWhaleUsd ||
+      exitEvidence(next) != null
+    )
+      home.delete(k)
+    else home.set(k, { id, source: { ...next } })
+  }
+  let renewing,
+    nextRenewal = 0
+  async function refreshHomePositions(ids) {
+    const now = Date.now()
+    if (renewing) return renewing
+    if (!Array.isArray(ids) || !ids.length || now < nextRenewal) return
+    const wanted = new Set(ids)
+    // At most eight Phoenix and 32 Hyperliquid checks per rolling minute.
+    // Both use discovery capacity, leaving the review reserve untouched.
+    const slots = { Phoenix: 2, Hyperliquid: 8 }
+    const due = [...home]
+      .filter(
+        ([, { id, source }]) =>
+          wanted.has(id) &&
+          source.usd >= homeWhaleUsd &&
+          !assets[source.symbol] &&
+          now - source.observed >= 60000 &&
+          fresh(source.observed) &&
+          !pending.has(source.symbol) &&
+          exitEvidence(source) == null,
+      )
+      .sort((a, b) => a[1].source.observed - b[1].source.observed)
+      .filter(([, { source }]) => slots[source.venue]-- > 0)
+    if (!due.length) return
+    nextRenewal = now + 15000
+    renewing = Promise.allSettled(due.map(([k, sample]) => renew(k, sample))).finally(() => {
+      renewing = null
+    })
+    return renewing
   }
   function includeShared(symbol, market) {
     // Shared app positions stay discoverable even after falling out of the recent fills sample.
@@ -339,6 +420,7 @@ export function copyService(store, feed, sources) {
       }
       store.exec('DELETE FROM copy_watch WHERE key=?', row.key)
       store.exec('DELETE FROM copy_source WHERE key=?', row.key)
+      home.delete(row.key)
       closedAt.set(row.key, at)
     })
   }
@@ -432,5 +514,5 @@ export function copyService(store, feed, sources) {
       busy = false
     }
   }
-  return { list, verify, watch, paper, monitor, scan, observations }
+  return { list, verify, watch, paper, monitor, scan, observations, refreshHomePositions }
 }

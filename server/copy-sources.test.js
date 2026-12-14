@@ -272,3 +272,48 @@ test('Bound review fan-out and reject malformed origin, stale timestamps and rev
   await assert.rejects(lookup(px))
   await assert.rejects(lookup({ ...px, origin: '../invalid' }))
 })
+
+test('Home lookups leave concurrency reserved for explicit reviews at each venue', async () => {
+  const { scan, lookup } = setup()
+  const { items } = await scan('SOL')
+  for (const [item, cap] of [
+    [items[0], 20],
+    [items[1], 8],
+  ]) {
+    const results = await Promise.allSettled([
+      ...Array.from({ length: cap + 1 }, () => lookup(item, false)),
+      lookup(item),
+    ])
+    assert.equal(results.filter((r) => r.status === 'fulfilled').length, cap + 1)
+    assert.equal(results[cap].status, 'rejected')
+    assert.equal(results.at(-1).status, 'fulfilled')
+  }
+})
+
+test('both largest directions survive discovery rotation with five slots for new wallets', async () => {
+  const wallets = Array.from({ length: 9 }, (_, i) => '0x' + String(i).repeat(40))
+  let now = Date.now()
+  let recent = wallets.slice(0, 4)
+  const { scan } = createCopySources(
+    {},
+    {
+      now: () => now,
+      request: async (_, { body }) => {
+        if (!body) return Response.json({ data: [] })
+        const { type, user } = JSON.parse(body)
+        if (type === 'recentTrades') return Response.json([{ coin: 'XRP', sz: '1', px: '1', users: recent }])
+        const i = wallets.indexOf(user)
+        const position = { coin: 'XRP', szi: i === 3 ? '-5' : '5', entryPx: '10', positionValue: 99000 - i }
+        return Response.json({ time: now, assetPositions: [{ position }] })
+      },
+    },
+  )
+  await scan('XRP')
+  now += 21000
+  recent = wallets.slice(4)
+  const { items } = await scan('XRP')
+  assert.deepEqual(
+    items.map((item) => wallets.indexOf(item.wallet)),
+    [0, 1, 3, 4, 5, 6, 7, 8],
+  )
+})

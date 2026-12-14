@@ -5,7 +5,7 @@ import { chromium } from 'playwright'
 
 const site = 'http://127.0.0.1:8898'
 const symbols = ['BTC', 'SOL', 'ETH', 'HYPE', 'DOGE', 'SUI', 'LINK', 'JTO', 'AAVE', 'FARTCOIN', 'ZEC', 'NEAR']
-async function setup(t, compact = false) {
+async function setup(t, compact = false, changeFeed) {
   const browser = await chromium.launch({ channel: 'chrome' })
   t.after(() => browser.close())
   const page = await browser.newPage({
@@ -15,6 +15,7 @@ async function setup(t, compact = false) {
   const errors = [],
     reads = []
   const state = { cache: false, changed: false }
+  if (changeFeed) await page.clock.install()
   page.on('pageerror', (err) => errors.push(err.message))
   page.setDefaultTimeout(7500)
   t.after(() => assert.deepEqual(errors, []))
@@ -33,7 +34,7 @@ async function setup(t, compact = false) {
         ),
       })
     reads.push(pathname)
-    const now = Date.now(),
+    const now = changeFeed ? await page.evaluate(() => Date.now()) : Date.now(),
       symbol = pathname.split('/').at(-1)
     const markets = symbols.map((symbol) => ({
       symbol,
@@ -102,6 +103,7 @@ async function setup(t, compact = false) {
       },
     ]
     if (pathname === '/api/home') {
+      changeFeed?.(coins)
       if (req.headers().authorization) errors.push('Private token on Home')
       if (state.cache) return r.fulfill({ status: 503, json: { error: 'No data' } })
     }
@@ -147,6 +149,146 @@ async function setup(t, compact = false) {
   await core('BTC').waitFor()
   return { page, button, reads, state, map, core }
 }
+
+// A pressed button scales down slightly. Its center must stay fixed.
+const center = (control) =>
+  control.evaluate((node) => {
+    const box = node.getBoundingClientRect()
+    return [Math.round(box.x + box.width / 2), Math.round(box.y + box.height / 2)]
+  })
+
+test('one quote expiring and returning leaves neighboring coin and news targets in place', async (t) => {
+  let expired = false
+  const { page, map, button, core } = await setup(t, false, (coins) => {
+    coins.length = 6
+    if (expired) coins[0].expiresAt = coins[0].updated - 1
+  })
+  const positions = () =>
+    Promise.all([core('SOL'), map.getByRole('button', { name: /SOL News/ })].map(center))
+  const before = await positions()
+  const btc = await center(core('BTC'))
+  expired = true
+  await page.clock.fastForward(16000)
+  await core('BTC').waitFor({ state: 'detached' })
+  assert.deepEqual(await positions(), before)
+  assert.equal(await map.locator('.pulseCore').count(), 5)
+  assert.equal(await map.locator('.pulseMoon').count(), 1)
+  await button('List view').click()
+  assert.equal(await map.locator('.pulseListCoin').count(), 5)
+  assert.match(await map.locator('.pulseListCoin').first().innerText(), /01\s*SOL/)
+  await button('Bubble view').click()
+  expired = false
+  await page.clock.fastForward(16000)
+  await core('BTC').waitFor()
+  assert.deepEqual(await center(core('BTC')), btc)
+  assert.deepEqual(await positions(), before)
+})
+
+test('an empty last page closes and stays closed when its only quote returns', async (t) => {
+  let expired = false
+  const { page, button, core } = await setup(t, false, (coins) => {
+    coins.length = expired ? 10 : 11
+  })
+  const next = button('Next coins')
+  await next.click()
+  await core('ZEC').waitFor()
+  expired = true
+  await page.clock.fastForward(16000)
+  await core('BTC').waitFor()
+  assert.ok(await next.isDisabled())
+  expired = false
+  await page.clock.fastForward(16000)
+  await page
+    .locator('.pulsePager')
+    .filter({ hasText: /of\s*11/ })
+    .waitFor()
+  assert.equal(await core('BTC').count(), 1)
+  assert.ok(await next.isEnabled())
+})
+
+test('live arrivals and competing secondary signals leave retained map controls in place', async (t) => {
+  let step = 0
+  const { page, map, button } = await setup(t, false, ([btc, sol]) => {
+    const [short] = btc.whales
+    const [news] = sol.news
+    btc.news = [news, { ...news, id: 'second', title: 'Second story', tone: 'Bullish' }]
+    if (!step) btc.whales = []
+    if (step === 2) {
+      btc.whales.unshift({ ...short, id: 'long', side: 'Long', usd: 100000 })
+      btc.news.reverse()
+    }
+  })
+  const news = map.getByRole('button', { name: /BTC News, Bearish/ })
+  const second = map.getByRole('button', { name: /BTC News, Bullish/ })
+  const plan = map.getByRole('button', { name: /BTC Setups, Long/ })
+  const controls = [news, second, plan]
+  const boxes = () => Promise.all(controls.map(center))
+  const before = await boxes()
+  await news.hover()
+  await page.mouse.down()
+  step = 1
+  await page.clock.fastForward(16000)
+  await map.getByRole('button', { name: /BTC Whales, Short/ }).waitFor()
+  assert.deepEqual(await boxes(), before)
+  await page.mouse.up()
+  assert.equal(await news.getAttribute('aria-pressed'), 'true')
+
+  step = 2
+  await page.clock.fastForward(16000)
+  await page.locator('.pulseWhaleRow').filter({ hasText: 'Long' }).waitFor()
+  assert.deepEqual(await boxes(), before)
+  await button('Whales', page.locator('.pulseFilters')).click()
+  assert.equal(await map.locator('.pulseMoon').count(), 2)
+  await button('All signals', page.locator('.pulseFilters')).click()
+  assert.deepEqual(await boxes(), before)
+})
+
+test('phone news replacements reuse a vacant family position and reject the previous press', async (t) => {
+  let changed = false
+  const { page, map } = await setup(t, true, ([btc, sol]) => {
+    if (!changed) btc.whales = []
+    btc.news = [{ ...sol.news[0], tone: changed ? 'Bearish' : 'Mixed' }]
+  })
+  const mixed = map.getByRole('button', { name: /BTC News, Mixed/ })
+  const before = await center(mixed)
+  const held = await mixed.elementHandle()
+  await mixed.hover()
+  await page.mouse.down()
+  changed = true
+  await page.clock.fastForward(16000)
+  const replacement = map.getByRole('button', { name: /BTC News, Bearish/ })
+  await replacement.waitFor()
+  assert.equal(await held.evaluate((node) => node.isConnected), false)
+  assert.deepEqual(await center(replacement), before)
+  await page.mouse.up()
+  assert.equal(await page.locator('dialog[open]').count(), 0)
+  await replacement.click()
+  await page.getByRole('dialog', { name: 'BTC market details' }).waitFor()
+})
+
+test('an updated setup cannot inherit a press on different levels', async (t) => {
+  let changed = false
+  const { page, state, map } = await setup(t, false, ([btc, sol]) => {
+    if (changed) {
+      btc.setups[0].target = 109
+      btc.news = sol.news
+      btc.whales = []
+    }
+  })
+  const plan = page.locator('.pulsePlan')
+  const moon = map.getByRole('button', { name: /BTC Setups, Long/ })
+  const before = await center(moon)
+  const held = await plan.elementHandle()
+  await plan.hover()
+  await page.mouse.down()
+  changed = state.changed = true
+  await page.clock.fastForward(16000)
+  await plan.getByText('$109', { exact: true }).waitFor()
+  assert.equal(await held.evaluate((node) => node.isConnected), false)
+  assert.deepEqual(await center(moon), before)
+  await page.mouse.up()
+  assert.equal(await page.locator('dialog[open]').count(), 0)
+})
 
 test('Home opens read-only, with stable core controls, signal filters, pages and precise market links', async (t) => {
   const { page, button, reads, map, core } = await setup(t)

@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { setImmediate as tick } from 'node:timers/promises'
 import { createHome } from './home.js'
-import { coinSymbols } from './markets.js'
+import { coinSymbols, universe } from './markets.js'
 import { createNews } from './news.js'
 import { copyService } from './copy.js'
 import { createCopySources } from './copy-sources.js'
@@ -557,6 +557,190 @@ test('Home flags a setup from a different quote until the next scan corroborates
     }
   }
   assert.ok(mismatch)
+})
+
+// A constant upstream feed should remain visible both at the polling boundary
+// and on the client's one-second timer before the following poll.
+function newsClock() {
+  const f = fixture()
+  f.requests = []
+  f.input.feed.crypto = async () => ({
+    updated: f.at,
+    markets: coinSymbols.map((s) => quote(s, 1, 100, f.at)),
+  })
+  f.input.news = createNews({
+    key: 'test',
+    now: f.input.now,
+    request: async (url) => {
+      const { pathname, searchParams } = new URL(url)
+      const ticker = searchParams.get('coin_id')
+      const ai = pathname.endsWith('/insights')
+      const coin = ticker ?? (ai ? 'bitcoin' : 'solana')
+      f.requests.push({ at: f.at, ticker, coin })
+      await tick()
+      const row = {
+        type: 'news',
+        title: coin + ' rises 2%',
+        source_name: 'Publisher',
+        description: 'Report',
+        url: 'https://example.com/' + coin,
+        related_coin_ids: [coin],
+        posted_at: new Date(start - 1000).toISOString(),
+      }
+      return Response.json(f.respond ? f.respond(coin, row) : [row])
+    },
+  })
+  f.home = createHome(f.input)
+  return f
+}
+
+test('Home renews global and scoped stories before the next client tick, with one shared ticker slot', async () => {
+  const f = newsClock()
+  const seen = new Map()
+  const cadence = 15075
+  for (let i = 0; i < 55; i++) {
+    f.at = start + (i ? 5000 + (i - 1) * cadence : 0)
+    const [snapshot, concurrent] = await Promise.all([f.home(), f.home()])
+    await tick()
+    assert.equal(snapshot, concurrent)
+    for (const { symbol, news } of snapshot.coins) {
+      const item = news[0]
+      if (seen.has(symbol))
+        assert.equal(item?.id, seen.get(symbol), symbol + ' disappeared at ' + (f.at - start))
+      if (!item) continue
+      assert.equal(item.title, universe[symbol] + ' rises 2%')
+      assert.ok(
+        item.expiresAt > f.at + cadence,
+        symbol + ' will disappear before the next poll at ' + (f.at - start),
+      )
+      seen.set(symbol, item.id)
+    }
+  }
+  assert.equal(seen.size, 20)
+  const scoped = f.requests.filter((r) => r.ticker)
+  assert.ok(scoped.every((r, i) => !i || r.at - scoped[i - 1].at >= 15000))
+  assert.ok(scoped.length <= 54)
+  assert.ok(f.requests.filter((r) => !r.ticker).length <= 6)
+})
+
+test('a story now covered by the global feed cannot take a renewal slot from an uncovered coin', async () => {
+  const f = fixture()
+  const requested = []
+  f.input.feed.crypto = async () => ({
+    updated: f.at,
+    markets: ['AAVE', 'AVAX'].map((symbol) => quote(symbol, 1, 100, f.at)),
+  })
+  const item = (symbol) =>
+    story(symbol === 'AAVE' ? 11 : 12, 'Bullish', {
+      symbols: [symbol],
+      reads: [{ symbol, tone: 'Bullish' }],
+      expiresAt: f.at + 300000,
+    })
+  f.input.news.headlines = async (symbol) => {
+    if (symbol) requested.push(symbol)
+    const items = symbol ? [item(symbol)] : f.at >= start + 270000 ? [item('AAVE')] : []
+    return { cached: [], unavailable: [], items }
+  }
+  const home = createHome(f.input)
+  await home()
+  f.at += 15000
+  await home()
+  f.at = start + 280000
+  const snapshot = await home()
+  assert.deepEqual(requested, ['AAVE', 'AVAX', 'AVAX'])
+  assert.deepEqual(
+    snapshot.coins.map(({ news }) => news[0]?.expiresAt),
+    [f.at + 300000, f.at + 300000],
+  )
+})
+
+test('Home does not revive removed or mistagged stories after refreshing a source', async () => {
+  const f = newsClock()
+  await f.home()
+  await tick()
+  f.at += 15000
+  const prior = await f.home()
+  const selected = prior.coins.find((c) => c.news.length && !['SOL', 'BTC'].includes(c.symbol))
+  assert.ok(selected)
+  f.respond = (coin, row) =>
+    coin === 'bitcoin' ? [row] : coin === 'solana' ? [] : [{ ...row, related_coin_ids: ['bitcoin'] }]
+  f.at = start + 285000
+  const refreshed = await f.home()
+  assert.deepEqual(refreshed.coins.find((c) => c.symbol === 'SOL').news, [])
+  assert.deepEqual(refreshed.coins.find((c) => c.symbol === selected.symbol).news, [])
+  assert.equal(refreshed.coins.find((c) => c.symbol === 'BTC').news.length, 1)
+})
+
+test('duplicate headlines use the newer verified row without borrowing time from a cached copy', async () => {
+  const f = fixture()
+  const original = story(1, 'Bullish', { expiresAt: start + 300000 })
+  const scoped = { cached: [], unavailable: [], items: [original] }
+  f.input.news.headlines = async (symbol) => (symbol ? scoped : f.stories)
+  const home = createHome(f.input)
+  await home()
+  f.at += 15000
+  f.stories.items = [{ ...original, expiresAt: start + 17000 }]
+  const [coin] = (await home()).coins
+  assert.equal(coin.news.length, 1)
+  assert.equal(coin.news[0].expiresAt, original.expiresAt)
+  scoped.cached.push('CoinGecko news')
+  assert.equal((await home()).coins[0].news[0].expiresAt, start + 17000)
+  f.at += 2000
+  assert.deepEqual((await home()).coins[0].news, [])
+})
+
+test('a failed early check preserves the original Home deadlines and never revives expired rows', async () => {
+  const f = newsClock()
+  const initial = await f.home()
+  const ids = (snapshot) =>
+    snapshot.coins.flatMap((c) =>
+      c.news.filter((n) => n.kind === 'news').map(({ id, expiresAt }) => [id, expiresAt]),
+    )
+  assert.equal(ids(initial).length, 2)
+  f.respond = (coin, row) => {
+    if (coin !== 'bitcoin') throw Error('provider offline')
+    return [row]
+  }
+  f.at = start + 275000
+  assert.deepEqual(ids(await f.home()), ids(initial))
+  f.at = start + 299999
+  assert.deepEqual(ids(await f.home()), ids(initial))
+  f.at++
+  assert.deepEqual(ids(await f.home()), [])
+})
+
+test('Home pairs a new quote after a cold start on an older but still fresh batch', async () => {
+  const f = fixture()
+  const anchor = start - 50000
+  const batch = () => Math.floor((f.at - anchor) / 55000)
+  const updated = () => anchor + batch() * 55000
+  f.input.feed.crypto = async () => ({
+    updated: updated(),
+    markets: [{ ...quote('SOL', 1, 100, updated()), price: 60 + batch() }],
+  })
+  f.input.opportunities = async () => {
+    f.calls.setups++
+    return {
+      updated: updated(),
+      total: 20,
+      scanned: 20,
+      items: [
+        {
+          symbol: 'SOL',
+          price: 60 + batch(),
+          setup: { ...signal, entry: 60 + batch(), expires: start + 180000 },
+        },
+      ],
+    }
+  }
+  const home = createHome(f.input)
+  for (const seconds of [0, 5, 20, 35, 50, 65, 80, 95, 110, 125]) {
+    f.at = start + seconds * 1000
+    const [coin] = (await home()).coins
+    assert.equal(coin.price, 60 + batch())
+    assert.equal(coin.setups[0]?.entry, coin.price)
+  }
+  assert.equal(f.calls.setups, 4)
 })
 
 test('global stories share the News cache, skip calendars and cost one extra read per new ticker', async () => {

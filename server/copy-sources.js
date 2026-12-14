@@ -166,7 +166,7 @@ export function createCopySources(feed, { request = fetch, now = Date.now } = {}
     })
   }
   const px = (path, signal, review = false) => json('px', phoenix + path, null, signal, review)
-  async function hyper(wallet, symbol, signal, previous) {
+  async function hyper(wallet, symbol, signal, previous, review = false) {
     const coin = hyperCoin(symbol)
     const dex = coin.includes(':') ? { dex: coin.split(':')[0] } : {}
     const state = await json(
@@ -174,7 +174,7 @@ export function createCopySources(feed, { request = fetch, now = Date.now } = {}
       hyperliquid,
       { type: 'clearinghouseState', user: wallet, ...dex },
       signal,
-      !!previous,
+      review,
     )
     if (previous) requireValid(state.time >= previous.observed)
     return hyperPosition(state, wallet, symbol, now())
@@ -292,7 +292,9 @@ export function createCopySources(feed, { request = fetch, now = Date.now } = {}
         .map((p) => phoenixPosition(p, wallet, symbol, price, observed))
     })
     items.sort(bySize)
-    wallets.set(key, [...new Set(items.map((p) => p.wallet))].slice(0, 3))
+    // Keep each side's leader inside the same three remembered wallet slots.
+    const leaders = ['Long', 'Short'].map((side) => items.find((p) => p.side === side)).filter(Boolean)
+    wallets.set(key, [...new Set([...leaders, ...items].map((p) => p.wallet))].slice(0, 3))
     return items.slice(0, 8)
   }
   async function scan(symbol) {
@@ -319,12 +321,12 @@ export function createCopySources(feed, { request = fetch, now = Date.now } = {}
 
   // Bypass discovery caches on every review. null is reserved for an observed
   // exit or reversal. Provider/time/schema errors must never send an exit alert.
-  async function lookup({ venue, symbol, wallet, origin, side, observed }) {
+  async function lookup({ venue, symbol, wallet, origin, side, observed }, review = true) {
     requireValid(venues.includes(venue) && symbols.includes(symbol) && ['Long', 'Short'].includes(side))
     const signal = AbortSignal.timeout(4500)
     if (venue === 'Hyperliquid') {
       requireValid(evm(wallet) && origin === [wallet, symbol, side].join(':'))
-      const latest = await hyper(wallet, symbol, signal, { observed })
+      const latest = await hyper(wallet, symbol, signal, { observed }, review)
       return latest?.side === side ? latest : null
     }
     requireValid(base58(wallet) && typeof origin === 'string' && /^[a-zA-Z0-9:_-]{1,512}$/.test(origin))
@@ -332,10 +334,10 @@ export function createCopySources(feed, { request = fetch, now = Date.now } = {}
     const p = await px(
       'users/' + wallet + '/positions/' + encodeURIComponent(origin) + '?traderPdaIndex=0',
       signal,
-      true,
+      review,
     )
     requireValid(p.positionId === origin && p.side === side.toLowerCase())
-    const price = p.status === 'closed' ? 0 : await mark(symbol, signal, true)
+    const price = p.status === 'closed' ? 0 : await mark(symbol, signal, review)
     return phoenixPosition(p, wallet, symbol, price, at)
   }
   return { scan, lookup }

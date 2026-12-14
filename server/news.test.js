@@ -177,6 +177,29 @@ test('news and insight expiries follow successful refreshes even on retries and 
   )
 })
 
+test('Home prefetch failure leaves normal News freshness and original deadlines unchanged', async () => {
+  const { feed, calls, sources, advance } = fixture()
+  const initial = await feed.list('SOL')
+  const article = initial.items.find((row) => row.kind === 'news')
+  advance(275000)
+  sources.news = new Error('offline')
+  assert.deepEqual((await feed.list('SOL')).items, initial.items)
+  assert.equal(calls.length, 5)
+  const checked = await feed.headlines('SOL')
+  assert.equal(calls.length, 6)
+  assert.deepEqual(checked.items, [article])
+  assert.deepEqual((await feed.list('SOL')).items, initial.items)
+  assert.equal(calls.length, 6)
+  advance(25000)
+  const expired = await feed.list('SOL')
+  assert.deepEqual(expired.cached, ['CoinGecko news'])
+  assert.deepEqual(
+    expired.items.find((row) => row.kind === 'news'),
+    { ...article, cached: true },
+  )
+  assert.equal(calls.length, 7)
+})
+
 test('untrusted URLs, invalid dates, unknown types and partial coin matches never become market stories', async () => {
   const { feed, sources } = fixture()
   const urls = [

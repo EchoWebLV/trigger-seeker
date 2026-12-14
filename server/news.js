@@ -5,6 +5,9 @@ import assets from '../desktop/rwa-markets.json' with { type: 'json' }
 import pins from '../desktop/phoenix-markets.json' with { type: 'json' }
 
 const minute = 60000
+// Leave two foreground polls plus one provider timeout for Home to publish
+// a replacement. Only a successful provider read can set a new deadline.
+export const homeNewsLead = 35000
 const day = 1440 * minute
 const utcDay = (at) => Math.floor(at / day) * day
 const cryptoIds = new Map(
@@ -294,7 +297,7 @@ function snapshot({ name, updated, success, maxAge, failed, refresh, rows }, at)
 export function createNews({ key, request = fetch, now = Date.now } = {}) {
   // URLs come exclusively from the known providers and finite market registry.
   const cache = new Map()
-  async function source(name, url, parse, ttl = 30, maxAge = 360) {
+  async function source(name, url, parse, ttl = 30, maxAge = 360, ahead = 0) {
     const paid = url.startsWith(gecko)
     if (paid && (typeof key !== 'string' || !key.trim())) return { name, updated: 0 }
     const record = cache.get(url) ?? { refresh: 0 }
@@ -314,13 +317,21 @@ export function createNews({ key, request = fetch, now = Date.now } = {}) {
         // A failed retry moves refresh, but must never extend the original rows' deadline.
         record.rows = rows.map((row) => ({ ...row, expiresAt: record.refresh }))
         record.failed = false
+        record.earlyFailure = false
       } catch {
+        // A failed early check changes neither the last successful rows nor
+        // their expiry. Retry normally at that original deadline.
+        if (ahead && now() < record.refresh) {
+          record.earlyFailure = true
+          return
+        }
         record.failed = true
         record.refresh = now() + minute
       }
       record.updated = now()
     }
-    if (now() >= record.refresh) {
+    const early = ahead && record.rows?.length && !record.earlyFailure && !record.failed
+    if (now() >= record.refresh || (early && now() + ahead >= record.refresh)) {
       record.pending ??= refresh().finally(() => {
         record.pending = undefined
       })
@@ -355,6 +366,7 @@ export function createNews({ key, request = fetch, now = Date.now } = {}) {
           (rows, at) => headlines(rows, 'news', symbol, at),
           5,
           60,
+          home ? homeNewsLead : 0,
         ),
       )
       // The global overview includes insights. A gradual Home expansion
@@ -367,6 +379,7 @@ export function createNews({ key, request = fetch, now = Date.now } = {}) {
             (rows, at) => headlines(rows, 'insight', symbol, at),
             10,
             60,
+            home ? homeNewsLead : 0,
           ),
         )
     }
@@ -383,6 +396,9 @@ export function createNews({ key, request = fetch, now = Date.now } = {}) {
       cached: sources.filter((s) => s.cached).map((s) => s.name),
       unavailable: sources.filter((s) => s.unavailable).map((s) => s.name),
     }
+    // An empty ticker page can already be partway through its lifetime
+    // when Home shares the regular News cache.
+    if (home && symbol) status.refreshAt = results[0]?.refresh
     if (!includeNews) return { ...status, items: events }
     return {
       ...status,
