@@ -98,21 +98,22 @@ function project(row, now) {
   }
 }
 
-function select(rows, at) {
+function select(rows, at, enrich) {
   if (!Array.isArray(rows) || rows.length > 1000) throw Error('Invalid public posts')
   const candidates = rows.filter(recognizable)
   if (rows.length && !candidates.length) throw Error('Unexpected public post format')
   const byId = new Map()
   for (const row of candidates) {
     const item = project(row, at)
-    if (item && !byId.has(item.id)) byId.set(item.id, item)
+    if (item && !byId.has(item.id)) byId.set(item.id, { item, row })
   }
   // Keep the latest across the platform plus a separate window for perps.
   // A single busy token can otherwise push all market posts off the page.
   let perps = 0
   return [...byId.values()]
-    .sort((a, b) => b.at - a.at || a.id.localeCompare(b.id))
-    .filter((item, i) => (item.asset === 'perp' && ++perps <= 100) || i < 100)
+    .sort(({ item: a }, { item: b }) => b.at - a.at || a.id.localeCompare(b.id))
+    .filter(({ item }, i) => (item.asset === 'perp' && ++perps <= 100) || i < 100)
+    .map(({ item, row }) => enrich(item, row))
 }
 
 async function boundedJSON(response, max) {
@@ -126,17 +127,39 @@ async function boundedJSON(response, max) {
   return JSON.parse(Buffer.concat(chunks).toString('utf8'))
 }
 
-export function createTailgate({ request = fetch, now = Date.now } = {}) {
+export function createTailgate({ request = fetch, now = Date.now, accounts, images, context } = {}) {
+  // Keep the address server-side. The reference is collected with the post.
+  const owners = new WeakMap()
+  function enrich(item, row) {
+    const avatar = images?.register(row.avatar)
+    if (avatar) item.avatar = avatar
+    if (accounts && item.asset === 'perp' && typeof row.wallet === 'string' && evm.test(row.wallet)) {
+      owners.set(item, row.wallet.toLowerCase())
+      if (Number.isFinite(row.valueUsd) && row.valueUsd > 0 && row.valueUsd <= Number.MAX_SAFE_INTEGER)
+        item.postedUsd = row.valueUsd
+    }
+    return item
+  }
+  let facts
   let snapshot,
     pending,
     next = 0
-  const unavailable = (at) => ({ status: 'unavailable', updated: at, expiresAt: at, items: [] })
+  const unavailable = (at) => ({
+    status: 'unavailable',
+    updated: at,
+    expiresAt: at,
+    items: [],
+  })
   async function load() {
     const controller = new AbortController()
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(4500)])
     let delay = 25000
     async function read(url) {
-      const response = await request(url, { signal, redirect: 'error', cache: 'no-store' })
+      const response = await request(url, {
+        signal,
+        redirect: 'error',
+        cache: 'no-store',
+      })
       if (response.status === 429) {
         const retry = Number(response.headers.get('Retry-After'))
         if (Number.isFinite(retry)) delay = Math.min(3600000, Math.max(delay, retry * 1000))
@@ -149,7 +172,19 @@ export function createTailgate({ request = fetch, now = Date.now } = {}) {
       const [state, raw] = await Promise.all([read(health), read(posts)])
       if (state?.pump?.ok !== true || state.pump.behind !== false) throw Error('Pump feed offline')
       const updated = now()
-      snapshot = { status: 'ready', updated, expiresAt: updated + lifetime, items: select(raw, updated) }
+      const items = select(raw, updated, enrich)
+      snapshot = {
+        status: 'ready',
+        updated,
+        expiresAt: updated + lifetime,
+        items,
+      }
+      facts = Promise.allSettled([
+        accounts?.callers(
+          items.filter((i) => owners.has(i)).map((i) => ({ wallet: owners.get(i), mint: i.mint })),
+        ),
+        context?.refresh(items),
+      ])
     } catch {
       snapshot = unavailable(now())
     } finally {
@@ -162,20 +197,39 @@ export function createTailgate({ request = fetch, now = Date.now } = {}) {
     if (!snapshot || at < snapshot.updated) return unavailable(at)
     if (snapshot.status !== 'ready') return snapshot
     if (at >= snapshot.expiresAt) return unavailable(at)
+    const comparisons = context?.read(at)
     return {
       ...snapshot,
-      items: snapshot.items.filter(
-        (i) => (!symbol || i.symbol === symbol) && i.at <= at + 5000 && at < i.expiresAt,
-      ),
+      items: snapshot.items
+        .filter((i) => (!symbol || i.symbol === symbol) && i.at <= at + 5000 && at < i.expiresAt)
+        .map((item) => {
+          if (!accounts || item.asset !== 'perp') return item
+          const comparison = comparisons?.get(item.symbol)
+          return {
+            ...item,
+            position: accounts.position(owners.get(item), item.mint, at),
+            ...(comparison && { context: comparison }),
+          }
+        }),
     }
   }
-  async function list(symbol) {
+  async function list(symbol, waitMs = 0) {
     const at = now()
     if (!snapshot || at < snapshot.updated || at >= next) {
       pending ??= load().finally(() => {
         pending = undefined
       })
       await pending
+    }
+    if (waitMs && facts) {
+      let timer
+      await Promise.race([
+        facts,
+        new Promise((r) => {
+          timer = setTimeout(r, waitMs)
+        }),
+      ])
+      clearTimeout(timer)
     }
     return peek(symbol)
   }

@@ -26,8 +26,8 @@ android {
         applicationId = "app.trigger.seeker"
         minSdk = 26
         targetSdk = 36
-        versionCode = 15
-        versionName = "1.11.0"
+        versionCode = 16
+        versionName = "1.12.0"
         buildConfigField("String", "TRIGGER_ORIGIN", "\"${triggerOrigin.get()}\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

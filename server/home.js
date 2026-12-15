@@ -27,7 +27,16 @@ function ranked(markets, now) {
     if (!freshSnapshot(m.fetchedAt, now) || !(now < expiresAt)) continue
     const change = Number.isFinite(m.change) ? m.change : null
     const volume = Number.isFinite(m.volume) && m.volume >= 0 ? m.volume : null
-    rows.push({ symbol, price: m.price, change, volume, expiresAt, whales: [], news: [], setups: [] })
+    rows.push({
+      symbol,
+      price: m.price,
+      change,
+      volume,
+      expiresAt,
+      whales: [],
+      news: [],
+      setups: [],
+    })
   }
   // Fraction of known readings strictly below this one. Missing readings
   // contribute zero, and identical readings always earn the same percentile.
@@ -128,7 +137,16 @@ function plans(coin, items, active, now) {
       coin.setups.some((s) => s.id === id || s.signalId === signalId)
     )
       continue
-    coin.setups.push({ id, signalId, name, side, entry, target, stop, expires })
+    coin.setups.push({
+      id,
+      signalId,
+      name,
+      side,
+      entry,
+      target,
+      stop,
+      expires,
+    })
   }
 }
 
@@ -155,11 +173,22 @@ function refresh(slot, at, interval, read) {
 // The public opportunities screen still scans the complete registry. Home
 // needs neither tokenized histories nor the separate stock quote batch.
 export function homeScanner(feed, store) {
-  const crypto = { room: (symbol, range) => feed.room(symbol, range, { cryptoOnly: true }) }
+  const crypto = {
+    room: (symbol, range) => feed.room(symbol, range, { cryptoOnly: true }),
+  }
   return scanner(crypto, store, coinSymbols)
 }
 
-export function createHome({ feed, news, opportunities, activeSignals, copy, callouts, now = Date.now }) {
+export function createHome({
+  feed,
+  news,
+  opportunities,
+  activeSignals,
+  copy,
+  callouts,
+  accounts,
+  now = Date.now,
+}) {
   const quotes = {},
     headlines = {},
     setups = {}
@@ -315,6 +344,7 @@ export function createHome({ feed, news, opportunities, activeSignals, copy, cal
 
   async function snapshot() {
     const start = now()
+    accounts?.warm()
     // The global Callouts page and Home share one read. A slow reader gets
     // only the existing background budget, never a separate wait for each coin.
     const reading = callouts?.list()
@@ -349,7 +379,11 @@ export function createHome({ feed, news, opportunities, activeSignals, copy, cal
     const updated = now()
     const coins = ranked(quotes.value?.markets, updated)
     if (!coins.length)
-      return { updated, partial: callouts ? [...sources, 'callouts'] : sources.slice(), coins }
+      return {
+        updated,
+        partial: callouts ? [...sources, 'callouts'] : sources.slice(),
+        coins,
+      }
     const symbols = coins.map((m) => m.symbol)
     const global = newsFeed(headlines.value) ? headlines.value : null
     const scan =
@@ -387,6 +421,7 @@ export function createHome({ feed, news, opportunities, activeSignals, copy, cal
       }
     }
     for (const coin of coins) {
+      if (accounts) Object.assign(coin, accounts.split(coin.symbol, updated))
       const ticker = tickerFeed(coin.symbol)
       positions(coin, items, updated)
       coin.news = stories(coin.symbol, [global, ticker], updated)

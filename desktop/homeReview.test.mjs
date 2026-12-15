@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { chromium } from 'playwright'
 
 const site = 'http://127.0.0.1:8898'
+const avatar = '/api/callout-images/' + 'a'.repeat(64)
 const symbols = ['BTC', 'SOL', 'ETH', 'HYPE', 'DOGE', 'SUI', 'LINK', 'JTO', 'AAVE', 'FARTCOIN', 'ZEC', 'NEAR']
 async function setup(t, compact = false, changeFeed, holdClock = false) {
   const browser = await chromium.launch({ channel: 'chrome' })
@@ -35,6 +36,11 @@ async function setup(t, compact = false, changeFeed, holdClock = false) {
         ),
       })
     reads.push(pathname)
+    if (pathname === avatar)
+      return r.fulfill({
+        contentType: 'image/svg+xml',
+        body: '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"/>',
+      })
     const now = changeFeed ? await page.evaluate(() => Date.now()) : Date.now(),
       symbol = pathname.split('/').at(-1)
     const markets = symbols.map((symbol) => ({
@@ -230,6 +236,142 @@ test('a cold leader gets one early check, the five-second check and then normal 
   await page.clock.fastForward(1)
   await normal
   assert.equal(count, 4)
+})
+
+test('a cold account sample checks again even when other feeds are complete, then resumes normal polling', async (t) => {
+  let count = 0
+  const { page, core } = await setup(
+    t,
+    true,
+    (coins, home) => {
+      home.partial = []
+      const xrp = coins[3]
+      xrp.symbol = 'XRP'
+      xrp.change = ++count
+      xrp.splitStatus = count < 3 ? 'checking' : 'ready'
+      if (count >= 3)
+        xrp.split = {
+          long: 3,
+          short: 2,
+          hyperliquid: 4,
+          phoenix: 1,
+          observed: home.updated,
+          expiresAt: home.updated + 60000,
+        }
+    },
+    true,
+  )
+  const xrp = core('XRP')
+  const before = await center(xrp)
+  assert.match(await xrp.getAttribute('aria-label'), /Checking open positions/)
+  for (const n of [1, 2]) {
+    await page.clock.fastForward(4999)
+    assert.equal(count, n)
+    await page.clock.fastForward(1)
+    await xrp.getByText('+' + (n + 1) + '.00%').waitFor()
+  }
+  await xrp.locator('.pulseSplitRing').waitFor()
+  assert.match(await xrp.getAttribute('aria-label'), /60% long, 40% short/)
+  assert.match(await xrp.locator('.pulseShare').innerText(), /60% L/)
+  assert.deepEqual(await center(xrp), before)
+  await page.clock.fastForward(14999)
+  assert.equal(count, 3)
+  const next = page.waitForResponse(site + '/api/home')
+  await page.clock.fastForward(1)
+  await next
+  assert.equal(count, 4)
+})
+
+test('Home previews expire the author position, account split and market context separately', async (t) => {
+  const uuid = 'f6314d2f-3580-414a-a456-9690712834ef'
+  const { page, core, button } = await setup(
+    t,
+    false,
+    ([btc], home) => {
+      const now = home.updated
+      home.partial = []
+      btc.splitStatus = 'ready'
+      btc.split = {
+        long: 2,
+        short: 4,
+        hyperliquid: 5,
+        phoenix: 1,
+        observed: now - 240000,
+        expiresAt: now + 8000,
+      }
+      btc.calloutCount = 1
+      btc.callouts = [
+        {
+          id: 'pump:' + uuid,
+          url: 'https://pump.fun/callouts/BTC/' + uuid,
+          symbol: 'BTC',
+          mint: 'BTC',
+          ticker: 'BTC',
+          asset: 'perp',
+          network: 'Hyperliquid',
+          avatar,
+          author: 'Tessa',
+          text: 'Watching this move',
+          at: now - 60000,
+          expiresAt: now + 12000,
+          position: {
+            status: 'open',
+            side: 'Short',
+            usd: 234.5,
+            size: 2,
+            entry: 105,
+            leverage: 3,
+            pnl: -10.5,
+            observed: now,
+            expiresAt: now + 6000,
+          },
+          context: {
+            symbol: 'BTC',
+            change: 5,
+            setups: [{ name: 'Breakout', side: 'Long' }],
+            split: btc.split,
+            expiresAt: now + 10000,
+          },
+        },
+      ]
+    },
+    true,
+  )
+  const btc = core('BTC')
+  const before = await center(btc)
+  await page.clock.fastForward(2500)
+  await page.locator('.intro').waitFor({ state: 'detached' })
+  await page
+    .locator('.pulseStage')
+    .getByRole('button', { name: /BTC Callouts/ })
+    .click()
+  const post = page.locator('.pulseCallout')
+  const quote = page.locator('.pulseQuote .pulseSample')
+  assert.match(await quote.innerText(), /33% Long \(2\)/)
+  assert.match(await quote.innerText(), /67% Short \(4\)/)
+  assert.match(await quote.innerText(), /Hyperliquid 5/)
+  assert.match(await quote.innerText(), /Phoenix 1/)
+  assert.equal(await post.locator('.calloutAvatar img').getAttribute('src'), avatar)
+  for (const label of ['Short', '$234.50', '3×', '$105', '$10.50', 'Opposes'])
+    assert.ok((await post.innerText()).includes(label), label)
+  await page.clock.fastForward(4000)
+  await post.locator('.calloutNumbers').waitFor({ state: 'detached' })
+  assert.doesNotMatch(await post.innerText(), /Opposes/)
+  await button('List view').click()
+  const list = page.locator('.pulseListCoin').first()
+  assert.match(await list.innerText(), /67% Short/)
+  await page.clock.fastForward(2000)
+  await list.getByText(/No fresh account sample/).waitFor()
+  assert.doesNotMatch(await post.innerText(), /6 tracked accounts/)
+  assert.match(await post.innerText(), /Pings setups/)
+  await button('Bubble view').click()
+  assert.deepEqual(await center(btc), before)
+  assert.equal(await btc.locator('.pulseSplitRing').count(), 0)
+  await page.clock.fastForward(2000)
+  await post.locator('.calloutComparison').waitFor({ state: 'detached' })
+  assert.match(await post.innerText(), /Watching this move/)
+  await page.clock.fastForward(2000)
+  await post.waitFor({ state: 'detached' })
 })
 
 test('a complete leader, a fallback and a paused map skip the early check', async (t) => {

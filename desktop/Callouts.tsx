@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import {
   ArrowUp,
   ArrowUpRight,
@@ -12,6 +12,7 @@ import {
   X,
 } from 'lucide-react'
 import { Token } from './Art'
+import { CalloutAvatar, CalloutFacts } from './CalloutFacts'
 import { age, short, stamp } from './model'
 import { usePublicFeed } from './News'
 import {
@@ -29,11 +30,12 @@ type Props = {
   visit: (symbol: string) => void
 }
 
-function Post({ post, visit }: { post: Callout; visit: Props['visit'] }) {
+function Post({ post, visit, now }: { post: Callout; visit: Props['visit']; now: number }) {
   const { symbol, author, ticker, asset, at, mint, network } = post
   return (
     <article className="calloutRow" data-asset={asset}>
       <div className="calloutByline">
+        <CalloutAvatar post={post} />
         <bdi title={author}>{author}</bdi>
         <time title={stamp(at)} dateTime={new Date(at).toISOString()}>
           {age(at)}
@@ -50,6 +52,7 @@ function Post({ post, visit }: { post: Callout; visit: Props['visit'] }) {
         </span>
       )}
       <p dir="auto">{post.text}</p>
+      <CalloutFacts post={post} now={now} />
       <div className="calloutLinks">
         <a
           href={post.url}
@@ -118,6 +121,15 @@ export function CalloutsPage({ scope, changeScope, visit }: Props) {
   const current = data && data.expiresAt > now ? data : undefined
   const items = current?.items.filter((row) => validCallout(row, now)) ?? []
   const filtered = filterCallouts(items, scope, query)
+  // Warm account data can arrive before the next 30s post refresh. Coalesce
+  // pending lookups into one public request regardless of the number of posts.
+  const checkAccounts = useEffectEvent(refresh)
+  const checking = filtered.some((p) => p.position?.status === 'checking')
+  useEffect(() => {
+    if (!checking || loading) return
+    const timer = setTimeout(() => checkAccounts(), 5000)
+    return () => clearTimeout(timer)
+  }, [checking, loading, current])
   const viewport = useRef<HTMLElement>(null)
   // Hold only visible IDs while reading. Removed or expired posts never survive a refresh.
   const [reading, hold] = useState<Set<string>>()
@@ -164,10 +176,11 @@ export function CalloutsPage({ scope, changeScope, visit }: Props) {
           </div>
         </div>
         <p className="calloutIntro">
-          Unverified posts from Pump.fun via{' '}
+          Unverified Pump.fun posts via{' '}
           <a href="https://tailgate.run/" target="_blank" rel="noreferrer">
             Tailgate <ArrowUpRight />
-          </a>
+          </a>{' '}
+          · Current Hyperliquid positions may differ from the original calls.
         </p>
         <div className="calloutTools">
           <div className="calloutTabs" role="group" aria-label="Callout coverage">
@@ -254,7 +267,7 @@ export function CalloutsPage({ scope, changeScope, visit }: Props) {
                 )}
               </div>
             ) : (
-              filtered.slice(newer).map((post) => <Post key={post.id} post={post} visit={visit} />)
+              filtered.slice(newer).map((post) => <Post key={post.id} post={post} now={now} visit={visit} />)
             )}
           </section>
         </div>

@@ -18,7 +18,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -59,7 +61,7 @@ internal fun CalloutsScreen(model: TriggerModel, page: Page.Callouts) {
                     null
                 }
                 loading = false
-                delay(30_000L)
+                delay(feed?.pollDelay() ?: 30_000L)
             }
         }
     }
@@ -88,7 +90,7 @@ internal fun CalloutsScreen(model: TriggerModel, page: Page.Callouts) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("Pump.fun via Tailgate", fontWeight = Strong)
-                        Body("Posts don’t verify open positions.")
+                        Body("We check the author’s Hyperliquid position now. It may have changed since the post.")
                     }
                     if (loading) Box(Modifier.size(46.dp), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
@@ -169,7 +171,7 @@ internal fun CalloutsScreen(model: TriggerModel, page: Page.Callouts) {
             }, IconArt.Callouts)
         }
         items(posts, key = { it.id }) { post ->
-            CalloutPost(post, now) { symbol ->
+            CalloutPost(post, now, origin) { symbol ->
                 if (!model.busy && model.page == page && model.origin == origin) model.chooseMarket(symbol)
             }
             Rule()
@@ -205,7 +207,8 @@ private fun MarketPicker(market: String?, choose: (String?) -> Unit) {
 }
 
 @Composable
-internal fun CalloutPost(post: Callout, now: Long, openMarket: ((String) -> Unit)? = null) {
+internal fun CalloutPost(post: Callout, now: Long, origin: String, openMarket: ((String) -> Unit)? = null) {
+    if (!post.current(now)) return
     val context = LocalContext.current
     key(post.url) {
         Column(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
@@ -232,6 +235,7 @@ internal fun CalloutPost(post: Callout, now: Long, openMarket: ((String) -> Unit
             }.padding(vertical = 4.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CalloutAvatar(origin, post)
                     Text(post.author, Modifier.weight(1f), fontSize = 14.sp, fontWeight = Strong)
                     Text(ageLabel(now, post.at), color = Muted, fontSize = 12.sp)
                     Glyph(IconArt.UpRight, 15.dp, Muted)
@@ -239,6 +243,103 @@ internal fun CalloutPost(post: Callout, now: Long, openMarket: ((String) -> Unit
                 Gap(6.dp)
                 Body(post.text, PaperWhite)
             }
+            if (post.perp) CalloutFacts(post.forDisplay(now))
         }
     }
+}
+
+@Composable
+private fun ColumnScope.CalloutFacts(post: Callout) {
+    val position = post.position
+    val market = post.context
+    if (position == null && market == null && post.postedUsd == null) return
+    val open = position as? CallerPosition.Open
+    val tint = open?.side?.let(::direction) ?: Muted
+    Gap(8.dp)
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Panel)
+        .background(Brush.verticalGradient(listOf(tint.copy(.085f), tint.copy(0f))))
+        .padding(14.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (open != null) {
+                Glyph(if (open.side == "Long") IconArt.UpRight else IconArt.DownRight, 21.dp, tint, 2.5f)
+                Heading(open.side, 20, color = tint)
+            } else Text(when (position) {
+                CallerPosition.Checking -> "Checking position…"
+                is CallerPosition.Flat -> "No open position"
+                else -> "Position unavailable"
+            }, Modifier.weight(1f), fontWeight = Strong, fontSize = 14.sp)
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.End) {
+                Text("Hyperliquid", fontSize = 13.sp, fontWeight = Strong)
+                if (position is CallerPosition.Observed)
+                    Text("Checked ${timeLabel(position.observed, "HH:mm:ss")}", color = Muted, fontSize = 12.sp)
+            }
+        }
+        if (open != null) {
+            Gap(12.dp)
+            PositionMetrics(open)
+        }
+        post.postedUsd?.let {
+            Gap(7.dp)
+            Text("Size at post · ${money(it)}", color = Muted, fontSize = 13.sp)
+        }
+        if (market != null) {
+            Gap(12.dp)
+            Rule()
+            Gap(10.dp)
+            MarketComparison(market, position)
+        }
+    }
+}
+
+@Composable
+private fun PositionMetrics(position: CallerPosition.Open) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val stack = maxWidth < 235.dp * LocalDensity.current.fontScale
+        val fields: List<@Composable () -> Unit> = listOf(
+            { Stat("Size", money(position.usd)) },
+            { Stat("Leverage", position.leverage?.let { "$it×" } ?: "N/A") },
+            { Stat("Entry", exactUsd(position.entry)) },
+            { Stat("Unrealized P&L", position.pnl?.let { signed(it, percent = false) } ?: "N/A",
+                position.pnl?.let(::changeColor) ?: Muted) },
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (stack) fields.forEach { it() }
+            else for (pair in fields.chunked(2)) Row(Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                for (field in pair) Box(Modifier.weight(1f)) { field() }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ColumnScope.MarketComparison(market: CalloutContext, position: CallerPosition?) {
+    market.comparison(position)?.let {
+        Text(it, color = PaperWhite, fontWeight = Strong, fontSize = 14.sp, lineHeight = 19.sp)
+        Gap(9.dp)
+    }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Label("Pings setups", Modifier.weight(1f))
+        market.alignment(position)?.let { Pill(it) }
+    }
+    val setups = market.setups
+    when {
+        setups == null -> Body("Unavailable")
+        setups.isEmpty() -> Body("None active")
+        else -> setups.forEach { plan ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(plan.name, Modifier.weight(1f), fontSize = 14.sp)
+                Text(plan.side, color = direction(plan.side), fontSize = 14.sp, fontWeight = Strong)
+            }
+        }
+    }
+    Gap(7.dp)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("${market.symbol} · 24h", Modifier.weight(1f), fontSize = 14.sp)
+        Text(market.change?.let { signed(it) } ?: "N/A", color = market.change?.let(::changeColor) ?: Muted,
+            fontSize = 14.sp, fontWeight = Strong)
+    }
+    Gap(10.dp)
+    if (market.split != null) AccountSplitMeter(market.split, detailed = true)
+    else Body("Account split unavailable")
 }

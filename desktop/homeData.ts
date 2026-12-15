@@ -1,6 +1,6 @@
 import type { Side } from './model'
 import type { HomeSetup } from './Home'
-import { validCallout, type Callout } from './callouts.ts'
+import { validCallout, readCalloutSplit, type Callout, type CalloutSplit } from './callouts.ts'
 import { secureLink } from './newsFeed.ts'
 import registry from './phoenix-markets.json' with { type: 'json' }
 import rwa from './rwa-markets.json' with { type: 'json' }
@@ -26,6 +26,8 @@ export type HomeCoin = {
   whales: Whale[]
   news: Headline[]
   setups: HomeSetup[]
+  split?: CalloutSplit
+  splitStatus?: 'ready' | 'checking' | 'limited' | 'unavailable'
   callouts?: Callout[]
   calloutCount?: number
 }
@@ -41,6 +43,23 @@ const side = (s: Side) => s === 'Long' || s === 'Short'
 const future = (at: number, now: number) => Number.isSafeInteger(at) && at > now
 const recent = (at: number, now: number, age: number) =>
   Number.isSafeInteger(at) && at > 0 && now - at < age && at <= now + 5000
+
+// Keep the full account sample independent of the two whale previews. An old
+// server with no sample fields still supplies complete price and signal data.
+function accountSample(row: HomeCoin, now: number): Pick<HomeCoin, 'split' | 'splitStatus'> {
+  const { splitStatus } = row
+  if (splitStatus === undefined && row.split === undefined) return {}
+  if (splitStatus === 'checking' || splitStatus === 'limited') return { splitStatus }
+  const split =
+    splitStatus === 'ready' || splitStatus === undefined ? readCalloutSplit(row.split, now) : undefined
+  return split ? { split, splitStatus: 'ready' } : { splitStatus: 'unavailable' }
+}
+
+export function splitShares(split: CalloutSplit) {
+  const total = split.long + split.short
+  const long = Math.round((100 * split.long) / total)
+  return { long, short: 100 - long, total }
+}
 
 // Missing means unverified coverage (including older servers), [] is a fresh empty sample.
 // The home map covers native crypto perps only. Never match a token by its ticker.
@@ -96,6 +115,7 @@ export function freshPulse(data: Snapshot | undefined, now: number): HomeCoin[] 
       price: row.price,
       expiresAt: row.expiresAt,
       partial,
+      ...accountSample(row, now),
       ...recentPosts(row, now, partial ?? data.partial),
       change: Number.isFinite(row.change) ? row.change : null,
       volume: Number.isFinite(row.volume) && Number(row.volume) >= 0 ? row.volume : null,

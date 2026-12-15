@@ -131,7 +131,7 @@ async function sample(values, run) {
   return rows.flatMap((r) => r.value || [])
 }
 
-export function createCopySources(feed, { request = fetch, now = Date.now } = {}) {
+export function createCopySources(feed, { request = fetch, now = Date.now, sample: observer } = {}) {
   const limits = {
     px: budget(now, 150, 12),
     sol: budget(now, 60, 10),
@@ -177,7 +177,9 @@ export function createCopySources(feed, { request = fetch, now = Date.now } = {}
       review,
     )
     if (previous) requireValid(state.time >= previous.observed)
-    return hyperPosition(state, wallet, symbol, now())
+    const position = hyperPosition(state, wallet, symbol, now())
+    observer?.observeHyper(wallet, dex.dex || '', state)
+    return position
   }
   async function mark(symbol, signal, review = false) {
     // Prefer a fresh mark already received on the shared Phoenix WebSocket.
@@ -192,6 +194,19 @@ export function createCopySources(feed, { request = fetch, now = Date.now } = {}
     return data.mark_price
   }
 
+  const activeTraders = new Map(),
+    readAt = new Map()
+  async function traderView(account, signal) {
+    const observed = now()
+    const trader = await px('view/trader/' + account, signal)
+    requireValid(trader.traderKey === account && base58(trader.authority))
+    if (trader.traderPdaIndex === 0 && trader.traderSubaccountIndex === 0) {
+      observer?.observeTrader(trader, observed)
+      if (readAt.size >= 256) readAt.delete(readAt.keys().next().value)
+      readAt.set(account, observed)
+    }
+    return trader
+  }
   async function authority(signature, symbol, signal) {
     // Market fills identify the transaction, not the trader. A signer may be a
     // delegate. Resolve the actual trader account in confirmed order instructions.
@@ -206,7 +221,11 @@ export function createCopySources(feed, { request = fetch, now = Date.now } = {}
         method: 'getTransaction',
         params: [
           signature,
-          { encoding: 'jsonParsed', maxSupportedTransactionVersion: 0, commitment: 'confirmed' },
+          {
+            encoding: 'jsonParsed',
+            maxSupportedTransactionVersion: 0,
+            commitment: 'confirmed',
+          },
         ],
       },
       signal,
@@ -226,15 +245,14 @@ export function createCopySources(feed, { request = fetch, now = Date.now } = {}
     )
     if (!order) return null
     const account = order.accounts[4]
-    const trader = await px('view/trader/' + account, signal)
-    requireValid(trader.traderKey === account && base58(trader.authority))
+    const trader = await traderView(account, signal)
     if (trader.traderPdaIndex !== 0) return null
     if (resolutions.size >= 512) resolutions.delete(resolutions.keys().next().value)
-    resolutions.set(signature, { symbol, wallet: trader.authority })
+    resolutions.set(signature, { symbol, wallet: trader.authority, account })
     return trader.authority
   }
 
-  async function phoenixWallets(symbol, signal) {
+  async function phoenixWallets(symbol, signal, broad = false) {
     const { data } = await px('trades/' + symbol + '/fills?limit=150', signal)
     requireValid(Array.isArray(data))
     const fills = data.filter(
@@ -247,8 +265,30 @@ export function createCopySources(feed, { request = fetch, now = Date.now } = {}
     // Include a recent fill as well as the largest trades in the sample.
     const first = fills.slice(0, 1)
     fills.sort((a, b) => Math.abs(+b.quoteQty) - Math.abs(+a.quoteQty))
-    const signatures = [...new Set([...first, ...fills].map((f) => f.transactionSignature))].slice(0, 4)
-    return sample(signatures, (s) => authority(s, symbol, signal))
+    const signatures = [...new Set([...first, ...fills].map((f) => f.transactionSignature))]
+    if (broad) {
+      // Include a spread of smaller trades as well as frequent participants.
+      // Read the account, never the buy/sell side of a fill or a resting order.
+      const selected = new Set(signatures.slice(0, 2))
+      for (const fraction of [0.12, 0.33, 0.62, 0.88])
+        if (signatures.length) selected.add(signatures[Math.floor(signatures.length * fraction)])
+      const known = new Set(activeTraders.get(symbol) || [])
+      await Promise.allSettled(
+        [...selected].map(async (s) => {
+          const cached = resolutions.get(s)
+          if (!cached || cached.symbol !== symbol) await authority(s, symbol, signal)
+          const account = resolutions.get(s)?.account
+          if (account) {
+            if (!cached) known.delete(account)
+            known.add(account)
+          }
+        }),
+      )
+      const accounts = [...known].slice(-10)
+      activeTraders.set(symbol, accounts)
+      return accounts
+    }
+    return sample(signatures.slice(0, 4), (s) => authority(s, symbol, signal))
   }
 
   async function hyperWallets(symbol, signal) {
@@ -287,9 +327,11 @@ export function createCopySources(feed, { request = fetch, now = Date.now } = {}
         signal,
       )
       requireValid(Array.isArray(data))
-      return data
+      const positions = data
         .filter((p) => p?.complete === true && p.status === 'open')
         .map((p) => phoenixPosition(p, wallet, symbol, price, observed))
+      if (positions.length === data.length) observer?.observePhoenix(wallet, symbol, observed, positions)
+      return positions
     })
     items.sort(bySize)
     // Keep each side's leader inside the same three remembered wallet slots.
@@ -340,5 +382,34 @@ export function createCopySources(feed, { request = fetch, now = Date.now } = {}
     const price = p.status === 'closed' ? 0 : await mark(symbol, signal, review)
     return phoenixPosition(p, wallet, symbol, price, at)
   }
-  return { scan, lookup }
+  // Read-only samples share the discovery budget, throttling and cooldown.
+  // They never use the capacity reserved for reviews or issue copy IDs.
+  function accountState(wallet, dex) {
+    requireValid(evm(wallet) && (!dex || /^[a-z0-9]{1,16}$/.test(dex)))
+    return json(
+      'hl',
+      hyperliquid,
+      { type: 'clearinghouseState', user: wallet, ...(dex && { dex }) },
+      AbortSignal.timeout(3500),
+    )
+  }
+  async function phoenixSample(symbol) {
+    requireValid(symbols.includes(symbol))
+    const signal = AbortSignal.timeout(12000)
+    const book = await px('view/orderbook/' + symbol + '?includeSplines=true', signal).catch(() => null)
+    const makers =
+      book?.symbol === symbol && Array.isArray(book.splines)
+        ? book.splines
+            .map((s) => s?.traderKey)
+            .filter((key) => base58(key))
+            .slice(0, 2)
+        : []
+    const accounts = await phoenixWallets(symbol, signal, true).catch(() => activeTraders.get(symbol) || [])
+    const keys = [...new Set([...makers, ...accounts])].filter(
+      (key) => now() - (readAt.get(key) || 0) > 15000,
+    )
+    for (let i = 0; i < keys.length; i += 3)
+      await Promise.allSettled(keys.slice(i, i + 3).map((key) => traderView(key, signal)))
+  }
+  return { scan, lookup, accountState, phoenixSample }
 }

@@ -2,7 +2,7 @@
 
 **What’s moving right now?** Use Market pulse to spot active coins, inspect large positions and read the headlines behind each market. Open a Phoenix market order with your own amount, leverage and exits. Practice is available without a wallet.
 
-[Market pulse](https://pings.trade/) · [My positions](https://pings.trade/?positions=1) · [Try Copy Trade](https://pings.trade/copy) · [Watch the demo](https://pings.trade/demo) · [Callouts](https://pings.trade/callouts) · [Market news](https://pings.trade/news) · [Explore stocks](https://pings.trade/stocks) · [Explore markets](https://pings.trade/?market=SOL) · [Download MP4](https://github.com/EchoWebLV/trigger-seeker/releases/download/v1.11.0/Trigger-Demo.mp4) · [Release and checksum](https://github.com/EchoWebLV/trigger-seeker/releases/tag/v1.11.0)
+[Market pulse](https://pings.trade/) · [My positions](https://pings.trade/?positions=1) · [Try Copy Trade](https://pings.trade/copy) · [Watch the demo](https://pings.trade/demo) · [Callouts](https://pings.trade/callouts) · [Market news](https://pings.trade/news) · [Explore stocks](https://pings.trade/stocks) · [Explore markets](https://pings.trade/?market=SOL) · [Download MP4](https://github.com/EchoWebLV/trigger-seeker/releases/download/v1.12.0/Trigger-Demo.mp4) · [Release and checksum](https://github.com/EchoWebLV/trigger-seeker/releases/tag/v1.12.0)
 
 Pings was previously called Trigger. The demo and earlier screenshots show the original name. To keep your current browser session and saved preferences, use the [original app address](https://trigger-production-5dc72541.up.railway.app/). You can also sign in again on [pings.trade](https://pings.trade/). The signed Android update installs in place.
 
@@ -14,6 +14,7 @@ Built for [Long Tail, Consumer Apps with CoinGecko Data](https://superteam.fun/e
 
 Home opens on a map of 20 crypto markets. Bigger bubbles rank higher by an equal blend of the absolute 24-hour price move and dollar trading volume. Green and red show the direction of the move. Select a coin to inspect it or a smaller bubble to go straight to a signal. Switch to the list to scan every coin.
 
+- **Long / Short** rings count open accounts in a rolling sample. Select a coin to see both percentages, counts, venue breakdown and the age of the oldest included check. Each account gets one vote per market and venue, regardless of dollar size. The sample favors active traders and can include multiple accounts controlled by one person. Fewer than three fresh accounts leaves the split unavailable. [Inspect XRP](https://pings.trade/api/positioning?symbol=XRP).
 - **Whales** shows the largest sampled open long and short per coin worth at least $25,000 each. Pings samples public positions on Phoenix and Hyperliquid. Coverage is partial and old observations expire.
 - **News** shows recent CoinGecko stories with Pings’s bullish, bearish or mixed reading for that coin. Open the original story to check the context.
 - **Setups** shows active strategies with entry, target, stop and expiry. Pings checks the current setup again when you open it for review.
@@ -113,7 +114,9 @@ A scheduled event can appear on the chart and ticket without changing the order,
 
 Open [Callouts](https://pings.trade/callouts) for a sample of public Pump.fun posts from [Tailgate](https://tailgate.run/). Start with **Tracked markets**, filter by ticker or search for a person. Choose **All posts** for the wider sample, including tokens without a matching Pings market. Each row links to the original post. A market button opens the corresponding chart only when the perpetual instrument matches. Try [SOL callouts](https://pings.trade/callouts?symbol=SOL).
 
-The counts reflect posts in a rolling sample. They do not measure unique people or verified positions. A busy token can shorten the time span covered. The feed never determines trade direction, affects strategy scores, or authorizes a copy. Pings reads the public feed on demand and keeps it in memory. An unavailable feed leaves the rest of the map usable.
+Post counts cover a rolling sample, so a busy token can shorten the time span. Where possible, Pings checks the public Hyperliquid account associated with each perpetual post. A caller may have already switched sides or closed. The card separates size at posting from the latest side, size, entry, leverage and unrealized P&L. An unavailable check leaves the position unknown. Profile photos fall back to initials.
+
+Compare the position with the 24-hour price move, sampled accounts and active Pings setups. Agreement describes what lines up right now. It cannot establish the author's intent or predict their return. No post authorizes a copy or affects strategy scores. Shared in-memory lookups keep the map usable if the post reader goes offline.
 
 The optional [Pump developer API](https://docs.pump.fun/) integration in News is separate and requires approval. [FOMO](https://fomo.family/) remains an external link.
 
@@ -159,7 +162,7 @@ Public positions are perpetual contracts. Pings checks the exact [trade.xyz](htt
 3. In **SOL → Theses**, open the labeled paper demo to see its linked outcome. Tap an author to follow future activity. **Alerts → Device alerts → Start for 1 hour** enables 20-second checks with an ongoing Android notification and a stop control. Normal background checks use Android scheduling and can be delayed.
 4. To reproduce a fresh exit, use two separate demo accounts. Open a paper trade on desktop, attach it to a thesis and follow that author from the phone. Close the desktop paper position. Tap the exit alert on the phone and inspect the original thesis. A follow never copies or closes your own position.
 
-Version 1.11.0 uses the same release certificate as versions 1.1.0 through 1.10.0. Android cannot install it over the old locally signed debug build. Save any guest-session information you need before deciding to remove a debug build. Local test data stays separate from the public service. The hosted app uses public profiles. Paper positions and posts are public. Sharing a Phoenix position also discloses associated wallet activity for that symbol.
+Version 1.12.0 uses the same release certificate as versions 1.1.0 through 1.11.0. Android cannot install it over the old locally signed debug build. Save any guest-session information you need before deciding to remove a debug build. Local test data stays separate from the public service. The hosted app uses public profiles. Paper positions and posts are public. Sharing a Phoenix position also discloses associated wallet activity for that symbol.
 
 ## How CoinGecko API is used
 

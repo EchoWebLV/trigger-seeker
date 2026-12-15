@@ -14,6 +14,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -24,6 +25,9 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -79,6 +83,8 @@ internal fun PulseStage(coins: List<PulseCoin>, filter: PulseFilter, onCoin: (Pu
             val color = coin.change?.let { changeColor(it) } ?: Muted
             val description = buildString {
                 append("${coin.symbol}, $change in 24 hours")
+                coin.split?.let { append(", ${it.description}") }
+                coin.sampleStatus?.let { append(", ${it.description}") }
                 for (marker in markers) {
                     if (marker == Satellite.Callouts) append(", ${coin.calloutCount} Pump.fun callouts")
                     else append(", ${marker.label}")
@@ -99,13 +105,25 @@ internal fun PulseStage(coins: List<PulseCoin>, filter: PulseFilter, onCoin: (Pu
                     }
                 },
                 contentAlignment = Alignment.Center) {
-                CoinGlass(slot, tokenColors[coin.symbol] ?: Muted)
+                val split = coin.split
+                CoinGlass(slot, tokenColors[coin.symbol] ?: Muted, split)
                 Column(Modifier.width((slot.radius * 1.68f).dp),
                     horizontalAlignment = Alignment.CenterHorizontally) {
-                    AssetMark(coin.symbol, minOf(45f, slot.radius * .59f).dp)
-                    Spacer(Modifier.height((slot.radius * .07f).dp))
-                    BubbleText(coin.symbol, minOf(25f, slot.radius * .38f), PaperWhite)
-                    BubbleText(change, minOf(19f, slot.radius * .30f), color)
+                    if (split == null && coin.sampleStatus == null) {
+                        AssetMark(coin.symbol, minOf(45f, slot.radius * .59f).dp)
+                        Spacer(Modifier.height((slot.radius * .07f).dp))
+                        BubbleText(coin.symbol, minOf(25f, slot.radius * .38f), PaperWhite)
+                        BubbleText(change, minOf(19f, slot.radius * .30f), color)
+                    } else {
+                        AssetMark(coin.symbol, minOf(39f, slot.radius * .46f).dp)
+                        Spacer(Modifier.height((slot.radius * .035f).dp))
+                        BubbleText(coin.symbol, minOf(24f, slot.radius * .335f), PaperWhite)
+                        if (split != null) BubbleSplit(slot, split)
+                        else coin.sampleStatus?.let { BubbleText(it.label, minOf(16f, slot.radius * .26f), Muted) }
+                        Box(Modifier.width((slot.radius * 1.24f).dp)) {
+                            BubbleText(change, minOf(16f, slot.radius * .245f), color)
+                        }
+                    }
                 }
                 for (marker in markers) key(marker) {
                     SatelliteBadge(slot, marker, coin.calloutCount) { onCoin(coin, marker) }
@@ -128,7 +146,29 @@ private fun BubbleText(value: String, size: Float, color: Color) {
 }
 
 @Composable
-private fun CoinGlass(slot: PulseCluster, color: Color) {
+private fun BubbleSplit(slot: PulseCluster, split: AccountSplit) {
+    val scale = LocalDensity.current.fontScale
+    // Keep both percentages near the widest chord, with letter labels as well
+    // as colors on the smallest bubbles. TalkBack uses the full description.
+    val compact = slot.radius < 72f
+    val value = buildAnnotatedString {
+        withStyle(SpanStyle(color = Up)) {
+            append(if (compact) "L${split.longPercent}%" else "${split.longPercent}% Long")
+        }
+        append("  ")
+        withStyle(SpanStyle(color = Down)) {
+            append(if (compact) "S${split.shortPercent}%" else "${split.shortPercent}% Short")
+        }
+    }
+    BasicText(value, Modifier.fillMaxWidth(), maxLines = 1, softWrap = false,
+        style = TextStyle(textAlign = TextAlign.Center, fontWeight = Strong,
+            letterSpacing = (-.2f / scale).sp, fontFeatureSettings = "tnum"),
+        autoSize = TextAutoSize.StepBased((7f / scale).sp,
+            (minOf(16f, slot.radius * .30f).coerceAtLeast(7f) / scale).sp, .5.sp))
+}
+
+@Composable
+private fun CoinGlass(slot: PulseCluster, color: Color, split: AccountSplit?) {
     Canvas(Modifier.fillMaxSize()) {
         val radius = slot.radius.dp.toPx()
         val ring = (radius * .025f).coerceIn(1.dp.toPx(), 1.7.dp.toPx())
@@ -142,10 +182,21 @@ private fun CoinGlass(slot: PulseCluster, color: Color) {
         drawCircle(Brush.radialGradient(
             .52f to Color.Transparent, .94f to color.copy(.09f), 1f to color.copy(.20f),
             center = center, radius = radius), radius)
-        drawCircle(Brush.linearGradient(
-            0f to color, .38f to color.copy(.68f), .7f to color.copy(.86f), 1f to color,
-            start = center - Offset(radius, radius), end = center + Offset(radius, radius)),
-            radius = radius - ring / 2f, style = Stroke(ring))
+        if (split != null) {
+            val thickness = (radius * .062f).coerceIn(2.4.dp.toPx(), 4.dp.toPx())
+            val r = radius - thickness / 2f
+            val corner = center - Offset(r, r)
+            val bounds = Size(2 * r, 2 * r)
+            val sweep = 360f * split.long / split.total
+            val gap = minOf(3f, sweep * .15f, (360f - sweep) * .15f)
+            if (sweep > 0) drawArc(Up, -90f - sweep + gap / 2, sweep - gap, false,
+                corner, bounds, style = Stroke(thickness))
+            if (sweep < 360f) drawArc(Down, -90f + gap / 2, 360f - sweep - gap, false,
+                corner, bounds, style = Stroke(thickness))
+        } else drawCircle(Brush.linearGradient(
+                0f to color, .38f to color.copy(.68f), .7f to color.copy(.86f), 1f to color,
+                start = center - Offset(radius, radius), end = center + Offset(radius, radius)),
+                radius = radius - ring / 2f, style = Stroke(ring))
         drawCircle(Brush.linearGradient(listOf(PaperWhite.copy(.37f), Color.Transparent),
             start = center - Offset(radius, radius), end = center), radius = radius - ring,
             style = Stroke(.65.dp.toPx()))

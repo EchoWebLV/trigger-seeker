@@ -23,7 +23,7 @@ For distribution, supply your production origin at build time. The Gradle proper
 ./gradlew :app:assembleRelease -PtriggerOrigin=https://example.com
 ```
 
-Replace the example with your HTTPS origin. The 1.11.0 release (version code 15) is non-debuggable with shrinking disabled because R8 removed a Room constructor needed at startup by WorkManager. Before re-enabling shrinking, verify a clean install, scheduled alerts and wallet login. Sign the release APK with your Android certificate and publish Digital Asset Links for the chosen origin before distribution. The project includes no private keys.
+Replace the example with your HTTPS origin. The 1.12.0 release (version code 16) is non-debuggable with shrinking disabled because R8 removed a Room constructor needed at startup by WorkManager. Before re-enabling shrinking, verify a clean install, scheduled alerts and wallet login. Sign the release APK with your Android certificate and publish Digital Asset Links for the chosen origin before distribution. The project includes no private keys.
 
 ## Open a live position
 
@@ -70,9 +70,9 @@ Open **News** from the top bar or **Explore**. Choose **All markets** or a ticke
 
 ## Pump.fun callouts
 
-- On **Home**, tap a megaphone for a recent post and the link to all callouts for that coin. Its neutral color gives no trade direction.
+- On **Home**, the ring on a coin shows the long and short shares of sampled open accounts. Tap the coin for counts, venues and age. Percentages need at least three recent accounts. Tap the megaphone for the most recent matched post and its market feed.
 - Tap **Callouts** next to **News** for the full feed. **Markets** shows perpetual contracts matched to Pings’s registry. Filter by ticker or search by author, token address or text. **All posts** includes tokens outside those markets. Tokens sharing a ticker stay separate.
-- Tap a post to read the original on Pump.fun. Tap a supported market to see its chart. Posts are unverified opinions. They do not prove anyone has an open position or supply orders to Copy Trade.
+- Tap a post to read the original on Pump.fun. Tap a supported market to see its chart. Where available, the card shows the author's photo, current Hyperliquid position and a comparison with the 24-hour move, active setups and sampled accounts. The author may have changed positions since posting. Callouts do not supply orders to Copy Trade.
 - Pings reads a sample from Tailgate. The app checks for new data about every 30 seconds while the feed is visible and discards expired posts. It needs no wallet or Pump.fun login. Older servers without callout data keep their existing Home controls.
 
 ## Copy Trade

@@ -72,6 +72,8 @@ fun PingsTheme(content: @Composable () -> Unit) {
 
 // 24-unit monoline symbols share stroke width, rounded joins and optical center.
 enum class IconArt(val path: String) {
+    ListView("M3 5 H5 M9 5 H21 M3 12 H5 M9 12 H21 M3 19 H5 M9 19 H21"),
+    Bubbles("M9 10 A5 5 0 1 1 9 20 A5 5 0 1 1 9 10 M16 3 A3.5 3.5 0 1 1 16 10 A3.5 3.5 0 1 1 16 3 M19 15 A2 2 0 1 1 19 19 A2 2 0 1 1 19 15"),
     Home("M3 10 L12 2.5 L21 10 V20 Q21 21 20 21 H15 V14 H9 V21 H4 Q3 21 3 20 Z"),
     Info("M2 12 A10 10 0 1 1 22 12 A10 10 0 1 1 2 12 M12 11 V17 M12 7 V7.5"),
     Whale("M2 12 Q2 9 6 9 H11 Q15 9 16 13 Q20 13 20 9 Q17 9 16 5 Q19 5 20 7 Q21 5 23 5 Q23 8 21 9 Q21 19 10 19 Q2 19 2 12 Z M6 13 H6.4 M9 7 Q8 4 5 4 M9 7 Q10 3 13 3"),

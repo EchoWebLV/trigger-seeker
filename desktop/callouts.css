@@ -218,13 +218,19 @@
   gap: 4px 18px;
   padding: 18px 0;
 }
+.calloutRow[data-asset='perp'] {
+  grid-template-areas:
+    'asset byline links'
+    '. body links'
+    'facts facts facts';
+}
 .calloutRow + .calloutRow {
   border-top: 1px solid #292929;
 }
 .calloutInstrument {
   grid-area: asset;
   line-height: 1.25;
-  min-height: 24px;
+  min-height: 32px;
   font-size: 13px;
   font-weight: 610;
   letter-spacing: -0.01em;
@@ -257,13 +263,34 @@
   overflow: hidden;
 }
 .calloutByline time {
+  flex: none;
   color: #a2a2a2;
   font-size: 12px;
 }
+.calloutAvatar {
+  display: inline-grid;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 50%;
+  background: #2c2d31;
+  color: #e4e6ed;
+  font-size: 12px;
+  font-weight: 580;
+  letter-spacing: 0;
+  box-shadow: inset 0 0 0 1px #ffffff12;
+}
+.calloutAvatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
 .calloutRow p {
   grid-area: body;
-  margin: 0;
-  color: #d0d0d0;
+  margin: 0 0 0 40px;
+  color: #e4e4e4;
   line-height: 1.55;
 }
 .calloutLinks {
@@ -286,6 +313,162 @@
   padding: 0 10px;
   gap: 6px;
   font-weight: 530;
+}
+.calloutFacts {
+  grid-area: facts;
+  display: block;
+  min-width: 0;
+  width: 100%;
+  container: callout / inline-size;
+  margin-top: 8px;
+  padding: 12px 15px;
+  background: #0c0c0d;
+  border: 1px solid #282829;
+  border-radius: 12px;
+  font-size: 12px;
+  font-weight: 430;
+  color: #acacb0;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.calloutFacts[data-compact] {
+  margin: 2px 0 0;
+  padding: 10px;
+  background: #0003;
+  border-color: #ffffff19;
+  font-size: 11px;
+}
+.calloutFacts :where(strong:not([data-tone])) {
+  color: #ededed;
+}
+.calloutFacts [data-side='Long'] {
+  color: var(--gain);
+}
+.calloutFacts [data-side='Short'] {
+  color: var(--loss);
+}
+.calloutStatus {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 10px;
+}
+.calloutStatus > * {
+  white-space: nowrap;
+}
+.calloutSide {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 24px;
+  padding: 2px 9px 2px 6px;
+  border-radius: 7px;
+  background: color-mix(in srgb, currentColor 12%, transparent);
+  font-size: 13px;
+  font-weight: 640;
+}
+.calloutSide svg.lucide {
+  width: 15px;
+  height: 15px;
+  stroke-width: 2.25;
+}
+.calloutPosted {
+  margin-left: auto;
+}
+.calloutNumbers,
+.calloutComparison {
+  display: grid;
+  gap: 8px 14px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin-top: 10px;
+}
+.calloutNumbers strong {
+  display: block;
+  font: 520 15px/1.5 var(--mono);
+}
+.calloutComparison {
+  grid-template-columns: 2fr 1fr minmax(184px, 1.6fr);
+  padding-top: 10px;
+  border-top: 1px solid #242426;
+}
+.calloutAlignment {
+  grid-column: 1 / -1;
+  color: #e4e4e7;
+  font-size: 13px;
+  font-weight: 520;
+  text-wrap: balance;
+}
+.calloutComparison strong {
+  display: block;
+  margin-top: 2px;
+  font-size: 13px;
+  font-weight: 510;
+}
+.calloutMatch {
+  color: #bbb;
+  font-weight: 440;
+  font-size: 12px;
+}
+.calloutMatch::before {
+  content: ' · ';
+}
+.calloutSplit strong {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  white-space: nowrap;
+}
+.calloutRatio {
+  height: 4px;
+  border-radius: 8px;
+  overflow: hidden;
+  flex: 1;
+  background: var(--loss);
+}
+.calloutRatio > span {
+  display: block;
+  height: 100%;
+  background: var(--gain);
+}
+@container callout (max-width: 519px) {
+  .calloutAlignment {
+    font-size: 12px;
+  }
+  .calloutNumbers {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .calloutNumbers strong {
+    font-size: 14px;
+  }
+  .calloutStatus {
+    gap: 4px 8px;
+  }
+  .calloutPosted {
+    margin-left: 0;
+  }
+  .calloutComparison {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .calloutSplit {
+    grid-column: 1 / -1;
+  }
+}
+@container callout (max-width: 284px) {
+  .calloutNumbers strong,
+  .calloutComparison strong {
+    font-size: 12px;
+  }
+  .calloutComparison {
+    grid-template-columns: minmax(0, 1fr) minmax(56px, auto);
+    gap: 8px;
+  }
+  .calloutMatch {
+    display: block;
+    font-size: 11px;
+  }
+  .calloutMatch::before {
+    content: none;
+  }
 }
 .calloutEmpty {
   padding: 48px 16px;
@@ -420,19 +603,27 @@
   .calloutMint {
     align-self: center;
   }
+  .calloutRow p {
+    margin: 2px 0 0;
+  }
   .calloutRow[data-asset='perp'] {
-    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) auto;
     grid-template-areas:
-      'asset byline'
+      'byline asset'
       'body body'
+      'facts facts'
       'links links';
   }
   .calloutRow[data-asset='perp'] .calloutInstrument {
-    max-width: 135px;
+    justify-content: flex-end;
+    max-width: 120px;
   }
   .calloutRow[data-asset='perp'] .calloutByline {
-    justify-content: flex-end;
     font-size: 13px;
+  }
+  .calloutRow .calloutFacts {
+    padding: 12px;
+    background: #101011;
   }
   .calloutLinks {
     flex-direction: row;

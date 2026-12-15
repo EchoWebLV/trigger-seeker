@@ -2,7 +2,7 @@ import { createServer } from 'node:http'
 import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs'
 import { extname, resolve, sep } from 'node:path'
 import { createSolanaRpc } from '@solana/kit'
-import { createFeed, report, symbols as universe } from './markets.js'
+import { createFeed, report, coinSymbols, symbols as universe } from './markets.js'
 import { copyService } from './copy.js'
 import { createCopySources } from './copy-sources.js'
 import { sendRelease } from './downloads.js'
@@ -13,6 +13,9 @@ import { createHome, homeScanner } from './home.js'
 import { newsForSetups, paperFromNews } from './news-orders.js'
 import { createCallouts } from './callouts.js'
 import { createTailgate } from './tailgate.js'
+import { createAccountSample } from './account-sample.js'
+import { createCalloutImages } from './callout-images.js'
+import { createCalloutContext } from './callout-context.js'
 import { scanner } from './signals.js'
 import { guidePlans } from './leverage-guide.js'
 import { Social, check, validSymbol, setupId, requirePlan, orderSizing, requireSizing } from './social.js'
@@ -35,13 +38,24 @@ const feed = createFeed({
   dir: dir + '/cache',
   onSpot: (markets, updated) => store.settleSpot(markets, updated),
 })
-const copy = copyService(store, feed, createCopySources(feed))
+const accounts = createAccountSample()
+const sources = createCopySources(feed, { sample: accounts })
+accounts.connect(sources)
+const copy = copyService(store, feed, sources)
 const funds = createFunds({ client: feed.client, rpc, store })
 const solana = discovery({ key: process.env.COINGECKO_API_KEY })
 const opportunities = scanner(feed, store, universe)
-const news = createNews({ key: process.env.CG_DEMO === '1' ? undefined : process.env.COINGECKO_API_KEY })
-const tailgate = createTailgate()
+const news = createNews({
+  key: process.env.CG_DEMO === '1' ? undefined : process.env.COINGECKO_API_KEY,
+})
+const images = createCalloutImages()
+const tailgate = createTailgate({
+  accounts,
+  images,
+  context: createCalloutContext(feed, store, accounts),
+})
 const home = createHome({
+  accounts,
   feed,
   news,
   callouts: tailgate,
@@ -109,12 +123,23 @@ async function route(req, url) {
       limit('home:' + ip, 45)
       return home()
     }
-    if (a === 'callouts') {
-      limit('callouts:' + ip, 45)
+    if (a === 'callouts' || a === 'positioning') {
+      limit(a + ':' + ip, 45)
       const selected = url.searchParams.getAll('symbol')
       check(selected.length <= 1 && url.searchParams.size === selected.length, 'Choose one market.')
       if (selected.length) validSymbol(selected[0])
-      return tailgate.list(selected[0])
+      if (a === 'positioning') {
+        check(!selected.length || coinSymbols.includes(selected[0]), 'Choose one crypto market.')
+        accounts.warm()
+        const updated = Date.now()
+        const items = (selected.length ? selected : coinSymbols).map((symbol) => ({
+          symbol,
+          ...accounts.split(symbol, updated),
+        }))
+        return { updated, items }
+      }
+      accounts.warm()
+      return tailgate.list(selected[0], 1100)
     }
     if (a === 'solana') {
       limit('pools:' + ip, 45)
@@ -285,7 +310,9 @@ async function route(req, url) {
   if (a === 'paper') {
     const current = body.setupId !== undefined ? await selected(body) : await feed.list()
     check(store.session(token)?.id === viewer.id, 'Please sign in again.', 401)
-    return store.write(a, viewer, body, current.markets, current.strategies, { sizing })
+    return store.write(a, viewer, body, current.markets, current.strategies, {
+      sizing,
+    })
   }
   return store.write(a, viewer, body, a === 'close' ? (await feed.list()).markets : [])
 }
@@ -317,6 +344,22 @@ const server = createServer(async (req, res) => {
       return
     }
     if (sendRelease(url.pathname, root, req, res)) return
+    const picture = /^\/api\/callout-images\/([a-f0-9]{64})$/.exec(url.pathname)
+    if (picture) {
+      check(req.method === 'GET' && !url.search, 'Photo not found', 404)
+      const ip = (process.env.RAILWAY_SERVICE_ID && req.headers['x-real-ip']) || req.socket.remoteAddress
+      limit('picture:' + ip, 360)
+      const bytes = await images.get(picture[1])
+      check(bytes, 'Photo not found', 404)
+      res.writeHead(200, {
+        'Content-Type': 'image/webp',
+        'Cache-Control': 'public, max-age=3600',
+        'Cross-Origin-Resource-Policy': 'same-origin',
+        'Content-Length': bytes.length,
+      })
+      res.end(bytes)
+      return
+    }
     if (url.pathname.startsWith('/api/')) {
       const result = await route(req, url)
       res.writeHead(200, { 'Content-Type': 'application/json;charset=utf-8' })
@@ -334,7 +377,9 @@ const server = createServer(async (req, res) => {
         'Asset not found',
         404,
       )
-      res.writeHead(200, { 'Content-Type': mime[extname(path)] || 'application/octet-stream' })
+      res.writeHead(200, {
+        'Content-Type': mime[extname(path)] || 'application/octet-stream',
+      })
       res.end(readFileSync(path))
     }
   } catch (e) {
@@ -373,7 +418,9 @@ async function refresh() {
     )
     for (const { uid, symbol } of active) {
       try {
-        await syncWallet(feed.client, store, store.user(uid), symbol, { refresh: true })
+        await syncWallet(feed.client, store, store.user(uid), symbol, {
+          refresh: true,
+        })
       } catch {}
     }
   } finally {
@@ -382,6 +429,7 @@ async function refresh() {
 }
 server.listen(port, host, () => {
   console.log('Pings running at http://' + host + ':' + port)
+  accounts.warm()
   feed.room('SOL', '1D').catch(() => console.warn('Waiting for CoinGecko.'))
   refresh()
   setInterval(refresh, 35000).unref()

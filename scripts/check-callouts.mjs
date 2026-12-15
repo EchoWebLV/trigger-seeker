@@ -36,6 +36,13 @@ try {
   const tracked = await posts.count()
   assert.equal(await posts.locator('.calloutLinks button').count(), tracked)
   assert.equal(await posts.locator('a[href^="https://pump.fun/callouts/"][rel~=noreferrer]').count(), tracked)
+  await posts.locator('.calloutSide[data-side]').first().waitFor({ timeout: 42000 })
+  await page.waitForFunction(() =>
+    Array.from(document.querySelectorAll('.calloutAvatar img')).some((img) => img.naturalWidth > 0),
+  )
+  const open = await posts.locator('.calloutSide').count()
+  assert.equal(await posts.locator('.calloutNumbers').count(), open)
+  await posts.locator('.calloutComparison').first().waitFor({ timeout: 42000 })
   await capture('callouts')
   await button('All posts').click()
   await page.locator('.calloutMint').first().waitFor()
@@ -52,6 +59,20 @@ try {
   await page.setViewportSize({ width: 1480, height: 980 })
   await page.locator('header nav').getByRole('button', { name: 'Home', exact: true }).click()
   await page.locator('.pulseCore').first().waitFor()
+  await page.locator('.pulseCore[data-split=ready] .pulseSplitRing').first().waitFor({ timeout: 42000 })
+  const samples = await page
+    .locator('.pulseCore[data-split=ready]')
+    .evaluateAll((buttons) => buttons.map((b) => b.title))
+  for (const title of samples) {
+    const parts = title.match(
+      /^(\d+)% long, (\d+)% short · (\d+) sampled accounts · Hyperliquid (\d+) · Phoenix (\d+)/,
+    )
+    assert.ok(parts)
+    assert.equal(+parts[1] + +parts[2], 100)
+    assert.ok(+parts[3] >= 3)
+    assert.equal(+parts[4] + +parts[5], +parts[3])
+  }
+  await capture('home-splits')
   const bubble = page.locator('.pulseMoon[data-kind=callouts]').first()
   await bubble.waitFor()
   const symbol = (await bubble.getAttribute('aria-label')).split(' ')[0]
@@ -76,7 +97,7 @@ try {
   await posts.first().waitFor()
   assert.equal(await page.getByLabel('Choose callout market').inputValue(), symbol)
   assert.deepEqual(issues, [])
-  console.log({ engine, tracked, total, symbol, issues })
+  console.log({ engine, tracked, total, open, samples: samples.length, symbol, issues })
 } finally {
   await browser.close()
 }

@@ -12,6 +12,7 @@ import {
   ArrowDownRight,
   ArrowUpRight,
   ChartCandlestick,
+  ChartPie,
   ChevronLeft,
   ChevronRight,
   CircleHelp,
@@ -29,6 +30,7 @@ import {
   X,
 } from 'lucide-react'
 import { Token, tone } from './Art'
+import { CalloutAvatar, CalloutFacts } from './CalloutFacts'
 import { currentSpot } from './copy'
 import { currentMark } from './risk'
 import { age, levelPrice, price, percent, compact } from './model'
@@ -38,6 +40,7 @@ import {
   freshPulse,
   satellites,
   satelliteSlots,
+  splitShares,
   stableOrder,
   type HomeCoin,
   type Kind,
@@ -183,6 +186,7 @@ function usePulse(paused: boolean) {
     tick(Date.now())
     // Let a long absence restart cold checks, but don't repeat them on each modal toggle.
     let cold = lastReadAt.current === null || Date.now() - lastReadAt.current >= 120000
+    const sampleWarmupEnd = cold ? performance.now() + 15000 : 0
     let disposed = false
     const controller = new AbortController()
     const clock = setInterval(() => tick(Date.now()), 1000)
@@ -218,6 +222,9 @@ function usePulse(paused: boolean) {
             delay = checkAt === undefined ? 5000 : Math.max(0, checkAt - performance.now())
           }
         }
+        // Account sampling can still be warming after the other signals arrive.
+        if (performance.now() < sampleWarmupEnd && data.coins.some((c) => c?.splitStatus === 'checking'))
+          delay = Math.min(delay, 5000)
       } catch {
         if (!disposed) fail(true)
       }
@@ -288,8 +295,88 @@ function Tag({ value }: { value: string }) {
     </span>
   )
 }
+
+const sampleStatus = {
+  checking: { tiny: '…', short: 'Sampling', label: 'Checking open positions' },
+  limited: { tiny: 'Few', short: 'Low data', label: 'Fewer than 3 sampled accounts' },
+  unavailable: { tiny: 'N/A', short: 'No split', label: 'No fresh account sample' },
+} as const
+
+function missingSample(status: NonNullable<HomeCoin['splitStatus']>) {
+  return sampleStatus[status === 'ready' ? 'unavailable' : status]
+}
+
+function splitDescription(coin: HomeCoin) {
+  if (!coin.splitStatus) return ''
+  if (!coin.split) return 'Long / short · ' + missingSample(coin.splitStatus).label
+  const { long, short, total } = splitShares(coin.split)
+  return `${long}% long, ${short}% short · ${total} sampled accounts · Hyperliquid ${coin.split.hyperliquid} · Phoenix ${coin.split.phoenix} · ${age(coin.split.observed)}`
+}
+
+function BubbleSplit({ coin, diameter }: { coin: HomeCoin; diameter: number }) {
+  const { split, splitStatus } = coin
+  if (!splitStatus) return null
+  if (!split) {
+    const status = missingSample(splitStatus)
+    return <span className="pulseShare waiting">{diameter < 76 ? status.tiny : status.short}</span>
+  }
+  const { long, short } = splitShares(split)
+  const compact = diameter < 110
+  const full = diameter >= 180 || (compact && diameter >= 92)
+  return (
+    <>
+      <span className="pulseSplitRing" style={{ '--long-share': long + '%' } as CSSProperties} />
+      <span className={'pulseShare' + (!compact && full ? ' full' : '')}>
+        {compact && long === short ? (
+          '50/50'
+        ) : (
+          <>
+            {(!compact || long > short) && (
+              <span data-tone="gain">
+                {long}% {full ? 'Long' : 'L'}
+              </span>
+            )}
+            {(!compact || short > long) && (
+              <span data-tone="loss">
+                {short}% {full ? 'Short' : 'S'}
+              </span>
+            )}
+          </>
+        )}
+      </span>
+    </>
+  )
+}
+
+function SampleMeter({ coin }: { coin: HomeCoin }) {
+  const { split, splitStatus } = coin
+  if (!splitStatus) return null
+  if (!split) return <span className="pulseSample waiting">{splitDescription(coin)}</span>
+  const { long, short, total } = splitShares(split)
+  return (
+    <span className="pulseSample" title={splitDescription(coin)}>
+      <span className="pulseSampleLabels">
+        <span data-tone="gain">
+          {long}% Long <span>({split.long})</span>
+        </span>
+        <span data-tone="loss">
+          {short}% Short <span>({split.short})</span>
+        </span>
+      </span>
+      <span className="pulseSampleTrack" style={{ '--long-share': long + '%' } as CSSProperties} />
+      <span className="pulseSampleMeta">
+        <span>{total} sampled</span>
+        <span>Hyperliquid {split.hyperliquid}</span>
+        <span>Phoenix {split.phoenix}</span>
+        <time dateTime={new Date(split.observed).toISOString()}>{age(split.observed)}</time>
+      </span>
+    </span>
+  )
+}
+
 function Detail({
   coin: c,
+  now,
   market,
   focus,
   actions: a,
@@ -297,6 +384,7 @@ function Detail({
   dismiss,
 }: {
   coin: HomeCoin
+  now: number
   market?: Market
   focus: Focus
   actions: Actions
@@ -366,6 +454,7 @@ function Detail({
                 </span>
               )}
           </div>
+          <SampleMeter coin={c} />
         </div>
         {sections.map((k) => {
           const isFocus = focus.kind === k
@@ -442,12 +531,13 @@ function Detail({
                     title="Read the original callout on Pump.fun"
                   >
                     <div>
-                      <span className="pulseTag">Opinion</span>
+                      <CalloutAvatar post={p} />
                       <span dir="auto">{p.author}</span>
                       <small>{age(p.at)}</small>
                       <ArrowUpRight />
                     </div>
                     <b dir="auto">{p.text}</b>
+                    <CalloutFacts post={p} now={now} compact />
                   </a>
                 ))}
               {k === 'setups' &&
@@ -598,6 +688,7 @@ function ClusterView({
     remember((all) => ({ ...all, [filter]: order }))
   }, [signals, filter, previous])
   const d = slot.r * 2
+  const splitLabel = splitDescription(c)
   const muted = filter !== 'all' && !signals.some(Boolean) && !active
   const vars = {
     left: slot.x,
@@ -621,8 +712,17 @@ function ClusterView({
             'pulseCore' + (d < 84 ? ' small' : '') + (d < 95 && c.symbol.length > 6 ? ' longTicker' : '')
           }
           aria-pressed={active}
+          data-split={c.splitStatus}
+          title={splitLabel || undefined}
           onClick={() => onPick({ symbol: c.symbol })}
-          aria-label={c.symbol + ', ' + move(c) + ' in 24 hours, view details'}
+          aria-label={
+            c.symbol +
+            ', ' +
+            move(c) +
+            ' in 24 hours, ' +
+            (splitLabel ? splitLabel + ', ' : '') +
+            'view details'
+          }
         >
           <span className="pulseHalo" aria-hidden />
           <Token symbol={c.symbol} />
@@ -630,6 +730,7 @@ function ClusterView({
           <span className="pulseDelta" data-tone={tone(c.change ?? 0)}>
             {move(c)}
           </span>
+          <BubbleSplit coin={c} diameter={d} />
         </button>
         {signals.map(
           (s, i) =>
@@ -695,6 +796,19 @@ function Guide({ close }: { close: () => void }) {
           details to the top.
         </p>
         <h3>
+          <ChartPie />
+          Long and short accounts
+        </h3>
+        <p>
+          Each ring shows the share of sampled accounts that are long (green L) or short (red S). Small coins
+          show the larger share. Select a coin for both percentages and counts.
+        </p>
+        <p>
+          Pings counts each account once per exchange, regardless of position size. A split needs at least
+          three accounts observed within five minutes. The age shows the oldest observation. The sample covers
+          only part of each market.
+        </p>
+        <h3>
           <WhaleIcon />
           Whales
         </h3>
@@ -724,7 +838,8 @@ function Guide({ close }: { close: () => void }) {
         </h3>
         <p>
           The badge counts recent Pump.fun posts about this perp in Tailgate’s sample. Each post links to its
-          author’s original callout. A post alone cannot confirm a trade or an open position.
+          author’s original callout. Position details come from a separate check of the author’s Hyperliquid
+          account and can change after the post.
         </p>
         <p>
           Quotes and signals refresh automatically. New signals can appear as sources finish loading. Refresh
@@ -760,6 +875,7 @@ function PulseList({
               <b>{c.symbol}</b>
               <span>{price(c.price)}</span>
               <strong data-tone={tone(c.change ?? 0)}>{move(c)}</strong>
+              <SampleMeter coin={c} />
             </button>
             <div>
               {signals.length ? (
@@ -940,6 +1056,7 @@ export function HomePage(props: HomeProps) {
     <Detail
       key={active.symbol}
       coin={active}
+      now={now}
       market={markets.find((m) => m.symbol === active.symbol)}
       focus={focus}
       actions={props}
@@ -951,7 +1068,17 @@ export function HomePage(props: HomeProps) {
   const readyState = checking ? (size.w < 360 ? 'Checking' : 'Checking signals') : 'Live'
   const status = problem ? 'Refresh delayed' : fallback ? 'Quotes only' : snapshot ? readyState : 'Syncing'
   const legends = {
-    all: '24h move & volume',
+    all: coins.some((c) => c.split) ? (
+      <>
+        <span className="pulseLegendChange">24h move &amp; volume · </span>
+        Sampled{' '}
+        <span className="pulseLegendShare">
+          <span data-tone="gain">Long</span> / <span data-tone="loss">Short</span>
+        </span>
+      </>
+    ) : (
+      '24h move & volume'
+    ),
     whales: 'Sampled positions · $25k+',
     news: 'News sentiment · 24h',
     setups: 'Active setups',
