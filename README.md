@@ -1,14 +1,14 @@
-# Pings
+<h1><a href="https://pings.trade/"><picture><source media="(prefers-color-scheme: dark)" srcset="public/pings.svg"><img src="docs/pings-black.svg" alt="Pings" width="172"></picture></a></h1>
 
 **What’s moving right now?** Use Market pulse to spot active coins, inspect large positions and read the headlines behind each market. Open a Phoenix market order with your own amount, leverage and exits. Practice is available without a wallet.
 
-[Market pulse](https://trigger-production-5dc72541.up.railway.app/) · [My positions](https://trigger-production-5dc72541.up.railway.app/?positions=1) · [Try Copy Trade](https://trigger-production-5dc72541.up.railway.app/copy) · [Watch the demo](https://trigger-production-5dc72541.up.railway.app/demo) · [Callouts](https://trigger-production-5dc72541.up.railway.app/callouts) · [Market news](https://trigger-production-5dc72541.up.railway.app/news) · [Explore stocks](https://trigger-production-5dc72541.up.railway.app/stocks) · [Explore markets](https://trigger-production-5dc72541.up.railway.app/?market=SOL) · [Download MP4](https://github.com/EchoWebLV/trigger-seeker/releases/download/v1.11.0/Trigger-Demo.mp4) · [Release and checksum](https://github.com/EchoWebLV/trigger-seeker/releases/tag/v1.11.0)
+[Market pulse](https://pings.trade/) · [My positions](https://pings.trade/?positions=1) · [Try Copy Trade](https://pings.trade/copy) · [Watch the demo](https://pings.trade/demo) · [Callouts](https://pings.trade/callouts) · [Market news](https://pings.trade/news) · [Explore stocks](https://pings.trade/stocks) · [Explore markets](https://pings.trade/?market=SOL) · [Download MP4](https://github.com/EchoWebLV/trigger-seeker/releases/download/v1.11.0/Trigger-Demo.mp4) · [Release and checksum](https://github.com/EchoWebLV/trigger-seeker/releases/tag/v1.11.0)
 
-Pings was previously called Trigger. The demo and earlier screenshots show the original name. Existing Android installs can update in place.
+Pings was previously called Trigger. The demo and earlier screenshots show the original name. To keep your current browser session and saved preferences, use the [original app address](https://trigger-production-5dc72541.up.railway.app/). You can also sign in again on [pings.trade](https://pings.trade/). The signed Android update installs in place.
 
 Built for [Long Tail, Consumer Apps with CoinGecko Data](https://superteam.fun/earn/listing/long-tail-consumer-apps-with-coingecko-data/) in December 2026. Explore the live map on the web or in the native Android app. Pick a market to compare public positions from Phoenix and Hyperliquid with CoinGecko prices, news and trade setups.
 
-![Pings market map with ZEC selected, sampled long and short positions, news and callouts](docs/market-pulse.png)
+![Pings market map with ZEC selected, sampled long and short positions, news, a setup and callouts](docs/market-pulse.png)
 
 ## Market pulse
 
@@ -29,7 +29,7 @@ You can explore without a wallet. Selecting a bubble never submits an order. Use
 4. Check the estimated size, worst entry price and exits. Manual and copy tickets start with an editable 4% take profit and 2% stop loss based on the opening mark. Setup tickets keep the signal's exits. Tap **Open long on Phoenix** or **Open short on Phoenix**. Pings checks the order in the background. Review the real-money transaction in your wallet and approve it to submit.
 5. The [Phoenix market order](https://docs.phoenix.trade/sdk/orders) must fill in full within an adverse price move of 0.30% from the rounded reference or cancel. It cannot rest on the book. The same transaction attaches take profit and stop loss for this order's size. Take profit uses a limit and the stop allows 1% slippage with tick rounding. Both can fail to fill. Network fees can apply even to a failed transaction.
 6. After wallet approval, check the receipt and your current position separately. Use **View positions** to return to the private list. The position panel shows your latest Phoenix cross position for that market. **Order unconfirmed** means Pings could not verify this particular order. A position can still be open. Check the wallet transaction, refresh the position and avoid placing a duplicate. Older interrupted orders may lack a transaction link.
-7. [Market pulse](https://trigger-production-5dc72541.up.railway.app/) · [My positions](https://trigger-production-5dc72541.up.railway.app/?positions=1) and **Portfolio** show your private Phoenix cross positions across markets. Select a symbol to view its market. Sharing is optional. **Add** starts a fresh market ticket at 1× on the same side. The stop, target and projected profit or loss apply only to the new order. A changed size or entry basis requires a fresh review.
+7. [Market pulse](https://pings.trade/) · [My positions](https://pings.trade/?positions=1) and **Portfolio** show your private Phoenix cross positions across markets. Select a symbol to view its market. Sharing is optional. **Add** starts a fresh market ticket at 1× on the same side. The stop, target and projected profit or loss apply only to the new order. A changed size or entry basis requires a fresh review.
 8. Tap **Close** to see a price and fee review. Approving the close in your wallet requests a full reduce-only order with a 1% adverse price limit from the reviewed mark. If the order cannot fill in full at that limit it may fail or expire. Closing leaves remaining collateral in Phoenix. **Withdraw** returns available USDC to the connected wallet after approval. Check fees, outstanding orders, balances and [withdrawal rules](https://docs.phoenix.trade/phoenix/collateral-and-accounts/collateral).
 
 **Starting another order.** A funded market ticket goes from your Open button to wallet approval after the account, market and order checks. If you have already seen a confirmed or failed market order in the same session, reopening Trade checks its status and your position again. Once both checks pass, the new ticket shows the previous outcome without making you dismiss the receipt. An uncertain market order still has a 90-second wait and a single acknowledgment. Verify the wallet and open position before starting another ticket. Starting a ticket does not send an order.
@@ -50,7 +50,7 @@ A market order cannot reverse an existing position. Close it first if you want t
 
 ![Pings on the web with SOL positions, price gaps and a paper thesis](docs/copy-trade.png)
 
-1. Open [SOL Copy Trade](https://trigger-production-5dc72541.up.railway.app/copy) in any modern browser. No wallet, install or deposit is needed to practice. A guest profile is created on your first action. Paper trades and posts are public.
+1. Open [SOL Copy Trade](https://pings.trade/copy) in any modern browser. No wallet, install or deposit is needed to practice. A guest profile is created on your first action. Paper trades and posts are public.
 2. Pick a position. Long means a bet on a rise, short on a fall. The big dollar figure is the size of the position. It tells you nothing about the trader's profit or confidence.
 3. Compare **Avg. entry** with **Spot now**. The price gap is today's CoinGecko spot price divided by the trader's average entry, minus one. For example, an entry of $100 and a spot price of $105 give a +5% gap. This says nothing about leverage, fees or the trader's actual return.
 4. Choose **Watch exit** for a notification, or **Copy trade** to open a ticket. For a simulation, select **Paper trade** and enter your own amount. The copy uses the same direction once. A source change can require a fresh review. The simulation fills at the current server spot price and you choose when to close it in **Positions**.
@@ -82,7 +82,7 @@ Open **Trade** on a market, or select a setup in **Opportunities**. A new ticket
 
 ## News and upcoming events
 
-Open [News](https://trigger-production-5dc72541.up.railway.app/news) for a cross-market view or select the current ticker. Before reviewing a trade, check what is scheduled for the next seven UTC days. A calendar date never guarantees that an event has happened or that the price will move.
+Open [News](https://pings.trade/news) for a cross-market view or select the current ticker. Before reviewing a trade, check what is scheduled for the next seven UTC days. A calendar date never guarantees that an event has happened or that the price will move.
 
 News opens in **List** view with one story per row. Choose **Grid** beside the order size to bring back cards. On a wide screen, Grid shows two cards side by side. The browser remembers the layout on this device when local storage is available. You can switch views without losing the current filter, selected market or order size.
 
@@ -111,7 +111,7 @@ A scheduled event can appear on the chart and ticket without changing the order,
 
 ## Pump.fun callouts
 
-Open [Callouts](https://trigger-production-5dc72541.up.railway.app/callouts) for a sample of public Pump.fun posts from [Tailgate](https://tailgate.run/). Start with **Tracked markets**, filter by ticker or search for a person. Choose **All posts** for the wider sample, including tokens without a matching Pings market. Each row links to the original post. A market button opens the corresponding chart only when the perpetual instrument matches. Try [SOL callouts](https://trigger-production-5dc72541.up.railway.app/callouts?symbol=SOL).
+Open [Callouts](https://pings.trade/callouts) for a sample of public Pump.fun posts from [Tailgate](https://tailgate.run/). Start with **Tracked markets**, filter by ticker or search for a person. Choose **All posts** for the wider sample, including tokens without a matching Pings market. Each row links to the original post. A market button opens the corresponding chart only when the perpetual instrument matches. Try [SOL callouts](https://pings.trade/callouts?symbol=SOL).
 
 The counts reflect posts in a rolling sample. They do not measure unique people or verified positions. A busy token can shorten the time span covered. The feed never determines trade direction, affects strategy scores, or authorizes a copy. Pings reads the public feed on demand and keeps it in memory. An unavailable feed leaves the rest of the map usable.
 
@@ -119,7 +119,7 @@ The optional [Pump developer API](https://docs.pump.fun/) integration in News is
 
 ## Stocks, ETFs and metals
 
-Open [Stocks](https://trigger-production-5dc72541.up.railway.app/stocks) to start on NVIDIA or skip to 2:13 in the [browser demo](https://trigger-production-5dc72541.up.railway.app/demo). Use the filters above the market list or in search to switch categories. The 42 markets include 20 cryptocurrencies and 22 new references.
+Open [Stocks](https://pings.trade/stocks) to start on NVIDIA or skip to 2:13 in the [browser demo](https://pings.trade/demo). Use the filters above the market list or in search to switch categories. The 42 markets include 20 cryptocurrencies and 22 new references.
 
 | Category | Symbols |
 | --- | --- |
@@ -152,7 +152,7 @@ Public positions are perpetual contracts. Pings checks the exact [trade.xyz](htt
 
 ## Optional Android companion
 
-[Install the signed APK](https://github.com/EchoWebLV/trigger-seeker/releases/latest/download/Pings-Seeker.apk) · [Phone setup](https://trigger-production-5dc72541.up.railway.app/seeker) · [Android source](seeker/)
+[Install the signed APK](https://github.com/EchoWebLV/trigger-seeker/releases/latest/download/Pings-Seeker.apk) · [Phone setup](https://pings.trade/seeker) · [Android source](seeker/)
 
 1. Download **Pings-Seeker.apk** on Android 8 or later. Open the download and follow the Android installation prompts. This release uses the hosted HTTPS service. No cable or computer is required.
 2. Open **Profile → Connect wallet**. Review the wallet authorization and sign the Pings login message. No payment, funded account or trade is needed to sign in. A guest can also explore and paper trade.
