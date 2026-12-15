@@ -1,6 +1,6 @@
 <resources>
-    <string name="app_name">Trigger</string>
-    <string name="widget_title">Trigger Opportunities</string>
+    <string name="app_name">Pings</string>
+    <string name="widget_title">Pings Opportunities</string>
     <string name="widget_description">See the top active setup. Tap to check the latest levels before reviewing a trade.</string>
     <string name="widget_refresh">Refresh opportunities</string>
     <string name="widget_source">Data by CoinGecko API</string>

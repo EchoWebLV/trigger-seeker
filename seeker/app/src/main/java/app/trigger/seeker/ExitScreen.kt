@@ -95,7 +95,7 @@ internal fun ExitScreen(model: TriggerModel, alert: Alert) {
             mine == null || model.profileErrors[viewer.id] != null -> ProfileStatus(model, viewer.id)
             else -> {
                 val open = mine.viewerPositions(viewer, alert.symbol)
-                if (open.isEmpty()) Body("No open ${alert.symbol} positions shared on Trigger.")
+                if (open.isEmpty()) Body("No open ${alert.symbol} positions shared on Pings.")
                 else {
                     Body("Tap a position to review it. Alerts never place orders.")
                     open.forEach { PositionRow(model, it, showAuthor = false) }

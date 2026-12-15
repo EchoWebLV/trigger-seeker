@@ -152,6 +152,36 @@ async function setup(t, compact = false, changeFeed, holdClock = false) {
   return { page, button, reads, state, map, core }
 }
 
+test('Pings branding stays legible when the header switches to its compact symbol', async (t) => {
+  const { page, button } = await setup(t, false, () => {}, true)
+  assert.equal(await page.title(), 'Home · Pings')
+  const intro = page.locator('.intro .brand')
+  assert.equal(await intro.textContent(), 'Pings')
+  assert.equal(await intro.evaluate((el) => getComputedStyle(el).fontSize), '44px')
+  const logo = button('Pings home').locator('.brand')
+  await logo.locator('img').evaluate((img) => img.decode())
+  await page.evaluate(() => document.fonts.ready)
+  for (const width of [1440, 871, 870, 821, 820, 676, 675, 411, 410, 320]) {
+    const compact = width >= 676 && width <= 820
+    const size = width <= 410 ? 20 : width <= 870 ? 22 : 24
+    await page.setViewportSize({ width, height: 800 })
+    assert.equal(await logo.getByText('Pings', { exact: true }).isVisible(), !compact)
+    const [family, fontSize, weight, tracking, gap] = await logo.evaluate((el) => {
+      const css = getComputedStyle(el)
+      return [css.fontFamily, css.fontSize, css.fontWeight, parseFloat(css.letterSpacing), css.gap]
+    })
+    assert.match(family, /Inter Variable/)
+    assert.equal(fontSize, size + 'px')
+    assert.equal(weight, '690')
+    assert.ok(Math.abs(tracking / size + 0.068) < 0.0001)
+    assert.equal(gap, '10px')
+    const { width: w, height: h } = await logo.locator('img').boundingBox()
+    assert.equal(w, size)
+    assert.equal(h, size)
+    assert.ok(await page.locator('header').evaluate((el) => el.scrollWidth <= el.clientWidth))
+  }
+})
+
 // A pressed button scales down slightly. Its center must stay fixed.
 const center = (control) =>
   control.evaluate((node) => {

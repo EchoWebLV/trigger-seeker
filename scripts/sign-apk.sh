@@ -5,7 +5,7 @@ set -euo pipefail
 : "${TRIGGER_STORE:?Set an absolute path to the release PKCS12 keystore}"
 : "${TRIGGER_PASS:?Set an absolute path to the private password file}"
 src="seeker/app/build/outputs/apk/release/app-release-unsigned.apk"
-target="${1:-Trigger-Seeker.apk}"
+target="${1:-Pings-Seeker.apk}"
 tools="$ANDROID_HOME/build-tools/${BUILD_TOOLS:-36.0.0}"
 "$tools/zipalign" -c -P 16 4 "$src"
 "$tools/apksigner" sign --ks "$TRIGGER_STORE" --ks-key-alias "${TRIGGER_ALIAS:-trigger}" \

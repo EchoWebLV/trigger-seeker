@@ -43,7 +43,7 @@ test('the Seeker page only embeds a bundled video and links to the MP4 in source
   assert.equal(redirect.status, 302)
   assert.equal(
     redirect.headers.Location,
-    'https://github.com/EchoWebLV/trigger-seeker/releases/download/v1.10.0/Trigger-Demo.mp4',
+    'https://github.com/EchoWebLV/trigger-seeker/releases/download/v1.11.0/Trigger-Demo.mp4',
   )
   writeFileSync(join(dir, 'Trigger-Demo.mp4'), 'example')
   const page = await get('/seeker')
@@ -54,14 +54,20 @@ test('the Seeker page only embeds a bundled video and links to the MP4 in source
 
 test('APK download and video seeking support exact sizes, bounded ranges and a release fallback', async (t) => {
   const { dir, get } = releaseFiles(t)
-  const apk = '/Trigger-Seeker.apk',
+  const apk = '/Pings-Seeker.apk',
     film = '/Trigger-Demo.mp4'
   assert.equal(await get('/other.apk'), null)
   assert.equal((await get(apk)).status, 302)
+  const old = '/Trigger-Seeker.apk'
+  assert.equal((await get(old)).headers.Location, (await get(apk)).headers.Location)
+  assert.match((await get(apk)).headers.Location, /Pings-Seeker\.apk$/)
   writeFileSync(join(dir, apk), 'example')
   writeFileSync(join(dir, film), '0123456789')
   const download = await get(apk)
   assert.equal(download.body, 'example')
+  assert.equal((await get(old)).body, download.body)
+  assert.match(download.headers['Content-Disposition'], /Pings-Seeker\.apk/)
+  assert.equal((await get(old, 'bytes=0-2')).body, 'exa')
   assert.equal(download.headers['Content-Type'], 'application/vnd.android.package-archive')
   assert.equal((await get(apk, '', 'HEAD')).body, '')
   assert.equal((await get(apk, '', 'POST')).status, 405)

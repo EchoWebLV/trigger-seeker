@@ -20,7 +20,6 @@ footer {
 }
 nav,
 footer,
-.brand,
 .links {
   display: flex;
   align-items: center;
@@ -30,12 +29,10 @@ footer,
 nav {
   padding-block: 36px;
 }
-.brand {
-  gap: 9px;
-  font-size: 26px;
-  font-weight: 700;
-  letter-spacing: -1px;
-  color: #fff;
+.brand img {
+  display: block;
+  width: clamp(100px, 30vw, 126px);
+  height: auto;
 }
 a {
   color: inherit;
@@ -83,7 +80,7 @@ small {
     monospace;
   text-transform: uppercase;
   letter-spacing: 0.1em;
-  color: #49dc9e;
+  color: #bdff36;
 }
 .links {
   justify-content: flex-start;
@@ -161,9 +158,6 @@ footer {
   }
 }
 
-.consumer .brand img {
-  display: block;
-}
 .consumer .over {
   display: flex;
   gap: 10px;
@@ -174,7 +168,7 @@ footer {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: #49dc9e;
+  background: #bdff36;
 }
 .consumer main {
   padding-block: clamp(36px, 6.5vh, 106px);
@@ -207,7 +201,7 @@ footer {
     13px ui-monospace,
     Menlo,
     monospace;
-  color: #49dc9e;
+  color: #bdff36;
   margin-right: 12px;
 }
 .consumer .step p {

@@ -532,3 +532,36 @@ test('mobile can fetch a nonce before switching apps and sign only the canonical
   s.exec('UPDATE challenges SET until=0')
   assert.throws(() => s.login(expired), /expired/)
 })
+
+test('Pings and legacy clients use the same account but cannot exchange wallet challenges', () => {
+  const s = store()
+  const { publicKey, privateKey } = generateKeyPairSync('ed25519')
+  const address = bs58.encode(publicKey.export({ format: 'der', type: 'spki' }).subarray(-32))
+  function signed(brand, nonce) {
+    const message = `Sign in to ${brand}\nWallet: ${address}\nNonce: ${nonce}\nThis verifies your wallet. No transaction or transfer.`
+    return { address, message, signature: sign(null, Buffer.from(message), privateKey).toString('base64') }
+  }
+  let account
+  for (const brand of ['Pings', 'Trigger']) {
+    const options = brand === 'Pings' ? { brand } : {}
+    const desktop = s.challenge({ address, ...options })
+    const mobile = s.nonce(options)
+    for (const nonce of [desktop.message.split('\n')[2].slice(7), mobile.nonce]) {
+      assert.match(nonce, /^[0-9a-f]{48}$/)
+      const payload = signed(brand, nonce)
+      if (nonce !== mobile.nonce) assert.equal(desktop.message, payload.message)
+      const swapped = signed(brand === 'Pings' ? 'Trigger' : 'Pings', nonce)
+      assert.throws(() => s.login(swapped), /expired/)
+      assert.throws(() => s.login(signed(brand + ' ', nonce)), /expired/)
+      const { token } = s.login(payload)
+      assert.equal(s.session(token).address, address)
+      account ??= s.session(token).id
+      assert.equal(s.session(token).id, account)
+      assert.throws(() => s.login(payload), /expired/)
+    }
+  }
+  for (const brand of ['Pings\nMore', 'pings', null, ['Pings']]) {
+    assert.throws(() => s.challenge({ address, brand }))
+    assert.throws(() => s.nonce({ brand }))
+  }
+})

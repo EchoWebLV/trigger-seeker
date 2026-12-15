@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.semantics.*
@@ -58,7 +59,7 @@ fun Context.browse(url: String) {
 fun phoenixUrl(symbol: String) = "https://www.phoenix.trade/markets/" + segment(symbol)
 
 @Composable
-fun TriggerTheme(content: @Composable () -> Unit) {
+fun PingsTheme(content: @Composable () -> Unit) {
     MaterialTheme(
         colorScheme = darkColorScheme(
             primary = PaperWhite, onPrimary = CanvasBlack, secondary = Muted, surface = CanvasBlack,
@@ -117,32 +118,17 @@ fun Glyph(art: IconArt, size: Dp = 22.dp, color: Color = PaperWhite, stroke: Flo
 }
 
 @Composable
-fun Mark(width: Dp = 29.dp, progress: Float = 1f) {
-    Canvas(Modifier.width(width).height(width * .68f)) {
-        val w = size.width
-        repeat(3) { i ->
-            val t = (progress * 1.6f - i * .30f).coerceIn(0f, 1f)
-            val x = i * w * .27f
-            val h = size.height
-            val offset = w * .28f * t
-            val shape = Path().apply {
-                moveTo(x, h)
-                lineTo(x + offset, h * (1f - t))
-                relativeLineTo(w * .18f, 0f)
-                lineTo(x + w * .18f, h)
-                close()
-            }
-            drawPath(shape, Color.White)
-        }
-    }
+fun Mark(height: Dp = 29.dp) {
+    val mark = painterResource(R.drawable.pings_symbol)
+    Image(mark, stringResource(R.string.app_name),
+        Modifier.height(height).aspectRatio(mark.intrinsicSize.width / mark.intrinsicSize.height))
 }
 
 @Composable
-fun Brand() {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Mark()
-        Text("Trigger", fontSize = 23.sp, fontWeight = FontWeight.Bold, letterSpacing = (-1).sp)
-    }
+fun Brand(modifier: Modifier = Modifier.width(92.dp)) {
+    val wordmark = painterResource(R.drawable.pings_wordmark)
+    Image(wordmark, stringResource(R.string.app_name),
+        modifier.aspectRatio(wordmark.intrinsicSize.width / wordmark.intrinsicSize.height))
 }
 
 @Composable

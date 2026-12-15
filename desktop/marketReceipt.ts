@@ -93,7 +93,7 @@ export async function marketReceiptKey(address: string) {
     ])
   } catch {
     throw Error(
-      'This browser cannot verify Phoenix order receipts. Open Trigger in an updated wallet browser.',
+      'This browser cannot verify Phoenix order receipts. Open Pings in an updated wallet browser.',
     )
   }
 }

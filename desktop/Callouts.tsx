@@ -87,7 +87,7 @@ function ActiveMarkets({
   return (
     <aside className="calloutRank" aria-label="Most discussed markets">
       <h2>Most discussed</h2>
-      <small>Posts about Trigger markets in this sample</small>
+      <small>Posts about Pings markets in this sample</small>
       <div className="calloutRankList">
         {top.map(([symbol, count]) => (
           <button

@@ -5,11 +5,8 @@
     android:paddingStart="17dp" android:paddingEnd="12dp" android:paddingBottom="10dp" android:gravity="center_vertical">
     <LinearLayout android:layout_width="match_parent" android:layout_height="38dp"
         android:gravity="center_vertical" android:orientation="horizontal">
-        <ImageView android:layout_width="24dp" android:layout_height="24dp"
-            android:src="@drawable/ic_notification" android:contentDescription="@null" />
-        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:layout_marginStart="6dp" android:text="@string/app_name" android:textStyle="bold"
-            android:textSize="15sp" android:textColor="#FAFAFA" />
+        <ImageView android:layout_width="76dp" android:layout_height="24dp"
+            android:src="@drawable/pings_wordmark" android:contentDescription="@string/app_name" />
         <TextView android:id="@+id/widget_updated" android:layout_width="0dp" android:layout_height="wrap_content"
             android:gravity="end" android:layout_weight="1" android:textSize="11sp" android:textColor="#BABABA" />
         <ImageButton android:id="@+id/widget_refresh" android:layout_width="40dp" android:layout_height="40dp"

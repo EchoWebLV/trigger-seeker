@@ -72,7 +72,7 @@ internal fun Context.displayWidget(data: Opportunities?, loading: Boolean = fals
     val remote = RemoteViews(packageName, R.layout.signal_widget)
     val title = when {
         loading -> "Checking markets…"
-        store.origin.isBlank() -> "Connect to Trigger"
+        store.origin.isBlank() -> "Connect to Pings"
         data == null -> "Scan unavailable"
         setup == null -> "No active setups"
         else -> "${current.symbol}   ${setup.name} · ${setup.side}"

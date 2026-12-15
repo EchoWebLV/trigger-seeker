@@ -179,7 +179,9 @@ internal fun checkedNonce(value: Any?): String {
     return value
 }
 
-private fun challengePrefix(address: String) = "Sign in to Trigger\nWallet: $address\nNonce: "
+// Match the exact challenge variant requested from the server. Never sign server-provided text.
+internal const val SIGN_IN_BRAND = "Pings"
+private fun challengePrefix(address: String) = "Sign in to $SIGN_IN_BRAND\nWallet: $address\nNonce: "
 private const val CHALLENGE_SUFFIX = "\nThis verifies your wallet. No transaction or transfer."
 
 internal fun challengeText(address: String, nonce: String): String {

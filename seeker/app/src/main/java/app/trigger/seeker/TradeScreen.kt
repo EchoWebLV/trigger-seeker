@@ -60,7 +60,7 @@ internal fun OrderStatus(model: TriggerModel, attempt: Attempt, newOrder: () -> 
             else -> "Order status unknown"
         }
         val message = when {
-            awaiting -> "Complete the request in your wallet. Trigger won’t retry this order."
+            awaiting -> "Complete the request in your wallet. Pings won’t retry this order."
             state == ReceiptState.Confirmed && attempt.market ->
                 "Phoenix filled the entire entry and attached your exits. The position may have changed or closed since then."
             state == ReceiptState.Confirmed -> "A confirmed limit can remain unfilled. Check your live positions and resting orders."
@@ -77,7 +77,7 @@ internal fun OrderStatus(model: TriggerModel, attempt: Attempt, newOrder: () -> 
         Empty(title, message, IconArt.Clock) {
             if (awaiting) return@Empty
             if (attempt.receiptSaveFailed) {
-                Body("Trigger couldn’t save this receipt. Keep a copy of the transaction link below before closing the app.", Down)
+                Body("Pings couldn’t save this receipt. Keep a copy of the transaction link below before closing the app.", Down)
                 Gap(12.dp)
             }
             PrivatePositions(model, attempt.symbol)
@@ -108,7 +108,7 @@ internal fun OrderStatus(model: TriggerModel, attempt: Attempt, newOrder: () -> 
                 val seconds = ((attempt.time + UNKNOWN_WAIT_MS - now + 999) / 1000).coerceAtLeast(0)
                 Body(when {
                     seconds > 0 -> "Wait $seconds seconds before starting another order. This one may still settle."
-                    attempt.market -> "Check your wallet and Phoenix fills first. This order could still fill. Trigger will recheck your account."
+                    attempt.market -> "Check your wallet and Phoenix fills first. This order could still fill. Pings will recheck your account."
                     else -> "Starting a new order requires a fresh Phoenix account check."
                 })
                 Gap(8.dp)

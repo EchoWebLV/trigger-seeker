@@ -164,7 +164,7 @@ internal fun CalloutsScreen(model: TriggerModel, page: Page.Callouts) {
             Empty("No matching callouts", when {
                 query.isNotBlank() -> "Try another search or clear the search field."
                 market != null -> "No recent $market posts in the current sample."
-                !allPosts -> "Try All posts to include tokens outside Trigger’s markets."
+                !allPosts -> "Try All posts to include tokens outside the markets on Pings."
                 else -> "No new Pump.fun posts in the current sample."
             }, IconArt.Callouts)
         }
@@ -222,7 +222,7 @@ internal fun CalloutPost(post: Callout, now: Long, openMarket: ((String) -> Unit
                     Glyph(IconArt.Next, 16.dp, Muted)
                 } else {
                     Text(post.ticker, fontWeight = Strong)
-                    Body(if (post.perp) "Perp · ${post.mint} · Outside Trigger"
+                    Body(if (post.perp) "Perp · ${post.mint} · Outside Pings"
                         else "Token · ${post.network} · ${shorten(post.mint)}")
                     Gap(6.dp)
                 }

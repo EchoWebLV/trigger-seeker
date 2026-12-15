@@ -1,6 +1,6 @@
 {
-  "name": "Trigger",
-  "short_name": "Trigger",
+  "name": "Pings",
+  "short_name": "Pings",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

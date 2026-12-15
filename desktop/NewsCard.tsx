@@ -280,7 +280,7 @@ export function NewsCard({
             </span>
           )}
           {signal && (
-            <span className="newsTone" title="Trigger’s rules-based read of this story">
+            <span className="newsTone" title="Pings uses rules to assess this story">
               {signal === 'Bullish' ? <TrendingUp /> : signal === 'Bearish' ? <TrendingDown /> : <Minus />}
               {signal}
             </span>
@@ -297,7 +297,7 @@ export function NewsCard({
         {children}
         {read && (
           <p className="newsRead">
-            <b>Trigger’s read</b> · {read.why}
+            <b>Pings analysis</b> · {read.why}
           </p>
         )}
       </div>

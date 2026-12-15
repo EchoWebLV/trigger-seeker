@@ -1,6 +1,6 @@
 <resources>
-    <style name="Theme.Trigger" parent="Theme.TriggerBase" />
-    <style name="Theme.TriggerBase" parent="android:Theme.Material.NoActionBar">
+    <style name="Theme.Pings" parent="Theme.PingsBase" />
+    <style name="Theme.PingsBase" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">#080808</item>
         <item name="android:colorAccent">#FFFFFF</item>
         <item name="android:fontFamily">sans</item>

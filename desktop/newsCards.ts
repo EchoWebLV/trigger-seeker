@@ -33,7 +33,7 @@ function actionFor(
   if (cached) return { read, reason: 'Waiting for fresh coverage.' }
   if (item.at > now || item.at + maxStoryAge <= now)
     return { read, reason: 'Only stories from the past 24h qualify.' }
-  if (!read) return { read, reason: 'No Trigger read for this market.' }
+  if (!read) return { read, reason: 'No Pings analysis for this market.' }
   if (read.tone === 'Mixed') return { read, reason: 'Mixed read. No directional setup.' }
   if (!priced) return { read, reason: 'Waiting for a fresh price.' }
   if (!scanReady(scan, now)) return { read, reason: 'Waiting for a fresh setup scan.' }

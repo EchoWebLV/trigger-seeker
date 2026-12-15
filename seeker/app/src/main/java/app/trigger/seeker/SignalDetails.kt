@@ -81,7 +81,7 @@ internal fun ColumnScope.SignalTraders(model: TriggerModel, setup: Setup) {
     Rule()
     selected?.let { p ->
         Confirm("Link this position?",
-            "Trigger will recheck your ${quantity(p.size)} ${p.symbol} ${p.side.lowercase()} on Phoenix. Your public profile will permanently link it to the ${setup.name} signal from ${timeLabel(setup.started)}. This does not place an order.",
+            "Pings will recheck your ${quantity(p.size)} ${p.symbol} ${p.side.lowercase()} on Phoenix. Your public profile will permanently link it to the ${setup.name} signal from ${timeLabel(setup.started)}. This does not place an order.",
             "Confirm link", { selected = null }) {
             selected = null
             model.link(setup, p)
@@ -127,7 +127,7 @@ internal fun SharedRecord(record: Reputation) {
     Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(18.dp)).padding(15.dp)) {
         Heading("Shared track record", 19)
         Gap(5.dp)
-        Body("Net P&L covers closed public positions on Trigger.")
+        Body("Net P&L covers closed public positions on Pings.")
         Gap(14.dp)
         Record("Phoenix · Live", record.phoenix)
         Gap(12.dp)

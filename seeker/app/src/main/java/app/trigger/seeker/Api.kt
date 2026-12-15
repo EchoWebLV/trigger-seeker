@@ -23,14 +23,14 @@ class Api(val origin: String, val token: String? = null) {
     suspend fun opportunities() = get("opportunities").opportunities()
 
     suspend fun loginNonce(): String = try {
-        checkedNonce(post("nonce").opt("nonce"))
+        checkedNonce(post("nonce", "brand" to SIGN_IN_BRAND).opt("nonce"))
     } catch (e: ServerError) {
         if (e.code != 401 && e.code != 404) throw e
         throw ServerError(e.code, "This server needs an update to support wallet sign-in.")
     }
 
     private suspend fun request(path: String, body: JSONObject?) = withContext(Dispatchers.IO) {
-        if (origin.isBlank()) throw ServerError(0, "Enter a Trigger server address to continue.")
+        if (origin.isBlank()) throw ServerError(0, "Enter the Pings server address to continue.")
         val signingIn = path == "login" || path == "nonce"
         val connection = URL("$origin/api/$path").openConnection() as HttpURLConnection
         try {

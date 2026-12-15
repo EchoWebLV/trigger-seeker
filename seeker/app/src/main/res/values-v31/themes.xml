@@ -1,7 +1,7 @@
 <resources>
-    <style name="Theme.Trigger" parent="Theme.TriggerBase">
+    <style name="Theme.Pings" parent="Theme.PingsBase">
         <item name="android:windowSplashScreenBackground">#080808</item>
         <item name="android:windowSplashScreenIconBackgroundColor">#080808</item>
-        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/pings_launcher</item>
     </style>
 </resources>

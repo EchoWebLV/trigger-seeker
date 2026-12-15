@@ -547,7 +547,7 @@ private fun ColumnScope.FundsStatus(model: TriggerModel, session: FundsSession, 
     Gap(6.dp)
     Body(when {
         waiting -> "Finish the request in your wallet."
-        session.checking -> "Checking Solana confirmation. Trigger won’t retry this transaction."
+        session.checking -> "Checking Solana confirmation. Pings won’t retry this transaction."
         pending -> "Confirmation unavailable. $FUNDS_UNKNOWN"
         session.state == ReceiptState.Failed -> "Review updated balances before creating another request."
         marker.action == FundsAction.Close -> "Check live positions for the fill. Available funds remain on Phoenix."

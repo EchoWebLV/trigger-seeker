@@ -133,7 +133,7 @@ async function opportunities(
     responses['sizing/SOL'].tiers[0].maxSizeBaseLots = 150_000
     responses.challenge = {
       message:
-        'Sign in to Trigger\nWallet: ' +
+        'Sign in to Pings\nWallet: ' +
         address +
         '\nNonce: ' +
         'c'.repeat(48) +

@@ -29,8 +29,15 @@ const walletBytes = (address) => {
   check(bytes.length === 32, 'Invalid Solana key')
   return bytes
 }
-const signInMessage = (address, nonce) =>
-  'Sign in to Trigger\nWallet: ' +
+// Older apps omit the brand and sign the original fixed text. Never put a
+// user-supplied label in the message or let a nonce switch identity mid-login.
+function loginBrand(brand) {
+  check(brand === undefined || brand === 'Pings', 'Unsupported sign-in request')
+  return brand === undefined ? 'Trigger' : 'Pings'
+}
+const mobileKey = (brand, nonce) => (brand === 'Pings' ? 'Pings/' + nonce : nonce)
+const signInMessage = (brand, address, nonce) =>
+  'Sign in to ' + brand + '\nWallet: ' +
   address +
   '\nNonce: ' +
   nonce +
@@ -205,16 +212,17 @@ export class Social {
   }
   // The phone asks before switching to the wallet. It can remain offline until
   // focus returns. Only an exact signed message naming the signer is accepted.
-  nonce() {
+  nonce({ brand } = {}) {
+    const name = loginBrand(brand)
     const nonce = id() + id()
     this.exec('DELETE FROM challenges WHERE until<=?', Date.now())
-    this.exec('INSERT INTO challenges VALUES(?,?,?)', nonce, '', Date.now() + 180000)
+    this.exec('INSERT INTO challenges VALUES(?,?,?)', mobileKey(name, nonce), '', Date.now() + 180000)
     return { nonce }
   }
-  challenge({ address }) {
+  challenge({ address, brand }) {
     walletBytes(address)
     this.exec('DELETE FROM challenges WHERE until<=?', Date.now())
-    const message = signInMessage(address, id() + id())
+    const message = signInMessage(loginBrand(brand), address, id() + id())
     this.exec('INSERT INTO challenges VALUES(?,?,?)', message, address, Date.now() + 180000)
     return { message }
   }
@@ -226,16 +234,17 @@ export class Social {
         typeof signature === 'string' &&
         signature.length <= 100,
     )
+    const brand = message.startsWith('Sign in to Pings\n') ? 'Pings' : 'Trigger'
     const nonce = message.match(/\nNonce: ([0-9a-f]{48})\n/)?.[1]
     check(
       nonce &&
-        message === signInMessage(address, nonce) &&
+        message === signInMessage(brand, address, nonce) &&
         this.exec(
           "DELETE FROM challenges WHERE until>? AND ((address=? AND msg=?) OR (address='' AND msg=?))",
           Date.now(),
           address,
           message,
-          nonce,
+          mobileKey(brand, nonce),
         ).changes === 1,
       'Challenge expired. Connect again.',
       401,

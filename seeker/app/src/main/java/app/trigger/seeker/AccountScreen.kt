@@ -49,14 +49,14 @@ fun SettingsScreen(model: TriggerModel, onboarding: Boolean = false) {
             Gap(20.dp)
             Mark(56.dp)
             Gap(23.dp)
-            Heading("Connect to Trigger", 31)
+            Heading("Connect to Pings", 31)
             Gap(9.dp)
             Body(model.failure ?: "Enter your server address to see live markets and community setups.")
             Gap(20.dp)
         } else {
             Heading("Connection", 24)
             Gap(9.dp)
-            Body("Use a trusted Trigger server. It provides your market data, account and order previews.")
+            Body("Use a trusted Pings server. It provides your market data, account and order previews.")
             Gap(23.dp)
         }
         Fields("Server address", address, "https://", { address = it }, keyboard = KeyboardType.Uri)
@@ -96,7 +96,7 @@ fun SettingsScreen(model: TriggerModel, onboarding: Boolean = false) {
             Rule()
         }
         Gap(20.dp)
-        Label("Trigger / Android · ${BuildConfig.VERSION_NAME}")
+        Label("Pings / Android · ${BuildConfig.VERSION_NAME}")
         Gap(8.dp)
         Body("CoinGecko supplies crypto spot prices, tokenized reference prices and charts. Phoenix supplies perpetual market data and verified positions.")
         Source()
@@ -227,7 +227,7 @@ fun Confirm(title: String, text: String, action: String, cancel: () -> Unit, con
 @Composable
 fun AuthDialog(model: TriggerModel) {
     AlertDialog(onDismissRequest = { model.authPrompt = false },
-        title = { Heading("Join Trigger", 23) },
+        title = { Heading("Join Pings", 23) },
         text = { SignIn(model, full = false) },
         confirmButton = { TextButton(onClick = { model.authPrompt = false }) { Text("Cancel") } })
 }
@@ -260,7 +260,7 @@ fun SignIn(model: TriggerModel, full: Boolean = true) {
         if (full) {
             Gap(20.dp)
             Rule()
-            LinkRow("Server settings", model.origin.ifBlank { "Choose your Trigger server" }) { model.open(Page.Settings) }
+            LinkRow("Server settings", model.origin.ifBlank { "Choose your Pings server" }) { model.open(Page.Settings) }
         }
     }
 }

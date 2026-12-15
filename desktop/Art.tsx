@@ -4,15 +4,11 @@ import { categoryOf, liveRestriction, ownershipLabel } from './markets'
 import { ArrowDownRight, ArrowUpRight, Expand, Shrink } from 'lucide-react'
 import phoenixMarkets from './phoenix-markets.json'
 
-export function Logo({ word = false }: { word?: boolean }) {
+export function Logo() {
   return (
     <span className="brand">
-      <span className="slashes" aria-hidden>
-        <i />
-        <i />
-        <i />
-      </span>
-      {word && 'Trigger'}
+      <img src="/pings-symbol.svg" alt="" />
+      <span>Pings</span>
     </span>
   )
 }
@@ -20,7 +16,7 @@ export function Intro() {
   return (
     <div className="intro" role="status">
       <div className="scan" />
-      <Logo word />
+      <Logo />
       <div className="loadingTrack">
         <i />
       </div>

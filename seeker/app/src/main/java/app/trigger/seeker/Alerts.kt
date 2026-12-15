@@ -78,7 +78,7 @@ fun Context.notifyAlerts(api: Api, alerts: List<Alert>) {
     val newer = alerts.filter { it.time > store.lastNotified }.sortedByDescending { it.time }
     if (newer.isEmpty()) return
     val manager = getSystemService(NotificationManager::class.java)
-    manager.createNotificationChannel(NotificationChannel(CHANNEL, "Trigger alerts", NotificationManager.IMPORTANCE_DEFAULT))
+    manager.createNotificationChannel(NotificationChannel(CHANNEL, "Pings alerts", NotificationManager.IMPORTANCE_DEFAULT))
     try {
         // Deliver distinct destinations for simultaneous setup alerts. The complete list stays in the inbox.
         newer.take(8).asReversed().forEach { alert ->
@@ -87,7 +87,7 @@ fun Context.notifyAlerts(api: Api, alerts: List<Alert>) {
             val target = alertIntent(store.generation, alert.id)
             val notification = NotificationCompat.Builder(this, CHANNEL)
                 .setSmallIcon(R.drawable.ic_notification)
-                .setContentTitle("Trigger / ${alert.symbol}")
+                .setContentTitle("Pings / ${alert.symbol}")
                 .setContentText(alert.text)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(alert.text))
                 .setVisibility(if (showSignal) NotificationCompat.VISIBILITY_PUBLIC else NotificationCompat.VISIBILITY_SECRET)

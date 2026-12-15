@@ -1,4 +1,4 @@
-// Read-only acceptance check against a running Trigger with a fresh Tailgate sample.
+// Read-only acceptance check against a running Pings with a fresh Tailgate sample.
 import { chromium, firefox, webkit } from 'playwright'
 import assert from 'node:assert/strict'
 import { mkdirSync } from 'node:fs'

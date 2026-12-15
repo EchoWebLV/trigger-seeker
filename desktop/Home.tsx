@@ -707,7 +707,7 @@ function Guide({ close }: { close: () => void }) {
           News
         </h3>
         <p>
-          Trigger labels the most recent CoinGecko stories for each coin. Bullish and bearish describe the
+          Pings labels the most recent CoinGecko stories for each coin. Bullish and bearish describe the
           story. Mixed means the direction is unclear.
         </p>
         <h3>
@@ -715,7 +715,7 @@ function Guide({ close }: { close: () => void }) {
           Setups
         </h3>
         <p>
-          Active strategies show a direction and price levels. A setup can expire. Trigger checks it again
+          Active strategies show a direction and price levels. A setup can expire. Pings checks it again
           before opening a ticket.
         </p>
         <h3>

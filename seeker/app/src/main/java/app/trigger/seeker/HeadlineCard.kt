@@ -95,7 +95,7 @@ internal fun HeadlineCard(model: TriggerModel, card: NewsCard, now: Long) {
         Article(card.story, card.cached, now)
         card.read?.let { read ->
             Gap(9.dp)
-            Text("Trigger’s rule-based read · ${read.why}", color = Muted, fontSize = 14.sp, lineHeight = 20.sp)
+            Text("Rule-based read by Pings · ${read.why}", color = Muted, fontSize = 14.sp, lineHeight = 20.sp)
         }
         val symbol = card.symbol ?: return@Column
         Gap(14.dp)

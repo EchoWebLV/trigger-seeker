@@ -73,7 +73,7 @@ internal fun JSONObject.copyFeed(symbol: String): CopyFeed {
 
 internal const val COPY_CHANGED = "The source position changed or expired. Refresh Copy Trade and review again."
 
-// Obtain the check while Trigger is in the foreground. Fail closed if wallet
+// Obtain the check while Pings is in the foreground. Fail closed if wallet
 // authorization outlasts this proof, just as we do for the Phoenix mark.
 internal data class CopyProof(val copyId: String, val checked: Long) {
     fun current(source: CopySource, now: Long) =

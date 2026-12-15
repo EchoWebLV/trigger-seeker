@@ -617,10 +617,10 @@ function App() {
   useEffect(() => {
     document.title =
       activePage !== 'Markets'
-        ? activePage + ' · Trigger'
+        ? activePage + ' · Pings'
         : room
-          ? price(room.market.price) + ' · ' + symbol + ' · Trigger'
-          : 'Trigger · Markets'
+          ? price(room.market.price) + ' · ' + symbol + ' · Pings'
+          : 'Pings · Markets'
   }, [room, symbol, activePage])
   const saveCoin = (s: string) => {
     const a = saved.includes(s) ? saved.filter((v) => v !== s) : [...saved, s]
@@ -1206,7 +1206,7 @@ function App() {
         )
       case 'about':
         return display(
-          'How Trigger works',
+          'How Pings works',
           <div className="read">
             <a className="link" href="/seeker" target="_blank" rel="noreferrer">
               Get the Seeker app and watch the demo <ArrowUpRight />
@@ -1225,7 +1225,7 @@ function App() {
             </p>
             <b>How trade ideas appear</b>
             <p>
-              Trigger computes setups from CoinGecko prices and rolling 24h volume. It checks the 9 and 21
+              Pings computes setups from CoinGecko prices and rolling 24h volume. It checks the 9 and 21
               period EMAs, 14 period RSI, recent range and volatility. Breakouts need a volume increase,
               pullbacks need a bounce, and a reversal requires a stretched RSI without a competing signal.
               Some hours have no active setup.
@@ -1928,7 +1928,7 @@ function App() {
       <div className="brief">
         <div className="flex">
           <div className="author">
-            <Logo /> <b>Market pulse</b>
+            <img className="authorMark" src="/pings-symbol.svg" alt="Pings" /> <b>Market pulse</b>
           </div>
           <span className="sub">{age(m.updated)}</span>
         </div>
@@ -2107,7 +2107,7 @@ function App() {
                   <button
                     className="icon"
                     onClick={() => show({ type: 'about' })}
-                    aria-label="How Trigger works"
+                    aria-label="How Pings works"
                   >
                     <Info />
                   </button>
@@ -2206,8 +2206,8 @@ function App() {
     <EventCalendar active={page === 'Markets'}>
       {intro && <Intro />}
       <header>
-        <button onClick={openHome} aria-label="Trigger home">
-          <Logo word />
+        <button onClick={openHome} aria-label="Pings home">
+          <Logo />
         </button>
         <nav>
           {[

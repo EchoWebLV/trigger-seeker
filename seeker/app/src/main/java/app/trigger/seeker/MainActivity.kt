@@ -50,7 +50,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge(SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
         if (savedInstanceState == null) handleShortcut(intent)
-        setContent { TriggerTheme { App(model) } }
+        setContent { PingsTheme { App(model) } }
     }
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -201,7 +201,8 @@ private fun TopBar(model: TriggerModel) {
                 val callouts = model.pulse?.supportsCallouts == true
                 val width = if (callouts) maxWidth - (16.dp + 56.dp * scale) else maxWidth
                 val full = width >= 106.dp + 155.dp * scale
-                val wordmark = width >= 104.dp + 110.dp * scale
+                // The vector wordmark stays 92dp wide. Only the News caption scales here.
+                val wordmark = width >= 158.dp + 42.dp * scale
                 val compact = callouts && width < 93.dp + 40.dp * scale
                 val icons = when {
                     !callouts -> if (full) width >= 129.dp + 155.dp * scale
@@ -211,7 +212,7 @@ private fun TopBar(model: TriggerModel) {
                     else -> width >= 139.dp + 40.dp * scale
                 }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    if (wordmark) Brand() else Mark()
+                    if (wordmark) Brand() else Mark(24.dp)
                     Spacer(Modifier.weight(1f))
                     FeedButton("News", IconArt.News, compact, icons, !model.busy) { model.openNews() }
                     if (callouts) FeedButton("Callouts", IconArt.Callouts, compact, icons, !model.busy) {
@@ -318,14 +319,12 @@ private fun Intro() {
     val motion = remember { Animatable(0f) }
     LaunchedEffect(Unit) { motion.animateTo(1f, tween(910, easing = FastOutSlowInEasing)) }
     Box(Modifier.fillMaxSize().background(CanvasBlack).clickable(enabled = false) {}, contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Mark(90.dp, motion.value)
-            Gap(17.dp)
-            Text("Trigger", Modifier.graphicsLayer {
-                alpha = ((motion.value - .4f) * 2f).coerceIn(0f, 1f)
-                translationY = 26 * (1f - motion.value)
-            }, fontSize = 38.sp, fontWeight = FontWeight.Bold, letterSpacing = (-1.6).sp)
-        }
+        Brand(Modifier.width(170.dp).graphicsLayer {
+            alpha = (motion.value * 2f).coerceIn(0f, 1f)
+            translationY = 8.dp.toPx() * (1f - motion.value)
+            scaleX = .85f + .15f * motion.value
+            scaleY = scaleX
+        })
     }
 }
 

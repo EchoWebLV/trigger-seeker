@@ -1,6 +1,6 @@
 {
-  "name": "trigger-seeker",
-  "description": "Trigger for Android and Seeker",
+  "name": "pings-seeker",
+  "description": "Pings for Android and Seeker",
   "private": true,
   "scripts": {
     "build": "./gradlew build",

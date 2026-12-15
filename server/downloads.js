@@ -3,12 +3,14 @@ import { pipeline } from 'node:stream'
 import { join } from 'node:path'
 
 const files = new Map([
-  ['/Trigger-Seeker.apk', 'application/vnd.android.package-archive'],
+  ['/Pings-Seeker.apk', 'application/vnd.android.package-archive'],
   ['/Trigger-Demo.mp4', 'video/mp4'],
 ])
 export function sendRelease(path, root, req, res) {
   const demo = ['/demo', '/demo/', '/demo.html'].includes(path)
   const page = demo || path === '/seeker' || path === '/seeker.html'
+  // Previously distributed QR codes and bookmarks keep downloading the current app.
+  if (path === '/Trigger-Seeker.apk') path = '/Pings-Seeker.apk'
   const type = files.get(path)
   if (!page && !type) return false
   if (!['HEAD', 'GET'].includes(req.method)) {
@@ -35,14 +37,14 @@ export function sendRelease(path, root, req, res) {
   if (!existsSync(file)) {
     res
       .writeHead(302, {
-        Location: 'https://github.com/EchoWebLV/trigger-seeker/releases/download/v1.10.0' + path,
+        Location: 'https://github.com/EchoWebLV/trigger-seeker/releases/download/v1.11.0' + path,
       })
       .end()
     return true
   }
   const { size } = statSync(file)
   const headers = { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Cache-Control': 'public, max-age=300' }
-  if (path.endsWith('.apk')) headers['Content-Disposition'] = 'attachment; filename="Trigger-Seeker.apk"'
+  if (path.endsWith('.apk')) headers['Content-Disposition'] = 'attachment; filename="Pings-Seeker.apk"'
   let start = 0,
     end = size - 1
   const range = req.headers.range?.match(/^bytes=(\d*)-(\d*)$/)

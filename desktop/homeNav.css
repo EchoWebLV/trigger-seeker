@@ -60,11 +60,9 @@ header nav button {
   }
   header > button:first-child {
     min-width: 44px;
-    min-height: 44px;
   }
-  header .brand {
-    font-size: 0;
-    gap: 0;
+  header .brand span {
+    display: none;
   }
   header .connect svg.lucide {
     display: none;

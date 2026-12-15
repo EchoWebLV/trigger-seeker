@@ -1,9 +1,12 @@
 package app.trigger.seeker
 
 import com.solanamobile.seekerconnect.SeekerConnectException
+import com.sun.net.httpserver.HttpServer
 import java.io.IOException
+import java.net.InetSocketAddress
 import java.util.concurrent.CancellationException
 import java.util.concurrent.TimeoutException
+import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -34,10 +37,29 @@ class ContractTest {
     }
 
     private val address = "11111111111111111111111111111111"
-    private val message = "Sign in to Trigger\nWallet: $address\nNonce: ${"0123456789ab".repeat(4)}\n" +
+    private val message = "Sign in to Pings\nWallet: $address\nNonce: ${"0123456789ab".repeat(4)}\n" +
         "This verifies your wallet. No transaction or transfer."
 
-    @Test fun prefetchedNonceAlwaysProducesTheExactExistingLoginMessage() {
+    @Test fun nonceRequestAsksForThePingsWalletChallenge() = runBlocking {
+        val nonce = "0123456789ab".repeat(4)
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/api/nonce") { request ->
+            val body = JSONObject(request.requestBody.bufferedReader().use { it.readText() })
+            val valid = request.requestMethod == "POST" && body.opt("brand") == "Pings"
+            val response = objectOf("nonce" to nonce).toString().encodeToByteArray()
+            request.sendResponseHeaders(if (valid) 200 else 400, response.size.toLong())
+            request.responseBody.use { it.write(response) }
+        }
+        server.start()
+        try {
+            val api = Api("http://127.0.0.1:${server.address.port}")
+            assertEquals(message, challengeText(address, api.loginNonce()))
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    @Test fun prefetchedNonceAlwaysProducesTheExactPingsLoginMessage() {
         val nonce = "0123456789ab".repeat(4)
         assertEquals(message, challengeText(address, checkedNonce(nonce)))
         for (invalid in listOf(null, 1, JSONObject.NULL, nonce.uppercase(), nonce.drop(1), "$nonce\n", nonce + "a")) {
@@ -48,7 +70,8 @@ class ContractTest {
 
     @Test fun loginRejectsOtherMessagesAndOtherWallets() {
         assertArrayEquals(message.encodeToByteArray(), validateChallenge(address, message))
-        listOf(message + "\n", message.replace("0123", "ABC!"), message.replace("Trigger", "Other"),
+        listOf(message + "\n", message.replace("0123", "ABC!"), message.replace("Pings", "Trigger"),
+            message.replace("Pings", "pings"), message.replace("Pings", "Other"),
             message.replace(address, "other address"), message.substringAfter("Nonce: ").take(48)).forEach {
             assertThrows(IllegalArgumentException::class.java) { validateChallenge(address, it) }
         }

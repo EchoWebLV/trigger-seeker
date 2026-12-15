@@ -346,7 +346,7 @@ export function createFunds({ client, rpc, store, request = fetch }) {
   }
   return async function funds(route, token, body) {
     const user = store.session(token)
-    check(user, 'Reconnect to Trigger', 401)
+    check(user, 'Reconnect to Pings', 401)
     const { address } = user
     check(typeof address === 'string' && isAddress(address), 'Sign in with a Solana wallet first.', 403)
     function authorize() {

@@ -6,6 +6,7 @@ import { createFeed, report, symbols as universe } from './markets.js'
 import { copyService } from './copy.js'
 import { createCopySources } from './copy-sources.js'
 import { sendRelease } from './downloads.js'
+import { allowedOrigin } from './origin.js'
 import { discovery } from './discovery.js'
 import { createNews } from './news.js'
 import { createHome, homeScanner } from './home.js'
@@ -102,7 +103,7 @@ async function route(req, url) {
   const ip = (process.env.RAILWAY_SERVICE_ID && req.headers['x-real-ip']) || req.socket.remoteAddress
   limit('api:' + ip, 600)
   if (req.method === 'GET') {
-    if (a === 'health') return { name: 'Trigger', ready: true }
+    if (a === 'health') return { name: 'Trigger', displayName: 'Pings', ready: true }
     if (a === 'home') {
       check(!url.search, 'Home accepts no filters.')
       limit('home:' + ip, 45)
@@ -142,7 +143,7 @@ async function route(req, url) {
     }
     if (a === 'markets') return feed.list()
     if (a === 'phoenix-account' || (kind === 'phoenix-receipt' && a === kind + '/' + param)) {
-      check(viewer, 'Reconnect to Trigger', 401)
+      check(viewer, 'Reconnect to Pings', 401)
       check(!url.search, 'Unexpected account parameters.')
       limit(kind + ':' + viewer.id, kind === 'phoenix-account' ? 30 : 60)
       return funds(kind, token, param)
@@ -152,7 +153,7 @@ async function route(req, url) {
       return requireSizing(await feed.sizing(param), param)
     }
     if (kind === 'exposure' && a === 'exposure/' + param) {
-      check(viewer, 'Reconnect to Trigger', 401)
+      check(viewer, 'Reconnect to Pings', 401)
       limit('exposure:' + viewer.id, 30)
       const result = await readExposure(feed.client, viewer, param, rpc)
       check(store.session(token)?.id === viewer.id, 'Please sign in again.', 401)
@@ -192,7 +193,7 @@ async function route(req, url) {
       return { trades, score, updated: series.at }
     }
     if (a === 'alerts' || a === 'me') {
-      check(viewer, 'Reconnect to Trigger', 401)
+      check(viewer, 'Reconnect to Pings', 401)
       if (a === 'me') return { user: viewer }
       const since = Number(url.searchParams.get('since') || 0)
       check(Number.isFinite(since))
@@ -208,7 +209,7 @@ async function route(req, url) {
     limit(ip + 'auth', 40)
     return a === 'guest' ? store.issue() : store[a](body)
   }
-  check(viewer, 'Reconnect to Trigger', 401)
+  check(viewer, 'Reconnect to Pings', 401)
   limit(viewer.id, 60)
   if (a === 'phoenix-intent' || a === 'phoenix-register' || a === 'phoenix-order-receipt') {
     check(!url.search, 'Unexpected account parameters.')
@@ -300,21 +301,13 @@ const server = createServer(async (req, res) => {
   )
   try {
     const url = new URL(req.url, 'http://127.0.0.1')
-    const origin = req.headers.origin
     if (host === '127.0.0.1')
       check(
         ['127.0.0.1', 'localhost', '[::1]'].includes(req.headers.host?.split(':')[0]),
         'Use localhost',
         403,
       )
-    check(
-      !origin ||
-        (process.env.PUBLIC_ORIGIN
-          ? origin === process.env.PUBLIC_ORIGIN
-          : origin === 'http://' + req.headers.host || origin === 'https://' + req.headers.host),
-      'Unexpected origin',
-      403,
-    )
+    check(allowedOrigin(req.headers), 'Unexpected origin', 403)
     if (url.pathname === '/news-preview.html') {
       res.writeHead(308, { Location: '/news' }).end()
       return
@@ -388,7 +381,7 @@ async function refresh() {
   }
 }
 server.listen(port, host, () => {
-  console.log('Trigger running at http://' + host + ':' + port)
+  console.log('Pings running at http://' + host + ':' + port)
   feed.room('SOL', '1D').catch(() => console.warn('Waiting for CoinGecko.'))
   refresh()
   setInterval(refresh, 35000).unref()

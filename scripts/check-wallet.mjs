@@ -24,7 +24,7 @@ function identity() {
     assert.match(nonce, /^[a-f0-9]{48}$/)
     assert.equal(
       text,
-      'Sign in to Trigger\nWallet: ' +
+      'Sign in to Pings\nWallet: ' +
         address +
         '\nNonce: ' +
         nonce +
@@ -61,7 +61,7 @@ try {
         features: ['solana:signMessage', 'solana:signAndSendTransaction'],
       }
       const wallet = {
-        name: 'Trigger Test Wallet',
+        name: 'Pings Test Wallet',
         version: '1.0.0',
         accounts: [account],
         chains: account.chains,
@@ -113,7 +113,7 @@ try {
     await page.getByRole('button', { name: 'Connect wallet', exact: true }).click()
   }
   const accountRead = testSetup && page.waitForResponse(origin + '/api/phoenix-account')
-  await page.getByRole('button', { name: 'Trigger Test Wallet' }).click()
+  await page.getByRole('button', { name: 'Pings Test Wallet' }).click()
   if (accountRead) {
     const response = await accountRead
     assert.equal(response.status(), 200)
@@ -170,7 +170,7 @@ try {
     assert.equal(response.status(), 200)
     return response.json()
   }
-  const { message } = await post('challenge', { address: secondWallet.address })
+  const { message } = await post('challenge', { address: secondWallet.address, brand: 'Pings' })
   const second = await post('login', {
     address: secondWallet.address,
     message,

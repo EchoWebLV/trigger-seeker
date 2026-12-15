@@ -6,10 +6,6 @@
   }
 }
 @media (min-width: 676px) and (max-width: 770px) {
-  header .brand {
-    font-size: 0;
-    gap: 0;
-  }
   .connect svg.lucide {
     display: none;
   }

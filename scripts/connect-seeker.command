@@ -10,10 +10,10 @@ if ! adb -d get-state 2>/dev/null | grep -q '^device$'; then
   echo 'Connect one USB phone, enable USB debugging and accept this computer on the phone.'
   exit 1
 fi
-apk=../Trigger-Seeker.apk
-if [[ ! -f "$apk" ]]; then apk=Trigger-Seeker.apk; fi
+apk=../Pings-Seeker.apk
+if [[ ! -f "$apk" ]]; then apk=Pings-Seeker.apk; fi
 if [[ ! -f "$apk" ]]; then
-  echo 'Put the signed Trigger-Seeker.apk next to this project folder first.'
+  echo 'Put the signed Pings-Seeker.apk next to this project folder first.'
   exit 1
 fi
 if ! adb -d install -r "$apk"; then
@@ -21,4 +21,4 @@ if ! adb -d install -r "$apk"; then
   exit 1
 fi
 adb -d shell am start -n app.trigger.seeker/.MainActivity
-echo 'Trigger is installed. You can unplug your phone. The release connects over HTTPS.'
+echo 'Pings is installed. You can unplug your phone. The release connects over HTTPS.'

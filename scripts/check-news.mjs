@@ -233,7 +233,7 @@ try {
   await all.waitFor()
   await page.goForward()
   await button('Trade BTC').waitFor()
-  await button('Trigger home').click()
+  await button('Pings home').click()
   const home = button('Home', page.locator('nav')).and(page.locator('[aria-current=page]'))
   await home.waitFor()
   assert.equal(page.url(), new URL('/', origin).href)

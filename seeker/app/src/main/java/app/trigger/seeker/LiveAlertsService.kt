@@ -76,7 +76,7 @@ class LiveAlertsService : Service() {
             Intent(this, LiveAlertsService::class.java).setAction(STOP), PendingIntent.FLAG_IMMUTABLE)
         val ongoing = NotificationCompat.Builder(this, LIVE_CHANNEL)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("Trigger · Live alerts")
+            .setContentTitle("Pings · Live alerts")
             .setContentText("Checking for updates every 20 seconds")
             .setVisibility(NotificationCompat.VISIBILITY_SECRET)
             .setContentIntent(alertIntent(generation))

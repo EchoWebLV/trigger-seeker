@@ -102,7 +102,7 @@ internal fun NewsReader.cards(
                     !current -> "Waiting for a fresh story."
                     now < story.at -> "Check the story time."
                     now - story.at >= UTC_DAY -> "Trading requires a story under 24h old."
-                    read == null -> "No Trigger read for $symbol."
+                    read == null -> "No Pings analysis for $symbol."
                     side == null -> "Mixed signals. No trade direction."
                     market == null -> "Waiting for a fresh $symbol price."
                     currentScan == null -> "Waiting for a fresh setup scan."

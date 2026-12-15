@@ -153,18 +153,12 @@ header {
   letter-spacing: -0.068em;
   line-height: 1;
 }
-.slashes {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  transform: skewX(-23deg);
-  padding: 0 5px;
+.brand img {
+  width: 1em;
+  height: 1em;
 }
-.slashes i {
-  display: block;
-  background: currentColor;
-  width: 6px;
-  height: 23px;
+header > button:first-child {
+  min-height: 44px;
 }
 nav {
   display: flex;
@@ -884,21 +878,12 @@ aside {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.author .brand {
+.authorMark {
   width: 29px;
   height: 29px;
-  background: white;
-  color: #090909;
   border-radius: 50%;
-  justify-content: center;
-}
-.author .slashes {
-  gap: 2px;
-  padding: 0;
-}
-.author .slashes i {
-  width: 3px;
-  height: 12px;
+  padding: 4px;
+  background: #222;
 }
 .brief p,
 .post p {
@@ -1338,19 +1323,14 @@ label input {
   gap: 18px;
   animation: appear 0.72s both;
 }
-.intro .slashes {
-  gap: 5px;
+.intro .brand img {
+  animation: markIn 0.55s ease-out both;
 }
-.intro .slashes i {
-  height: 39px;
-  width: 10px;
-  animation: build 0.6s cubic-bezier(0.1, 0.8, 0.25, 1) both;
-}
-.intro .slashes i:nth-child(2) {
-  animation-delay: 0.11s;
-}
-.intro .slashes i:nth-child(3) {
-  animation-delay: 0.22s;
+@keyframes markIn {
+  from {
+    opacity: 0;
+    transform: scale(0.85);
+  }
 }
 .scan {
   position: absolute;
@@ -1366,7 +1346,7 @@ label input {
 }
 .loadingTrack i {
   display: block;
-  background: white;
+  background: #bdff36;
   width: 100%;
   height: 1px;
   animation: reveal 1s ease-in-out;
@@ -1401,12 +1381,6 @@ label input {
   from {
     opacity: 0;
     filter: blur(6px);
-  }
-}
-@keyframes build {
-  from {
-    transform: scaleY(0);
-    opacity: 0;
   }
 }
 @keyframes out {
@@ -1523,7 +1497,7 @@ label input {
     gap: 9px;
     padding: 0 16px;
   }
-  .brand {
+  header .brand {
     font-size: 22px;
   }
   nav button svg.lucide {
@@ -1719,7 +1693,7 @@ label input {
   .bigPrice {
     font-size: 30px;
   }
-  .brand {
+  header .brand {
     font-size: 20px;
   }
   header {
@@ -1742,7 +1716,7 @@ label input {
     flex-basis: 100%;
   }
 }
-/* White remains the primary interface color. Only financial meaning gets a hue. */
+/* Gains and losses keep their own colors, separate from the brand accent. */
 [data-tone='gain'],
 .direction.Long,
 .side.Long,

@@ -102,7 +102,7 @@ fun PositionsScreen(model: TriggerModel, room: Room) {
             Heading("Shared positions · ${model.symbol}", 20)
             Spacer(Modifier.height(6.dp))
             Body(if (room.market.tokenized) "Paper trades simulate tokenized reference prices. Phoenix positions are perpetual contracts. Neither gives ownership of the underlying asset."
-                else "Shared by Trigger participants. Paper trades are simulations. Phoenix positions reflect the latest sync.")
+                else "Shared by Pings participants. Paper trades are simulations. Phoenix positions reflect the latest sync.")
             if (!room.market.liveEnabled) Body(room.market.paperOnlyReason)
             Spacer(Modifier.height(18.dp))
             Choices(listOf("Open", "Closed", "Mine"), filter, Modifier.fillMaxWidth()) { filter = it }
@@ -262,7 +262,7 @@ fun SyncAction(model: TriggerModel, symbol: String, stay: Boolean = false) {
     Action("Sync Phoenix positions", Modifier.fillMaxWidth(), bright = false,
         icon = IconArt.Refresh, enabled = !model.busy, loading = model.busy) { consent = true }
     if (consent) Confirm("Share $symbol positions?",
-        "Trigger will import this wallet’s open Phoenix $symbol positions and refresh previously shared ones. Details and future changes will be public under your handle.",
+        "Pings will import this wallet’s open Phoenix $symbol positions and refresh previously shared ones. Details and future changes will be public under your handle.",
         "Sync and share", { consent = false }) {
         consent = false
         model.sync(symbol, stay)

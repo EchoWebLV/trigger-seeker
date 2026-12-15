@@ -5,6 +5,17 @@ import orders from '../seeker/app/src/test/resources/market-wire.json' with { ty
 import { setup } from './walletFixture.mjs'
 
 const other = '11111111111111111111111111111111'
+
+test('wallet sign-in requests Pings and rejects a different brand before signing', async (t) => {
+  const { page, button, responses, writes, account, calls } = await setup(t)
+  responses.challenge.message = responses.challenge.message.replace('Sign in to Pings', 'Sign in to Trigger')
+  await page.locator('dialog').getByRole('button', { name: 'Connect wallet', exact: true }).click()
+  await button('Mock wallet').click()
+  await page.getByText('Unexpected sign-in challenge', { exact: true }).waitFor()
+  assert.deepEqual(writes, [{ key: 'challenge', body: { address: account.address, brand: 'Pings' } }])
+  assert.deepEqual(await calls(), [])
+})
+
 async function returning(t, state = 'connected', order = false) {
   const ui = await setup(t, { registered: true, collateral: 250, order })
   const { page, button, connect, writes, calls } = ui

@@ -115,7 +115,7 @@ async function ticket(t, { expires = now + 60_000, initial = exposure } = {}) {
     },
     challenge: {
       message:
-        'Sign in to Trigger\nWallet: ' +
+        'Sign in to Pings\nWallet: ' +
         address +
         '\nNonce: ' +
         'a'.repeat(48) +

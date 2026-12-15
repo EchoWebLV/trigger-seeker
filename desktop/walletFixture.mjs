@@ -186,7 +186,7 @@ export async function setup(
     },
     challenge: {
       message:
-        'Sign in to Trigger\nWallet: ' +
+        'Sign in to Pings\nWallet: ' +
         address +
         '\nNonce: ' +
         'c'.repeat(48) +

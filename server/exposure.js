@@ -116,7 +116,7 @@ export async function readCrossSnapshot(client, address, rpc, symbol) {
 }
 
 export async function readExposure(client, user, symbol, rpc) {
-  check(user, 'Reconnect to Trigger', 401)
+  check(user, 'Reconnect to Pings', 401)
   check(
     typeof user.address === 'string' && isAddress(user.address),
     'Sign in with a Solana wallet first',

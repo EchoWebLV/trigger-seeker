@@ -20,7 +20,7 @@ static void fail(NSString *reason) {
         fprintf(stderr, "%s\n", reason.UTF8String);
     } else {
         NSAlert *alert = [[NSAlert alloc] init];
-        alert.messageText = @"Trigger could not open";
+        alert.messageText = @"Pings could not open";
         alert.informativeText = reason;
         [alert runModal];
     }
@@ -37,6 +37,7 @@ static BOOL healthy(void) {
       ^(NSData *data, NSURLResponse *response, NSError *error) {
         if (!error && [response.URL isEqual:url] && data.length < 1024) {
             id info = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
+            // Keep the stable service identifier used by existing local installations.
             ok = [info isKindOfClass:NSDictionary.class] &&
                  [info[@"name"] isEqual:@"Trigger"] && [info[@"ready"] isEqual:@YES];
         }
@@ -48,9 +49,18 @@ static BOOL healthy(void) {
 static void ensureService(void) {
     if (healthy()) return;
     NSFileManager *fm = NSFileManager.defaultManager;
-    NSURL *project = [NSBundle.mainBundle.bundleURL.URLByDeletingLastPathComponent URLByAppendingPathComponent:@"Trigger"];
-    if (![fm fileExistsAtPath:[project URLByAppendingPathComponent:@"dist/index.html"].path])
-        fail(@"Keep Trigger.app next to the Trigger project folder. Run npm ci and npm run build in that folder if you downloaded only the source.");
+    NSURL *parent = NSBundle.mainBundle.bundleURL.URLByDeletingLastPathComponent;
+    NSURL *project = nil;
+    for (NSString *folder in @[@"Pings", @"Trigger"]) {
+        NSURL *candidate = [parent URLByAppendingPathComponent:folder isDirectory:YES];
+        if ([fm fileExistsAtPath:[candidate URLByAppendingPathComponent:@"dist/index.html"].path] &&
+            [fm fileExistsAtPath:[candidate URLByAppendingPathComponent:@"server/index.js"].path]) {
+            project = candidate;
+            break;
+        }
+    }
+    if (!project)
+        fail(@"Keep Pings.app beside your Pings or Trigger project folder. Run npm ci and npm run build in that folder if you downloaded only the source.");
     NSArray *candidates = @[[NSHomeDirectory() stringByAppendingPathComponent:@".local/bin/node"],
                             @"/opt/homebrew/bin/node", @"/usr/local/bin/node"];
     NSString *node = nil;
@@ -76,7 +86,7 @@ static void ensureService(void) {
         if (healthy()) return;
         if (!service.running) break;
     }
-    fail(@"Check that port 8787 is available, Node.js is up to date and npm ci has run in the Trigger folder.");
+    fail(@"Check that port 8787 is available, Node.js is up to date and npm ci has run in the project folder.");
 }
 
 @interface Launcher : NSObject <NSApplicationDelegate>
@@ -104,15 +114,22 @@ static void ensureService(void) {
 }
 - (void)applicationDidFinishLaunching:(NSNotification *)notification {
     self.item = [NSStatusBar.systemStatusBar statusItemWithLength:NSVariableStatusItemLength];
-    self.item.button.title = @"///";
-    self.item.button.font = [NSFont boldSystemFontOfSize:15];
-    self.item.button.toolTip = @"Trigger";
+    NSImage *symbol = [NSBundle.mainBundle imageForResource:@"pings-symbol.svg"];
+    if (symbol.size.height > 0) {
+        symbol.size = NSMakeSize(18 * symbol.size.width / symbol.size.height, 18);
+        symbol.template = YES;
+        self.item.button.image = symbol;
+    } else {
+        self.item.button.title = @"Pings";
+    }
+    self.item.button.toolTip = @"Pings";
+    self.item.button.accessibilityLabel = @"Pings";
     NSMenu *menu = [NSMenu new];
-    [menu addItemWithTitle:@"Open Trigger" action:@selector(openWindow:) keyEquivalent:@""].target = self;
+    [menu addItemWithTitle:@"Open Pings" action:@selector(openWindow:) keyEquivalent:@""].target = self;
     NSMenuItem *local = [menu addItemWithTitle:@"Open local workspace" action:@selector(openWindow:) keyEquivalent:@""];
     local.target = self;
     local.tag = 1;
-    [menu addItemWithTitle:@"Quit Trigger" action:@selector(terminate:) keyEquivalent:@""].target = NSApp;
+    [menu addItemWithTitle:@"Quit Pings" action:@selector(terminate:) keyEquivalent:@""].target = NSApp;
     self.item.menu = menu;
     [self openWindow:nil];
 }
@@ -132,7 +149,7 @@ int main(int argc, const char *argv[]) {
         if (verifying) {
             base = loopback;
             ensureService();
-            puts(service ? "Trigger launcher started and verified the local service" : "Existing Trigger service verified");
+            puts(service ? "Pings launcher started and verified the local service" : "Existing Pings service verified");
             stopService();
         } else {
             NSApplication *app = NSApplication.sharedApplication;

@@ -268,7 +268,7 @@ export async function api<T>(path: string, displayed: Session | null, body?: obj
       save('session', null)
       window.dispatchEvent(new Event('triggerSessionChanged'))
     }
-    throw Object.assign(Error((await res.json().catch(() => ({}))).error || 'Could not reach Trigger'), {
+    throw Object.assign(Error((await res.json().catch(() => ({}))).error || 'Could not reach Pings'), {
       status: res.status,
     })
   }
@@ -352,12 +352,12 @@ export async function signIn(wallet: Wallet, displayed: Session | null, guard?: 
       throw Error('Could not verify this wallet. Check your account and reconnect.')
     return linkWallet(wallet, displayed, 'reconnect')
   }
-  const { message } = await api<{ message: string }>('challenge', displayed, { address })
+  const { message } = await api<{ message: string }>('challenge', displayed, { address, brand: 'Pings' })
   const nonce = message.split('\n')[2]?.slice(7)
   if (
     !/^[a-f0-9]{48}$/.test(nonce) ||
     message !==
-      'Sign in to Trigger\nWallet: ' +
+      'Sign in to Pings\nWallet: ' +
         address +
         '\nNonce: ' +
         nonce +

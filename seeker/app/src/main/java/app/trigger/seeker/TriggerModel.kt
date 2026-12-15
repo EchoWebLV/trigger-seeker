@@ -263,7 +263,7 @@ class TriggerModel(application: Application) : AndroidViewModel(application) {
     private val profileJobs = mutableMapOf<String, Job>()
     private var wallet = makeWallet()
     private fun makeWallet() = SeekerConnect(
-        SeekerConnectConfig(DappIdentity("Trigger", origin.ifBlank { LOCAL }, "favicon.ico")),
+        SeekerConnectConfig(DappIdentity(SIGN_IN_BRAND, origin.ifBlank { LOCAL }, "favicon.ico")),
         MwaSeekerLink(context), presenter = dialogs,
     )
 
@@ -433,7 +433,7 @@ class TriggerModel(application: Application) : AndroidViewModel(application) {
         context.scheduleAlerts(notifying)
         notice(when {
             notifying -> "Device alerts enabled"
-            enabled -> "Allow Trigger notifications in Android settings first."
+            enabled -> "Allow Pings notifications in Android settings first."
             else -> "Device alerts are off. Updates stay in your inbox."
         })
     }
@@ -877,7 +877,7 @@ class TriggerModel(application: Application) : AndroidViewModel(application) {
     private fun errorText(e: Exception): String = when (e) {
         is ServerError -> e.message
         is SeekerConnectException -> "Wallet request stopped. ${e.code.name.lowercase().replace('_', ' ')}."
-        is IOException -> "Can’t reach Trigger. Check your connection and server address."
+        is IOException -> "Can’t reach Pings. Check your connection and server address."
         is IllegalArgumentException -> e.message ?: "Please check your input."
         else -> "Couldn’t read this response. Retry or check the server."
     }
@@ -928,7 +928,7 @@ class TriggerModel(application: Application) : AndroidViewModel(application) {
     fun login(host: ComponentActivity) = runAction(host.lifecycleScope) { source ->
         val api = Api(source.origin)
         // Android may restrict DNS while the wallet holds the foreground.
-        // Fetch a single-use nonce before leaving Trigger. The wallet session
+        // Fetch a single-use nonce before leaving Pings. The wallet session
         // only provides the account and signs the local, validated login text.
         host.lifecycle.withResumed { }
         val nonce = api.loginNonce()
