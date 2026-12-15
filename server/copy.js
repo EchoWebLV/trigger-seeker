@@ -83,7 +83,7 @@ export function marketContext(opened, samples, market, symbol = market?.symbol) 
     : 'Market context unavailable.'
 }
 
-export function copyService(store, feed, sources) {
+export function copyService(store, feed, sources, accounts) {
   store.db.exec(`
     CREATE TABLE IF NOT EXISTS copy_source(
       key TEXT PRIMARY KEY, version TEXT UNIQUE, symbol TEXT, observed INTEGER, raw TEXT, changeLabel TEXT, checked INTEGER DEFAULT 0
@@ -99,9 +99,10 @@ export function copyService(store, feed, sources) {
   const pending = new Map(),
     scans = new Map(),
     confirmations = new Map()
-  // Only the latest discovery per symbol can seed this public sample. A
-  // direct Home read never updates the Copy Trade record or its review age.
+  // Only the latest discovery per symbol can seed a renewable sample.
+  // The separate account cache supplies display-only rows on Home.
   const home = new Map()
+  const displayLeaders = new Map()
   // Keep failed rechecks local to Home and to the discovery that seeded them.
   const homeCoverage = new WeakMap()
   // Keep the last direct observation even when a wallet drops out of the
@@ -231,23 +232,60 @@ export function copyService(store, feed, sources) {
       pending.delete(symbol)
     }
   }
+  // Reuse public checks from other markets without persisting wallets or
+  // minting Copy Trade IDs. Keep at most one extra leader per market and side.
+  function addLeaders(items, minUsd, at) {
+    const best = new Map()
+    for (const row of items) {
+      const group = row.symbol + ':' + row.side
+      best.set(group, Math.max(best.get(group) || 0, row.usd))
+    }
+    const visible = new Set()
+    for (const row of accounts.whales(at).sort((a, b) => b.usd - a.usd)) {
+      const { symbol, wallet, venue, side, usd, observed } = row
+      const group = symbol + ':' + side
+      if (usd < minUsd || usd <= (best.get(group) || 0) || visible.has(group)) continue
+      const src = { ...row, opened: 0, origin: [wallet, symbol, side].join(':') }
+      const k = keyFor(src)
+      if (
+        observed < (home.get(k)?.source.observed ?? 0) ||
+        observed < (homeFloor.get(homeKey(src, k)) || 0) ||
+        observed <= (closedAt.get(k) || 0) ||
+        exitEvidence(src) != null
+      )
+        continue
+      const prior = displayLeaders.get(group)
+      const label = prior?.wallet === wallet && sameTerms(prior, row) ? prior.id : id()
+      displayLeaders.set(group, { wallet, size: row.size, entry: row.entry, id: label })
+      visible.add(group)
+      items.push({ symbol, id: label, side, venue, usd, observed })
+    }
+    for (const key of displayLeaders.keys()) if (!visible.has(key)) displayLeaders.delete(key)
+  }
   // A renewed position is evidence for one wallet only. It never advances
   // the age of the full market scan or delays the next discovery.
   function observations(minUsd) {
+    const at = Date.now()
     const coverage = new Map()
     for (const [symbol, scan] of scans)
       if (fresh(scan.at)) coverage.set(symbol, homeCoverage.get(scan) ?? scan)
     const items = []
     for (const [k, { id, source }] of home) {
       const { symbol, side, venue, usd, observed } = source
+      const latest = venue === 'Hyperliquid' && accounts?.latestHyper(source.wallet, symbol, at)
+      const checked = latest && latest.observed >= observed
+      const p = checked && latest.position
       if (
         !fresh(observed) ||
         observed < (homeFloor.get(homeKey(source, k)) || 0) ||
+        (checked && (!p || p.side !== side || !sameTerms(p, source) || p.usd < minUsd)) ||
         (usd >= minUsd && exitEvidence(source) != null)
       )
         home.delete(k)
-      else if (usd >= minUsd) items.push({ symbol, id, side, venue, usd, observed })
+      else if (usd >= minUsd)
+        items.push({ symbol, id, side, venue, usd: p ? p.usd : usd, observed: p ? latest.observed : observed })
     }
+    if (accounts) addLeaders(items, minUsd, at)
     return { coverage, items }
   }
   async function renew(k, sample) {

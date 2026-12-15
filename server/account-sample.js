@@ -5,6 +5,8 @@ const address = /^0x[0-9a-f]{40}$/i
 const instrument = /^(?:[a-z0-9]{1,16}:)?[A-Za-z0-9][A-Za-z0-9_-]{0,40}$/
 const activeMs = 90000
 const sampleMs = 300000
+const whaleMs = 120000
+const whaleUsd = 25000
 const nativeOnly = ['RAY', 'ORCA']
 const hyperCoins = coinSymbols.filter((s) => !nativeOnly.includes(s))
 const dexOf = (mint) => (mint.includes(':') ? mint.split(':')[0] : '')
@@ -14,6 +16,8 @@ const positive = (n) => Number.isFinite(n) && n > 0
 const validTime = (time, now) =>
   Number.isSafeInteger(time) && time > 0 && time <= now + 5000 && time > now - 45000
 const keyOf = (wallet, dex) => dex + '/' + wallet.toLowerCase()
+const whaleFresh = (observed, at) => Number.isSafeInteger(at) && observed <= at && at - observed < whaleMs
+const exposure = ({ side, usd, size, entry }) => ({ side, usd, size, entry })
 
 // Validate an entire account before treating an absent market as flat. Keep
 // only open positions, never the wallet balance, margin summary or collateral.
@@ -305,6 +309,36 @@ export function createAccountSample({ now = Date.now, discover = participants } 
       expiresAt: state.observed + activeMs,
     }
   }
+  // Internal Home comparison only. An absent account (including a failed
+  // refresh) is unknown. A complete account without this market is flat.
+  // Keep small exposures so a reduction also supersedes an older whale.
+  function latestHyper(wallet, symbol, at = now()) {
+    if (typeof wallet !== 'string' || !address.test(wallet) || !coinSymbols.includes(symbol)) return
+    const state = states.get(keyOf(wallet, ''))
+    if (!state || !whaleFresh(state.observed, at)) return
+    const p = state.positions.get(symbol)
+    return { observed: state.observed, ...(p && { position: exposure(p) }) }
+  }
+  function whales(at = now()) {
+    const rows = []
+    // Only the base exchange has an empty dex prefix. Walk the bounded
+    // crypto registry, never a lookalike instrument on another dex.
+    for (const [key, state] of states) {
+      if (!key.startsWith('/') || !whaleFresh(state.observed, at)) continue
+      for (const symbol of coinSymbols) {
+        const p = state.positions.get(symbol)
+        if (p && p.usd >= whaleUsd)
+          rows.push({
+            wallet: key.slice(1),
+            symbol,
+            venue: 'Hyperliquid',
+            observed: state.observed,
+            ...exposure(p),
+          })
+      }
+    }
+    return rows
+  }
   function callers(pairs) {
     prune(now())
     return Promise.allSettled(
@@ -403,6 +437,8 @@ export function createAccountSample({ now = Date.now, discover = participants } 
     warm,
     callers,
     position,
+    latestHyper,
+    whales,
     split,
     observeHyper,
     observePhoenix,

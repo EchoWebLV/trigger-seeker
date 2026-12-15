@@ -41,7 +41,7 @@ const feed = createFeed({
 const accounts = createAccountSample()
 const sources = createCopySources(feed, { sample: accounts })
 accounts.connect(sources)
-const copy = copyService(store, feed, sources)
+const copy = copyService(store, feed, sources, accounts)
 const funds = createFunds({ client: feed.client, rpc, store })
 const solana = discovery({ key: process.env.COINGECKO_API_KEY })
 const opportunities = scanner(feed, store, universe)

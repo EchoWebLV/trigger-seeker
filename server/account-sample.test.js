@@ -270,3 +270,80 @@ test('upstream cooldown covers aggregate requests and does not report a flat acc
   assert.equal(s.position(addr(3), 'XRP').status, 'unavailable')
   assert.equal(s.position(addr(4), 'XRP').status, 'unavailable')
 })
+
+const exposure = (symbol = 'XRP', size = '-10000', usd = '25000') => ({
+  position: { ...raw(symbol, size).position, positionValue: usd },
+})
+
+test('Home whales are exact cached crypto exposures, with an independent two-minute deadline', () => {
+  const { sample: s, requests } = fixture()
+  const wallet = addr(0xa1)
+  s.observeHyper(wallet.toUpperCase(), '', state(start, exposure(), exposure('SOL', '450', '24999.99')))
+  const expected = {
+    venue: 'Hyperliquid',
+    wallet,
+    symbol: 'XRP',
+    observed: start,
+    side: 'Short',
+    size: 10000,
+    usd: 25000,
+    entry: 3.2,
+  }
+  const rows = s.whales(start)
+  assert.deepEqual(rows, [expected])
+  assert.deepEqual(s.latestHyper(wallet, 'SOL'), {
+    observed: start,
+    position: { side: 'Long', size: 450, usd: 24999.99, entry: 3.2 },
+  })
+  rows[0].usd = 1
+  s.latestHyper(wallet, 'XRP').position.side = 'Long'
+  assert.deepEqual(s.whales(start + 119999), [expected])
+  assert.equal(s.latestHyper(wallet.toUpperCase(), 'XRP', start + 119999).position.side, 'Short')
+  for (const at of [start - 1, start + 120000, NaN]) {
+    assert.deepEqual(s.whales(at), [])
+    assert.equal(s.latestHyper(wallet, 'XRP', at), undefined)
+  }
+  assert.equal(s.position(wallet, 'XRP', start + 90000).status, 'unavailable')
+  assert.deepEqual(requests, [])
+})
+
+test('newer account checks supersede whale reversals, reductions and confirmed exits', () => {
+  const f = fixture(),
+    s = f.sample,
+    wallet = addr(10)
+  s.observeHyper(wallet, '', state(f.at, exposure()))
+  s.observeHyper(wallet, '', state(++f.at, exposure('XRP', '15000', '37500')))
+  assert.equal(s.whales().length, 1)
+  assert.equal(s.whales()[0].side, 'Long')
+  assert.equal(s.latestHyper(wallet, 'XRP').position.usd, 37500)
+  s.observeHyper(wallet, '', state(++f.at, raw()))
+  assert.deepEqual(s.whales(), [])
+  assert.equal(s.latestHyper(wallet, 'XRP').position.usd, 9)
+  s.observeHyper(wallet, '', state(++f.at))
+  s.observeHyper(wallet, '', state(start, exposure()))
+  assert.deepEqual(s.latestHyper(wallet, 'XRP'), { observed: f.at })
+  assert.deepEqual(s.whales(), [])
+  assert.deepEqual(f.requests, [])
+})
+
+test('unverified, unsupported, flat and failed observations never create whales', async () => {
+  const f = fixture(),
+    s = f.sample,
+    wallet = addr(1)
+  s.observeHyper(wallet, 'xyz', state(start, exposure('xyz:XRP')))
+  s.observeHyper(addr(2), '', state(start, exposure('XRP', '0'), exposure('UNKNOWN'), exposure('TSLA')))
+  s.observeHyper(addr(3), '', state(start, exposure(), exposure()))
+  s.observePhoenix('maker', 'XRP', start, [{ wallet: 'maker', symbol: 'XRP', size: 50000, side: 'Long' }])
+  assert.deepEqual(s.whales(), [])
+  assert.equal(s.latestHyper(wallet, 'XRP'), undefined)
+  assert.equal(s.latestHyper(addr(2), 'TSLA'), undefined)
+  assert.equal(s.latestHyper(addr(3), 'XRP'), undefined)
+  assert.deepEqual(s.latestHyper(addr(2), 'XRP'), { observed: start })
+  s.observeHyper(wallet, '', state(start, exposure()))
+  f.at += 30000
+  f.state = null
+  await s.callers([post(1)])
+  assert.deepEqual(s.whales(), [])
+  assert.equal(s.latestHyper(wallet, 'XRP'), undefined)
+  assert.equal(f.requests.length, 1)
+})
