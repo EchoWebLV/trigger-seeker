@@ -9,6 +9,7 @@ for (const symbol of symbols) {
   const key = references[symbol] ? references[symbol].hyper : symbol
   if (key) supported.set(key, symbol)
 }
+export const pumpMarket = (mint) => supported.get(mint) ?? null
 const clean = (value, n) =>
   typeof value === 'string'
     ? value
@@ -21,7 +22,7 @@ const recent = (at, now) => Number.isFinite(at) && at <= now + 5000 && now - at 
 function extract(rows, now) {
   const result = new Map()
   for (const row of rows.slice(0, 50)) {
-    const symbol = supported.get(row?.coinMint)
+    const symbol = pumpMarket(row?.coinMint)
     const post = row?.position?.callout
     const perp = post?.perp
     if (

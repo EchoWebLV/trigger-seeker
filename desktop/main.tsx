@@ -15,6 +15,7 @@ import {
   Info,
   Layers,
   LoaderCircle,
+  Megaphone,
   MessageCircle,
   Newspaper,
   Orbit,
@@ -34,6 +35,8 @@ import {
 import { Chart, Intro, Logo, Mini, Pattern, Token, Returns, tone } from './Art'
 import { Discovery } from './Discovery'
 import { HomePage } from './Home'
+import { CalloutsPage } from './Callouts.tsx'
+import { calloutScope, calloutUrl, type CalloutScope } from './callouts.ts'
 import { Trade, type TradeDraft } from './Trade'
 import { AccountShortcut, PhoenixAccountPage } from './Phoenix'
 import { LivePositions } from './LivePositions'
@@ -100,6 +103,7 @@ import './style.css'
 import './insights.css'
 import './copy.css'
 import './news.css'
+import './callouts.css'
 import './perps.css'
 import './homeNav.css'
 
@@ -202,6 +206,7 @@ const copyLanding = path === '/copy'
 const positionsLanding = path === '' && new URLSearchParams(location.search).get('positions') === '1'
 const stocksLanding = path === '/stocks'
 const newsLanding = path === '/news'
+const calloutsLanding = path === '/callouts'
 const marketLink = linkedMarket()
 const homeLanding = path === '' && !positionsLanding && !marketLink
 const marketUrl = (symbol: string) => '/?market=' + encodeURIComponent(symbol)
@@ -210,12 +215,16 @@ function App() {
   const [symbol, choose] = useState(() =>
     stocksLanding ? 'NVDA' : copyLanding ? 'SOL' : (marketLink ?? storage<string>('symbol', 'SOL')),
   )
-  const [page, setPage] = useState<'Home' | 'Markets' | NewsScope>(
-    newsLanding ? { market: symbol, focused: false } : homeLanding ? 'Home' : 'Markets',
-  )
-  const news = typeof page === 'object' ? page : null
+  const [page, setPage] = useState<'Home' | 'Markets' | NewsScope | CalloutScope>(() => {
+    if (calloutsLanding) return calloutScope(location.search)
+    if (newsLanding) return { market: symbol, focused: false }
+    return homeLanding ? 'Home' : 'Markets'
+  })
+  const news = typeof page === 'object' && 'focused' in page ? page : null
+  const callouts = typeof page === 'object' && 'mode' in page ? page : null
   const home = page === 'Home'
-  const activePage = typeof page === 'string' ? page : 'News'
+  const overview = home || !!callouts
+  const activePage = typeof page === 'string' ? page : callouts ? 'Callouts' : 'News'
   const [category, setCategory] = useState<MarketFilter>(stocksLanding ? 'Stocks' : 'All')
   const [searchCategory, setSearchCategory] = useState<MarketFilter>('All')
   const [range, period] = useState('1D')
@@ -407,9 +416,16 @@ function App() {
   function openNews(scope: 'all' | 'market', asset = symbol) {
     if (news) return
     show(null)
-    marketRoute.current = home ? null : window.location.pathname + window.location.search + window.location.hash
+    marketRoute.current = overview ? null : location.pathname + location.search + location.hash
     window.history.pushState(null, '', '/news')
     setPage({ market: asset, focused: scope === 'market' })
+  }
+  function openCallouts(asset = '') {
+    if (callouts) return
+    show(null)
+    const scope = calloutScope('?symbol=' + encodeURIComponent(asset))
+    window.history.pushState(null, '', calloutUrl(scope))
+    setPage(scope)
   }
   function returnToMarket(route: string) {
     if (page === 'Markets') return
@@ -440,7 +456,7 @@ function App() {
     if (s === symbol && nextTab === 'Copy Trade') lower.current?.scrollIntoView({ block: 'start' })
     else col.current?.scrollTo({ top: 0 })
   }
-  const marketTab = !home && tab === 'Copy Trade' ? tab : 'Strategies'
+  const marketTab = !overview && tab === 'Copy Trade' ? tab : 'Strategies'
   function switchCategory(next: MarketFilter) {
     // The compact layout uses the search sheet in place of the sidebar list.
     if (window.matchMedia('(max-width: 870px)').matches) {
@@ -455,8 +471,11 @@ function App() {
   }
   // The URL alone cannot distinguish which market, subtab and filters a history entry represented.
   useLayoutEffect(() => {
-    const view = { symbol, tab, category, range, favOnly, expanded, home, news, marketRoute: marketRoute.current }
-    window.history.replaceState({ ...window.history.state, trigger: view }, '')
+    const view = {
+      symbol, tab, category, range, favOnly, expanded, home, news, callouts, marketRoute: marketRoute.current,
+    }
+    const url = callouts ? calloutUrl(callouts) : undefined
+    window.history.replaceState({ ...window.history.state, trigger: view }, '', url)
     const navigate = (event: PopStateEvent) => {
       const next: typeof view | undefined = event.state?.trigger
       if (!next) return
@@ -468,7 +487,7 @@ function App() {
       period(next.range)
       favs(next.favOnly)
       enlarge(next.expanded)
-      setPage(next.news ?? (next.home ? 'Home' : 'Markets'))
+      setPage(next.callouts ?? next.news ?? (next.home ? 'Home' : 'Markets'))
     }
     window.addEventListener('popstate', navigate)
     return () => window.removeEventListener('popstate', navigate)
@@ -524,8 +543,8 @@ function App() {
         .catch(() => {
           if (live) setListUnavailable(true)
         })
-      // Following and watch alerts in the header still need the viewer's room on Home.
-      if (!home || user)
+      // Following and watch alerts still need the viewer's room on Home and Callouts.
+      if (!overview || user)
         api<Room>('room/' + symbol + '?range=' + range, session)
           .then((a) => {
             if (live && a.market.symbol === symbol) {
@@ -537,7 +556,7 @@ function App() {
           .catch((e) => {
             if (live) setOffline(e.message)
           })
-      if (!home)
+      if (!overview)
         api<{ trades: Fill[] }>('tape/' + symbol, session)
           .then((a) => {
             if (live) setTape(a.trades)
@@ -560,7 +579,7 @@ function App() {
       live = false
       clearInterval(t)
     }
-  }, [symbol, range, version, session, home])
+  }, [symbol, range, version, session, overview])
   useEffect(() => {
     if (!modal) return
     let live = true
@@ -2196,6 +2215,7 @@ function App() {
             ['Markets', ChartCandlestick],
             ['Opportunities', Radar],
             ['News', Newspaper],
+            ['Callouts', Megaphone],
             ['Following', UsersRound],
             ['Portfolio', Layers],
           ].map(([t, I]) => (
@@ -2206,8 +2226,10 @@ function App() {
               onClick={() => {
                 if (t === 'Home') return openHome()
                 if (t === 'News') return openNews('all')
+                if (t === 'Callouts') return openCallouts()
                 if (t === 'Markets') {
                   if (news && marketRoute.current) return returnToMarket(marketRoute.current)
+                  if (callouts) return select(callouts.symbol || symbol, 'Strategies', 'All')
                   if (news || home) return select(news?.market ?? symbol, 'Strategies', 'All')
                   return select(symbol)
                 }
@@ -2263,14 +2285,22 @@ function App() {
           toggleSaved={saveCoin}
           visit={(asset, nextTab) => select(asset, nextTab, 'All')}
           news={(asset) => openNews('market', asset)}
+          callouts={openCallouts}
           trade={tradeFromHome}
           review={(asset, setup) => visitSignal(asset, setup.id, setup.signalId, undefined, setup)}
           onIntentChange={invalidateHomeIntent}
+        />
+      ) : callouts ? (
+        <CalloutsPage
+          scope={callouts}
+          changeScope={setPage}
+          visit={(asset) => select(asset, 'Strategies', 'All')}
         />
       ) : news ? (
         <NewsPage
           scope={news}
           changeScope={setPage}
+          callouts={openCallouts}
           markets={markets}
           stale={listUnavailable}
           visit={select}
@@ -2290,9 +2320,9 @@ function App() {
       <footer>
         <span className="live">
           <i />
-          {(home ? listUnavailable : offline || (room && !fresh))
+          {(overview ? listUnavailable : offline || (room && !fresh))
             ? 'Cached'
-            : (home ? markets.some((market) => currentMark(market)) : m?.mark)
+            : (overview ? markets.some((market) => currentMark(market)) : m?.mark)
               ? 'Phoenix connected'
               : 'Connecting to Phoenix'}
         </span>

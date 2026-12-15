@@ -33,7 +33,8 @@ internal fun HomePulseScreen(model: TriggerModel) {
     var retry by remember { mutableIntStateOf(0) }
     var now by remember(pulse) { mutableLongStateOf(System.currentTimeMillis()) }
     var help by rememberSaveable { mutableStateOf(false) }
-    var filter by rememberSaveable { mutableStateOf(PulseFilter.All) }
+    val hasCallouts = pulse?.supportsCallouts == true
+    var filter by rememberSaveable(hasCallouts) { mutableStateOf(PulseFilter.All) }
     var selection by rememberSaveable { mutableStateOf<String?>(null) }
     var focus by rememberSaveable { mutableStateOf<Satellite?>(null) }
     val visible = model.page == Page.Home(Tab.Home)
@@ -65,7 +66,7 @@ internal fun HomePulseScreen(model: TriggerModel) {
             val stageHeight = maxOf(414.dp, maxHeight - 100.dp)
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
                 PulseHeader(onHelp = { help = true }, onExplore = { if (!model.busy) model.home(Tab.Explore) })
-                PulseFilters(filter) { filter = it }
+                PulseFilters(filter, hasCallouts) { filter = it }
                 Box(Modifier.fillMaxWidth().height(stageHeight), contentAlignment = Alignment.Center) {
                     PulseBackdrop()
                     when {
@@ -131,16 +132,21 @@ private fun PulseHeader(onHelp: () -> Unit, onExplore: () -> Unit) {
 }
 
 @Composable
-private fun PulseFilters(filter: PulseFilter, select: (PulseFilter) -> Unit) {
+private fun PulseFilters(filter: PulseFilter, hasCallouts: Boolean, select: (PulseFilter) -> Unit) {
     BoxWithConstraints(Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 14.dp)) {
         val scale = LocalDensity.current.fontScale
-        val icons = maxWidth >= 315.dp * scale
+        val icons = maxWidth >= (if (hasCallouts) 407.dp else 315.dp) * scale
         Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            PulseFilter.entries.forEach { option ->
+            PulseFilter.entries.filter { hasCallouts || it != PulseFilter.Callouts }.forEach { option ->
                 val active = option == filter
                 val fill = if (active) PaperWhite else Panel
                 val ink = if (active) CanvasBlack else PaperWhite
-                Box(Modifier.weight(if (option == PulseFilter.All) .69f else 1.12f)
+                val weight = when (option) {
+                    PulseFilter.All -> .69f
+                    PulseFilter.Callouts -> 1.30f
+                    else -> 1.12f
+                }
+                Box(Modifier.weight(weight)
                     .fillMaxHeight().clip(CircleShape).clickable(role = Role.Tab) { select(option) }
                     .semantics { selected = active }, contentAlignment = Alignment.Center) {
                     Row(Modifier.height(36.dp).fillMaxWidth().background(fill, CircleShape)
@@ -225,7 +231,8 @@ private fun ColumnScope.PulseGuide(pulse: HomePulse?) {
     Gap(6.dp)
     Body("The percentage shows the 24-hour move. The small bubbles show signals. An upward arrow means long or bullish, a downward arrow means short or bearish. Mixed news has no arrow.")
     Gap()
-    for (kind in listOf(PulseFilter.Whales, PulseFilter.News, PulseFilter.Setups)) {
+    for (kind in PulseFilter.entries.drop(1)) {
+        if (kind == PulseFilter.Callouts && pulse?.supportsCallouts != true) continue
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
             Glyph(kind.icon, 20.dp)
             Heading(kind.name, 16)
@@ -234,6 +241,7 @@ private fun ColumnScope.PulseGuide(pulse: HomePulse?) {
         Body(when (kind) {
             PulseFilter.Whales -> "Largest sampled long and short per coin at $25,000 or more on Phoenix or Hyperliquid. Observations expire after two minutes. Coverage is limited."
             PulseFilter.News -> "Ticker-specific readings from the last 24 hours. Headlines and AI summaries can disagree."
+            PulseFilter.Callouts -> "The megaphone marks recent Pump.fun posts for this market via Tailgate. These are unverified opinions. Tap Callouts in the top bar for the feed."
             else -> "Tap a setup to review its entry, target and stop. The Trade button opens a separate manual ticket."
         })
         Gap()
@@ -289,6 +297,7 @@ private fun ColumnScope.PulseDetails(
         filter == PulseFilter.Whales -> "No fresh $25,000+ positions in the sample."
         filter == PulseFilter.News -> "No fresh news for $symbol in the last 24 hours."
         filter == PulseFilter.Setups -> "No active setups for $symbol right now."
+        filter == PulseFilter.Callouts -> "No recent $symbol callouts in this sample."
         else -> "No fresh signals for $symbol right now."
     })
     for (section in sections) key(section) {
@@ -310,6 +319,16 @@ private fun ColumnScope.PulseDetails(
             PulseFilter.Setups -> PulseSetups(coin, model.busy) { target ->
                 dismiss()
                 model.resolve(target, details = true)
+            }
+            PulseFilter.Callouts -> {
+                Label("Pump.fun · Unverified posts")
+                CalloutPost(coin.callouts.first(), now)
+                LinkRow("All $symbol callouts (${coin.calloutCount})") {
+                    if (!model.busy) {
+                        dismiss()
+                        model.open(Page.Callouts(symbol))
+                    }
+                }
             }
             PulseFilter.All -> Unit
         }

@@ -46,6 +46,7 @@ internal val PulseFilter.icon get() = when (this) {
     PulseFilter.Whales -> IconArt.Whale
     PulseFilter.News -> IconArt.News
     PulseFilter.Setups -> IconArt.Bolt
+    PulseFilter.Callouts -> IconArt.Callouts
     PulseFilter.All -> IconArt.Home
 }
 
@@ -78,7 +79,10 @@ internal fun PulseStage(coins: List<PulseCoin>, filter: PulseFilter, onCoin: (Pu
             val color = coin.change?.let { changeColor(it) } ?: Muted
             val description = buildString {
                 append("${coin.symbol}, $change in 24 hours")
-                for (marker in markers) append(", ${marker.label}")
+                for (marker in markers) {
+                    if (marker == Satellite.Callouts) append(", ${coin.calloutCount} Pump.fun callouts")
+                    else append(", ${marker.label}")
+                }
             }
             // A single accessible coin includes the signal shortcuts as TalkBack actions.
             Box(Modifier.absoluteOffset {
@@ -104,7 +108,7 @@ internal fun PulseStage(coins: List<PulseCoin>, filter: PulseFilter, onCoin: (Pu
                     BubbleText(change, minOf(19f, slot.radius * .30f), color)
                 }
                 for (marker in markers) key(marker) {
-                    SatelliteBadge(slot, marker) { onCoin(coin, marker) }
+                    SatelliteBadge(slot, marker, coin.calloutCount) { onCoin(coin, marker) }
                 }
             }
         }
@@ -149,9 +153,18 @@ private fun CoinGlass(slot: PulseCluster, color: Color) {
 }
 
 @Composable
-private fun SatelliteBadge(slot: PulseCluster, marker: Satellite, onClick: () -> Unit) {
+private fun SatelliteBadge(slot: PulseCluster, marker: Satellite, calloutCount: Int?, onClick: () -> Unit) {
     val size = slot.badge.dp
-    val tint = marker.side?.let(::direction) ?: PaperWhite
+    val tint = if (marker == Satellite.Callouts) Color(0xFFC2B5FF) else marker.side?.let(::direction) ?: PaperWhite
+    // Keep the entire hit area stable. Narrow badges retain the megaphone
+    // and announce the exact count through the accessible coin description.
+    val count = when {
+        marker != Satellite.Callouts || calloutCount == null || calloutCount <= 0 -> null
+        calloutCount <= 9 && size >= 23.dp -> calloutCount.toString()
+        calloutCount <= 99 && size >= 27.dp -> calloutCount.toString()
+        calloutCount > 99 && size >= 34.dp -> "99+"
+        else -> null
+    }
     val radians = Math.toRadians((slot.tilt + marker.angle).toDouble())
     val x = (slot.orbit * cos(radians)).toFloat().dp
     val y = (slot.orbit * sin(radians)).toFloat().dp
@@ -164,10 +177,16 @@ private fun SatelliteBadge(slot: PulseCluster, marker: Satellite, onClick: () ->
                 style = Stroke(1.dp.toPx()))
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Glyph(marker.kind.icon, size * if (marker.side == null) .55f else .49f, tint, 2f)
-            if (marker.side != null) {
+            if (count != null) {
+                Glyph(marker.kind.icon, size * .42f, tint, 2f)
+                Spacer(Modifier.width(size * .03f))
+                val ratio = when (count.length) { 1 -> .38f; 2 -> .32f; else -> .25f }
+                BasicText(count, maxLines = 1, style = TextStyle(color = tint, fontWeight = Strong,
+                    fontSize = (slot.badge * ratio / LocalDensity.current.fontScale).sp))
+            } else if (marker.side != null) {
+                Glyph(marker.kind.icon, size * .49f, tint, 2f)
                 Glyph(if (marker.side == "Long") IconArt.UpRight else IconArt.DownRight, size * .32f, tint, 3f)
-            }
+            } else Glyph(marker.kind.icon, size * .55f, tint, 2f)
         }
     }
 }

@@ -2,7 +2,7 @@
 
 Native Kotlin and Jetpack Compose, Android 8 or later. The application ID is `app.trigger.seeker`.
 
-Home opens on Market pulse. Page through groups of five coins, tap a signal for the details or switch to the list. Explore opens the full market browser. With an older server, the app can show fresh quotes while signal data is unavailable.
+Home opens on Market pulse. Page through groups of five coins or tap a signal for details. Explore opens the market browser. With an older server, the app can show fresh quotes while signal data is unavailable.
 
 ## Run locally
 
@@ -23,7 +23,7 @@ For distribution, supply your production origin at build time. The Gradle proper
 ./gradlew :app:assembleRelease -PtriggerOrigin=https://example.com
 ```
 
-Replace the example with your HTTPS origin. The 1.9.1 release (version code 13) is non-debuggable with shrinking disabled because R8 removed a Room constructor needed at startup by WorkManager. Before re-enabling shrinking, verify a clean install, scheduled alerts and wallet login. Sign the release APK with your Android certificate and publish Digital Asset Links for the chosen origin before distribution. The project includes no private keys.
+Replace the example with your HTTPS origin. The 1.10.0 release (version code 14) is non-debuggable with shrinking disabled because R8 removed a Room constructor needed at startup by WorkManager. Before re-enabling shrinking, verify a clean install, scheduled alerts and wallet login. Sign the release APK with your Android certificate and publish Digital Asset Links for the chosen origin before distribution. The project includes no private keys.
 
 ## Open a live position
 
@@ -66,7 +66,14 @@ Open **News** from the top bar or **Explore**. Choose **All markets** or a ticke
 - **Setup** opens the rationale and discussion. **Watch** follows the named market’s Breakout strategy. It can notify you of a future trigger and never places a trade.
 - **Calendar** shows available unlocks, projected supply changes, votes, macro releases and estimated earnings dates in UTC. Select a type to narrow the list. Check the linked source for timing and revisions.
 - An upcoming date for a market can appear on the chart and order review. These notices never submit or resize a trade. When coverage is missing or cached, check the source before acting.
-- The public release links to Pump.fun and FOMO for social posts. No approved callout feed is connected.
+- **Callouts** opens recent Pump.fun posts for the selected market. FOMO opens externally.
+
+## Pump.fun callouts
+
+- On **Home**, tap a megaphone for a recent post and the link to all callouts for that coin. Its neutral color gives no trade direction.
+- Tap **Callouts** next to **News** for the full feed. **Markets** shows perpetual contracts matched to Trigger’s registry. Filter by ticker or search by author, token address or text. **All posts** includes tokens outside those markets. Tokens sharing a ticker stay separate.
+- Tap a post to read the original on Pump.fun. Tap a supported market to see its chart. Posts are unverified opinions. They do not prove anyone has an open position or supply orders to Copy Trade.
+- Trigger reads a sample from Tailgate. The app checks for new data about every 30 seconds while the feed is visible and discards expired posts. It needs no wallet or Pump.fun login. Older servers without callout data keep their existing Home controls.
 
 ## Copy Trade
 

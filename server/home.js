@@ -159,7 +159,7 @@ export function homeScanner(feed, store) {
   return scanner(crypto, store, coinSymbols)
 }
 
-export function createHome({ feed, news, opportunities, activeSignals, copy, now = Date.now }) {
+export function createHome({ feed, news, opportunities, activeSignals, copy, callouts, now = Date.now }) {
   const quotes = {},
     headlines = {},
     setups = {}
@@ -315,6 +315,9 @@ export function createHome({ feed, news, opportunities, activeSignals, copy, now
 
   async function snapshot() {
     const start = now()
+    // The global Callouts page and Home share one read. A slow reader gets
+    // only the existing background budget, never a separate wait for each coin.
+    const reading = callouts?.list()
     refresh(quotes, start, 5000, async () => {
       const batch = await feed.crypto()
       const scan = setups.value
@@ -329,10 +332,11 @@ export function createHome({ feed, news, opportunities, activeSignals, copy, now
     if (quotes.pending && !ranked(quotes.value?.markets, start).length) await quotes.pending
     // A cached scan usually finishes within this same request. Slow work
     // stays shared in the background, with one time budget across sources.
-    if (quotes.pending || setups.pending || headlines.pending || start >= nextNews - 1000) {
+    if (reading || quotes.pending || setups.pending || headlines.pending || start >= nextNews - 1000) {
       let timer
       await Promise.race([
         Promise.all([
+          reading,
           Promise.resolve(quotes.pending).then(() => setups.pending),
           Promise.all([quotes.pending, headlines.pending]).then(expandNews),
         ]),
@@ -344,13 +348,16 @@ export function createHome({ feed, news, opportunities, activeSignals, copy, now
     }
     const updated = now()
     const coins = ranked(quotes.value?.markets, updated)
-    if (!coins.length) return { updated, partial: sources.slice(), coins }
+    if (!coins.length)
+      return { updated, partial: callouts ? [...sources, 'callouts'] : sources.slice(), coins }
     const symbols = coins.map((m) => m.symbol)
     const global = newsFeed(headlines.value) ? headlines.value : null
     const scan =
       freshSnapshot(setups.value?.updated, updated) && Array.isArray(setups.value.items) ? setups.value : null
     const partial = []
     if (coins.length < coinSymbols.length) partial.push('quotes')
+    const posts = callouts?.peek()
+    if (posts && posts.status !== 'ready') partial.push('callouts')
     let coverage = new Map(),
       items = []
     try {
@@ -388,6 +395,12 @@ export function createHome({ feed, news, opportunities, activeSignals, copy, now
       // An absent signal is inconclusive while this coin is still in the queue.
       // Keep aggregate source flags for clients that predate per-coin coverage.
       coin.partial = []
+      if (posts) {
+        const matches = posts.items.filter((item) => item.symbol === coin.symbol && item.asset === 'perp')
+        coin.callouts = matches.slice(0, 4)
+        coin.calloutCount = matches.length
+        if (posts.status !== 'ready') coin.partial.push('callouts')
+      }
       if (coverage.get(coin.symbol)?.unavailable?.length !== 0) coin.partial.push('whales')
       const checked =
         ticker?.publisherFresh ?? (newsFeed(ticker) && !ticker.cached.length && !ticker.unavailable.length)

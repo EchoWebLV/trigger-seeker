@@ -2,7 +2,7 @@
 
 **What’s moving right now?** Use Market pulse to spot active coins, inspect large positions and read the headlines behind each market. Open a Phoenix market order with your own amount, leverage and exits. Practice is available without a wallet.
 
-[Market pulse](https://trigger-production-5dc72541.up.railway.app/) · [My positions](https://trigger-production-5dc72541.up.railway.app/?positions=1) · [Try Copy Trade](https://trigger-production-5dc72541.up.railway.app/copy) · [Watch the demo](https://trigger-production-5dc72541.up.railway.app/demo) · [Market news](https://trigger-production-5dc72541.up.railway.app/news) · [Explore stocks](https://trigger-production-5dc72541.up.railway.app/stocks) · [Explore markets](https://trigger-production-5dc72541.up.railway.app/?market=SOL) · [Download MP4](https://github.com/EchoWebLV/trigger-seeker/releases/download/v1.9.1/Trigger-Demo.mp4) · [Release and checksum](https://github.com/EchoWebLV/trigger-seeker/releases/tag/v1.9.1)
+[Market pulse](https://trigger-production-5dc72541.up.railway.app/) · [My positions](https://trigger-production-5dc72541.up.railway.app/?positions=1) · [Try Copy Trade](https://trigger-production-5dc72541.up.railway.app/copy) · [Watch the demo](https://trigger-production-5dc72541.up.railway.app/demo) · [Callouts](https://trigger-production-5dc72541.up.railway.app/callouts) · [Market news](https://trigger-production-5dc72541.up.railway.app/news) · [Explore stocks](https://trigger-production-5dc72541.up.railway.app/stocks) · [Explore markets](https://trigger-production-5dc72541.up.railway.app/?market=SOL) · [Download MP4](https://github.com/EchoWebLV/trigger-seeker/releases/download/v1.10.0/Trigger-Demo.mp4) · [Release and checksum](https://github.com/EchoWebLV/trigger-seeker/releases/tag/v1.10.0)
 
 Built for [Long Tail, Consumer Apps with CoinGecko Data](https://superteam.fun/earn/listing/long-tail-consumer-apps-with-coingecko-data/) in December 2026. Explore the live map on the web or in the native Android app. Pick a market to compare public positions from Phoenix and Hyperliquid with CoinGecko prices, news and trade setups.
 
@@ -15,6 +15,7 @@ Home opens on a map of 20 crypto markets. Bigger bubbles rank higher by an equal
 - **Whales** shows the largest sampled open long and short per coin worth at least $25,000 each. Trigger samples public positions on Phoenix and Hyperliquid. Coverage is partial and old observations expire.
 - **News** shows recent CoinGecko stories with Trigger’s bullish, bearish or mixed reading for that coin. Open the original story to check the context.
 - **Setups** shows active strategies with entry, target, stop and expiry. Trigger checks the current setup again when you open it for review.
+- **Callouts** shows a purple megaphone and a count of recent Pump.fun posts matched to that perpetual market. Select it to read the latest post or open the full list for that coin.
 
 You can explore without a wallet. Selecting a bubble never submits an order. Use the Markets tab for individual charts, including stocks, ETFs and commodities. Existing links such as `/?market=SOL`, `/copy` and `/news` still open their own screens.
 
@@ -106,7 +107,13 @@ News opens in **List** view with one story per row. Choose **Grid** beside the o
 
 A scheduled event can appear on the chart and ticket without changing the order, strategy or wallet checks. Stale calendar data cannot generate a new ticket warning. OpenRouter is not required or connected. No wallet address, thesis or trade details go to an external model.
 
-**Perp callouts.** The public build links to [Pump.fun](https://pump.fun/) and [FOMO](https://fomo.family/). Neither feed is connected by default. An optional [Pump developer integration](https://docs.pump.fun/) can display a limited, read-only sample after approval. Social posts do not prove a position is open. They never enter Copy Trade. FOMO requires authorized data access. Trigger does not scrape it.
+## Pump.fun callouts
+
+Open [Callouts](https://trigger-production-5dc72541.up.railway.app/callouts) for a sample of public Pump.fun posts from [Tailgate](https://tailgate.run/). Start with **Tracked markets**, filter by ticker or search for a person. Choose **All posts** for the wider sample, including tokens without a matching Trigger market. Each row links to the original post. A market button opens the corresponding chart only when the perpetual instrument matches. Try [SOL callouts](https://trigger-production-5dc72541.up.railway.app/callouts?symbol=SOL).
+
+The counts reflect posts in a rolling sample. They do not measure unique people or verified positions. A busy token can shorten the time span covered. The feed never determines trade direction, affects strategy scores, or authorizes a copy. Trigger reads the public feed on demand and keeps it in memory. An unavailable feed leaves the rest of the map usable.
+
+The optional [Pump developer API](https://docs.pump.fun/) integration in News is separate and requires approval. [FOMO](https://fomo.family/) remains an external link.
 
 ## Stocks, ETFs and metals
 
@@ -150,7 +157,7 @@ Public positions are perpetual contracts. Trigger checks the exact [trade.xyz](h
 3. In **SOL → Theses**, open the labeled paper demo to see its linked outcome. Tap an author to follow future activity. **Alerts → Device alerts → Start for 1 hour** enables 20-second checks with an ongoing Android notification and a stop control. Normal background checks use Android scheduling and can be delayed.
 4. To reproduce a fresh exit, use two separate demo accounts. Open a paper trade on desktop, attach it to a thesis and follow that author from the phone. Close the desktop paper position. Tap the exit alert on the phone and inspect the original thesis. A follow never copies or closes your own position.
 
-Version 1.9.1 uses the same release certificate as versions 1.1.0 through 1.9.0. Android cannot install it over the old locally signed debug build. Save any guest-session information you need before deciding to remove a debug build. Local test data stays separate from the public service. The hosted app uses public profiles. Paper positions and posts are public. Sharing a Phoenix position also discloses associated wallet activity for that symbol.
+Version 1.10.0 uses the same release certificate as versions 1.1.0 through 1.9.1. Android cannot install it over the old locally signed debug build. Save any guest-session information you need before deciding to remove a debug build. Local test data stays separate from the public service. The hosted app uses public profiles. Paper positions and posts are public. Sharing a Phoenix position also discloses associated wallet activity for that symbol.
 
 ## How CoinGecko API is used
 
@@ -183,12 +190,12 @@ npm run build
 npm start
 ```
 
-Open [Home](http://127.0.0.1:8787/), [News](http://127.0.0.1:8787/news), [Stocks](http://127.0.0.1:8787/stocks), [Copy Trade](http://127.0.0.1:8787/copy) or [Markets](http://127.0.0.1:8787/?market=SOL). The service binds to loopback by default. On macOS, `npm run mac` builds an ad hoc signed launcher beside a folder named `Trigger`. This requires Apple Command Line Tools. For local testing, keep the server key in your own private `.env`. For frontend development run `npm run dev` beside the API and use `http://127.0.0.1:5173`.
+Open [Home](http://127.0.0.1:8787/), [News](http://127.0.0.1:8787/news), [Callouts](http://127.0.0.1:8787/callouts), [Stocks](http://127.0.0.1:8787/stocks), [Copy Trade](http://127.0.0.1:8787/copy) or [Markets](http://127.0.0.1:8787/?market=SOL). The service binds to loopback by default. On macOS, `npm run mac` builds an ad hoc signed launcher beside a folder named `Trigger`. This requires Apple Command Line Tools. For local testing, keep the server key in your own private `.env`. For frontend development run `npm run dev` beside the API and use `http://127.0.0.1:5173`.
 
 | Variable | Use |
 | --- | --- |
 | `COINGECKO_API_KEY` | Server-side Pro API key. Keep it out of clients, source control and build arguments. |
-| `PUMP_API_KEY` | Optional, server only. Use only after approval for this specific in-app display under [Pump’s terms](https://docs.pump.fun/terms/). Leave unset to skip Pump requests. |
+| `PUMP_API_KEY` | Optional, server only. Use only after approval for this specific in-app display under [Pump’s terms](https://docs.pump.fun/terms/). Leave unset to skip direct Pump API requests. The public Tailgate reader needs no key. |
 | `CG_DEMO=1` | Select the Demo endpoint for a Demo key. Access to the RWA endpoints depends on your plan. Only available quotes appear. |
 | `SOLANA_RPC_URL` | Optional trusted Solana mainnet RPC endpoint. The public RPC can throttle requests. |
 | `TRIGGER_DATA` | Persistent location for the SQLite file and price cache. Defaults to `data/`. |
@@ -258,6 +265,8 @@ node scripts/check-insights.mjs
 node scripts/check-copy.mjs
 node scripts/check-stocks.mjs
 node scripts/check-news.mjs
+node --experimental-strip-types --test desktop/callouts.test.mjs desktop/homeCallouts.test.mjs
+node scripts/check-callouts.mjs
 node scripts/check-news-layout.mjs
 node scripts/check-news-cards.mjs
 node --test desktop/news-actions.test.mjs desktop/leverageReview.test.mjs

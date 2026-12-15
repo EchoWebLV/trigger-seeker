@@ -18,6 +18,7 @@ import {
   Crosshair,
   List,
   Maximize2,
+  Megaphone,
   Minimize2,
   Newspaper,
   Orbit,
@@ -62,13 +63,20 @@ export type HomeProps = {
   toggleSaved: (symbol: string) => void
   visit: (symbol: string, tab?: string) => void
   news: (symbol: string) => void
+  callouts: (symbol: string) => void
   trade: (symbol: string) => void
   review: (symbol: string, setup: HomeSetup) => void
 }
 
-const label = { all: 'All signals', whales: 'Whales', news: 'News', setups: 'Setups' } as const
-const kinds = ['whales', 'news', 'setups'] as const
-const hasSignals = (coin: HomeCoin) => kinds.some((kind) => coin[kind].length > 0)
+const label = {
+  all: 'All signals',
+  whales: 'Whales',
+  news: 'News',
+  setups: 'Setups',
+  callouts: 'Callouts',
+} as const
+const kinds = ['whales', 'news', 'setups', 'callouts'] as const
+const hasSignals = (coin: HomeCoin) => kinds.some((kind) => coin[kind]?.length)
 const pendingSignals = (coin: HomeCoin, partial: string[]) =>
   kinds.some((kind) => (coin.partial ?? partial).includes(kind))
 type Filter = keyof typeof label
@@ -76,13 +84,16 @@ const incomplete = {
   whales: 'Whale sample incomplete',
   news: 'News coverage incomplete',
   setups: 'Setup scan incomplete',
+  callouts: 'Pump.fun callouts unavailable',
 }
 const missing = {
   whales: 'No $25k+ position in this sample',
   news: 'No stories in the last 24 hours',
   setups: 'No active setup',
+  callouts: 'No recent callouts in this sample',
 }
-function emptySignals(filter: Filter, partial: string[]) {
+function emptySignals(filter: Filter, partial: string[], coin: HomeCoin) {
+  if (filter === 'callouts' && !coin.callouts) return incomplete.callouts
   if (filter === 'all')
     return kinds.some((k) => partial.includes(k)) ? 'Limited coverage' : 'No current signals'
   return partial.includes(filter) ? incomplete[filter] : missing[filter]
@@ -91,7 +102,7 @@ function emptySignals(filter: Filter, partial: string[]) {
 type Focus = { symbol: string; kind?: Kind; id?: string }
 type Actions = Pick<
   HomeProps,
-  'notice' | 'visit' | 'news' | 'trade' | 'review' | 'busy' | 'toggleSaved' | 'saved'
+  'notice' | 'visit' | 'news' | 'callouts' | 'trade' | 'review' | 'busy' | 'toggleSaved' | 'saved'
 >
 
 // Use each token's familiar accent to find it again without depending on direction.
@@ -141,6 +152,8 @@ function KindIcon({ kind }: { kind: Kind }) {
     <WhaleIcon />
   ) : kind === 'news' ? (
     <Newspaper aria-hidden />
+  ) : kind === 'callouts' ? (
+    <Megaphone aria-hidden />
   ) : (
     <Crosshair aria-hidden />
   )
@@ -299,10 +312,18 @@ function Detail({
     expand(undefined)
   }, [s, focus.kind, focus.id])
   const sections = focus.kind ? [focus.kind, ...kinds.filter((k) => k !== focus.kind)] : [...kinds]
-  const select = (k: Kind) =>
-    k === 'news' ? a.news(s) : a.visit(s, k === 'whales' ? 'Copy Trade' : 'Strategies')
-  const sources = { whales: 'Copy Trade', news: 'See news', setups: 'Strategies' }
-  const sectionName = { whales: 'Whale positions', news: 'News', setups: 'Trade setups' }
+  const select = (k: Kind) => {
+    if (k === 'news') return a.news(s)
+    if (k === 'callouts') return a.callouts(s)
+    a.visit(s, k === 'whales' ? 'Copy Trade' : 'Strategies')
+  }
+  const sources = { whales: 'Copy Trade', news: 'See news', setups: 'Strategies', callouts: 'All callouts' }
+  const sectionName = {
+    whales: 'Whale positions',
+    news: 'News',
+    setups: 'Trade setups',
+    callouts: 'Pump.fun callouts',
+  }
   const freshMarket = market && currentSpot(market) ? market : undefined
   return (
     <div className="pulseDetail">
@@ -348,7 +369,7 @@ function Detail({
         </div>
         {sections.map((k) => {
           const isFocus = focus.kind === k
-          const rows = c[k].length
+          const rows = c[k]?.length ?? 0
           const amount = expanded === k ? rows : k === 'whales' ? 2 : 1
           const ordered = <T extends { id: string; signalId?: string }>(items: T[]) =>
             items
@@ -375,7 +396,7 @@ function Detail({
                   {sources[k]} <ChevronRight />
                 </button>
               </div>
-              {!rows && <div className="pulseMissing">{emptySignals(k, partial)}</div>}
+              {!rows && <div className="pulseMissing">{emptySignals(k, partial, c)}</div>}
               {k === 'whales' &&
                 ordered(c.whales).map((w) => (
                   <button
@@ -408,6 +429,25 @@ function Detail({
                       <ArrowUpRight />
                     </div>
                     <b>{n.title}</b>
+                  </a>
+                ))}
+              {k === 'callouts' &&
+                ordered(c.callouts ?? []).map((p) => (
+                  <a
+                    key={p.id}
+                    className="pulseArticle pulseCallout"
+                    href={p.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title="Read the original callout on Pump.fun"
+                  >
+                    <div>
+                      <span className="pulseTag">Opinion</span>
+                      <span dir="auto">{p.author}</span>
+                      <small>{age(p.at)}</small>
+                      <ArrowUpRight />
+                    </div>
+                    <b dir="auto">{p.text}</b>
                   </a>
                 ))}
               {k === 'setups' &&
@@ -495,6 +535,7 @@ function SignalBubble({
         className={'pulseMoon' + (pos.r < 22 ? ' mini' : '')}
         type="button"
         data-tone={cls}
+        data-kind={s.kind}
         style={{
           width: pos.r * 2,
           height: pos.r * 2,
@@ -507,7 +548,11 @@ function SignalBubble({
         onClick={() => onPick({ symbol: co.symbol, kind: s.kind, id: s.id })}
       >
         <KindIcon kind={s.kind} />
-        {pos.r < 22 ? (
+        {s.kind === 'callouts' ? (
+          <i className="pulsePostCount" aria-hidden>
+            {(co.calloutCount ?? 0) > 99 ? '99+' : co.calloutCount}
+          </i>
+        ) : pos.r < 22 ? (
           cls !== 'flat' && <i>{cls === 'gain' ? <ArrowUpRight /> : <ArrowDownRight />}</i>
         ) : (
           <span>{s.label}</span>
@@ -673,6 +718,14 @@ function Guide({ close }: { close: () => void }) {
           Active strategies show a direction and price levels. A setup can expire. Trigger checks it again
           before opening a ticket.
         </p>
+        <h3>
+          <Megaphone />
+          Callouts
+        </h3>
+        <p>
+          The badge counts recent Pump.fun posts about this perp in Tailgate’s sample. Each post links to its
+          author’s original callout. A post alone cannot confirm a trade or an open position.
+        </p>
         <p>
           Quotes and signals refresh automatically. New signals can appear as sources finish loading. Refresh
           the ranking to rearrange the map.
@@ -715,6 +768,7 @@ function PulseList({
                     key={s.kind + ':' + s.label + ':' + s.id}
                     title={s.description}
                     data-tone={signalTone(s.label)}
+                    data-kind={s.kind}
                     aria-label={c.symbol + ' ' + label[s.kind] + ', ' + s.label}
                     onClick={() => pick({ symbol: c.symbol, kind: s.kind, id: s.id })}
                   >
@@ -802,7 +856,7 @@ export function HomePage(props: HomeProps) {
         now,
       ).sort((a, b) => Math.abs(b.change ?? 0) - Math.abs(a.change ?? 0))
     : current
-  const partial = fallback ? ['whales', 'news', 'setups'] : (snapshot?.partial ?? [])
+  const partial = fallback ? [...kinds] : (snapshot?.partial ?? [])
   const keys = quotes.map((c) => c.symbol)
   const sorted = !!snapshot && resetAfter !== undefined && snapshot.updated > resetAfter
   const displayed = sorted ? keys : stableOrder(order, keys)
@@ -833,7 +887,12 @@ export function HomePage(props: HomeProps) {
   const lead = visible.find((coin) => coin !== undefined)
   const first = lead ? coins.indexOf(lead) : 0
   const active = selectedIndex < 0 ? lead : coins[selectedIndex]
-  const focus = active && (selectedIndex < 0 ? { symbol: active.symbol } : chosen!)
+  const selected = selectedIndex < 0 ? undefined : chosen
+  const focus = active && {
+    symbol: active.symbol,
+    kind: filter === 'all' ? selected?.kind : filter,
+    id: selected?.id,
+  }
   useLayoutEffect(() => {
     if (page >= pages) go(pages - 1)
     if (chosen && selectedIndex < 0) {
@@ -891,6 +950,19 @@ export function HomePage(props: HomeProps) {
   const checking = !current.some(hasSignals) && current.some((coin) => pendingSignals(coin, partial))
   const readyState = checking ? (size.w < 360 ? 'Checking' : 'Checking signals') : 'Live'
   const status = problem ? 'Refresh delayed' : fallback ? 'Quotes only' : snapshot ? readyState : 'Syncing'
+  const legends = {
+    all: '24h move & volume',
+    whales: 'Sampled positions · $25k+',
+    news: 'News sentiment · 24h',
+    setups: 'Active setups',
+    callouts: !snapshot
+      ? 'Checking posts'
+      : !coins.some((c) => c.callouts)
+        ? 'Callouts unavailable'
+        : coins.some((c) => c.callouts?.length)
+          ? 'Pump.fun posts'
+          : 'No recent posts',
+  }
   return (
     <main
       className={
@@ -924,6 +996,7 @@ export function HomePage(props: HomeProps) {
               <button
                 key={f}
                 type="button"
+                aria-label={label[f]}
                 aria-pressed={filter === f}
                 disabled={busy}
                 onClick={() => {
@@ -933,7 +1006,13 @@ export function HomePage(props: HomeProps) {
                 }}
               >
                 {f !== 'all' && <KindIcon kind={f} />}
-                {label[f]}
+                {f === 'all' ? (
+                  <span>
+                    All<span className="pulseFullLabel"> signals</span>
+                  </span>
+                ) : (
+                  label[f]
+                )}
               </button>
             ))}
           </div>
@@ -971,7 +1050,7 @@ export function HomePage(props: HomeProps) {
           ) : list ? (
             <PulseList
               availability={(c) =>
-                fallback ? 'Signals unavailable' : emptySignals(filter, c.partial ?? partial)
+                fallback ? 'Signals unavailable' : emptySignals(filter, c.partial ?? partial, c)
               }
               coins={coins}
               filter={filter}
@@ -1024,15 +1103,7 @@ export function HomePage(props: HomeProps) {
             </div>
           )}
           <span className="pulseLegend">
-            {fallback
-              ? '24h moves · signals unavailable'
-              : filter === 'whales'
-                ? 'Sampled positions · $25k+'
-                : filter === 'news'
-                  ? 'News sentiment · 24h'
-                  : filter === 'setups'
-                    ? 'Active setups'
-                    : '24h move & volume'}
+            {fallback ? '24h moves · signals unavailable' : legends[filter]}
           </span>
           <div className="pulseControls">
             <button

@@ -1,5 +1,6 @@
 import type { Side } from './model'
 import type { HomeSetup } from './Home'
+import { validCallout, type Callout } from './callouts.ts'
 import { secureLink } from './newsFeed.ts'
 import registry from './phoenix-markets.json' with { type: 'json' }
 import rwa from './rwa-markets.json' with { type: 'json' }
@@ -25,9 +26,11 @@ export type HomeCoin = {
   whales: Whale[]
   news: Headline[]
   setups: HomeSetup[]
+  callouts?: Callout[]
+  calloutCount?: number
 }
 export type Snapshot = { updated: number; partial: string[]; coins: HomeCoin[] }
-export type Kind = 'whales' | 'news' | 'setups'
+export type Kind = 'whales' | 'news' | 'setups' | 'callouts'
 export type Satellite = { kind: Kind; label: string; id: string; description: string }
 export type SatelliteOrder = (Pick<Satellite, 'kind' | 'id' | 'label'> | undefined)[]
 export type Circle = { x: number; y: number; r: number }
@@ -38,6 +41,36 @@ const side = (s: Side) => s === 'Long' || s === 'Short'
 const future = (at: number, now: number) => Number.isSafeInteger(at) && at > now
 const recent = (at: number, now: number, age: number) =>
   Number.isSafeInteger(at) && at > 0 && now - at < age && at <= now + 5000
+
+// Missing means unverified coverage (including older servers), [] is a fresh empty sample.
+// The home map covers native crypto perps only. Never match a token by its ticker.
+function recentPosts(row: HomeCoin, now: number, partial: string[] | undefined) {
+  if (!Array.isArray(row.callouts) || (Array.isArray(partial) && partial.includes('callouts'))) return {}
+  const callouts: Callout[] = []
+  for (const post of row.callouts.slice(0, 4)) {
+    if (
+      validCallout(post, now) &&
+      post.asset === 'perp' &&
+      post.symbol === row.symbol &&
+      post.mint === row.symbol &&
+      !callouts.some((p) => p.id === post.id)
+    )
+      callouts.push(post)
+  }
+  if (row.callouts.length && !callouts.length) return {}
+  // The reader includes at most 100 perps. A dropped or expired preview
+  // invalidates its sample count, so count only the rows we can still show.
+  const count = row.calloutCount ?? 0
+  const calloutCount =
+    callouts.length > 0 &&
+    callouts.length === row.callouts.length &&
+    Number.isSafeInteger(count) &&
+    count >= callouts.length &&
+    count <= 100
+      ? count
+      : callouts.length
+  return { callouts, calloutCount }
+}
 
 // Quotes and signals have independent lifetimes. Filter on each clock tick, even
 // if a feed is slow or the user has left the view in the background.
@@ -57,11 +90,13 @@ export function freshPulse(data: Snapshot | undefined, now: number): HomeCoin[] 
     )
       continue
     seen.add(row.symbol)
+    const partial = Array.isArray(row.partial) && row.partial.every(validText) ? row.partial : undefined
     fresh.push({
       symbol: row.symbol,
       price: row.price,
       expiresAt: row.expiresAt,
-      partial: Array.isArray(row.partial) && row.partial.every(validText) ? row.partial : undefined,
+      partial,
+      ...recentPosts(row, now, partial ?? data.partial),
       change: Number.isFinite(row.change) ? row.change : null,
       volume: Number.isFinite(row.volume) && Number(row.volume) >= 0 ? row.volume : null,
       whales: Array.isArray(row.whales)
@@ -115,8 +150,8 @@ export function freshPulse(data: Snapshot | undefined, now: number): HomeCoin[] 
 }
 
 export function satellites(c: HomeCoin): Satellite[] {
-  // The first pass reserves a place for each available family. If the map has
-  // room, the fourth spot adds the opposite side. All records stay in details.
+  // The first pass reserves a place for each available family. Any extra room
+  // can show the opposite side. All records stay in details.
   const signals: Satellite[] = []
   const whales = c.whales
     .slice()
@@ -135,6 +170,16 @@ export function satellites(c: HomeCoin): Satellite[] {
     description: s.name + ' · ' + s.side,
   }))
   for (const family of [whales, news, setups]) if (family.length) signals.push(family[0])
+  if (c.callouts?.length) {
+    const [post] = c.callouts
+    const count = c.calloutCount ?? c.callouts.length
+    signals.push({
+      kind: 'callouts',
+      id: post.id,
+      label: count === 1 ? '1 post' : count + ' posts',
+      description: 'Pump.fun · ' + post.author + ' · ' + post.text,
+    })
+  }
   for (const family of [whales, news, setups]) {
     const other = family.find((s) => s.label !== 'Mixed' && s.label !== family[0].label)
     if (other) signals.push(other)
@@ -146,13 +191,18 @@ export function satellites(c: HomeCoin): Satellite[] {
 // assigning replacements or new arrivals, even when there are fewer slots than signals.
 export function satelliteSlots(signals: Satellite[], capacity: number, previous: SatelliteOrder = []) {
   const slots = Array<Satellite | undefined>(capacity).fill(undefined)
-  const waiting = signals.slice()
+  // If each family can have exactly one spot, let a new family replace a
+  // secondary direction without moving the other families' buttons.
+  const onePerKind = new Set(signals.map((s) => s.kind)).size >= capacity
+  let waiting = signals.slice()
   for (const match of ['id', 'label', 'kind'] as const) {
     for (let i = 0; i < capacity; i++) {
       const prior = previous[i]
       if (!prior || slots[i]) continue
       const index = waiting.findIndex((s) => s.kind === prior.kind && s[match] === prior[match])
-      if (index >= 0) slots[i] = waiting.splice(index, 1)[0]
+      if (index < 0) continue
+      slots[i] = waiting.splice(index, 1)[0]
+      if (onePerKind) waiting = waiting.filter((s) => s.kind !== prior.kind)
     }
   }
   for (let i = 0; i < capacity && waiting.length; i++) slots[i] ??= waiting.shift()

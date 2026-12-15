@@ -383,6 +383,11 @@
   --signal: #cbcfdd;
   color: var(--signal);
 }
+.pulseHome [data-kind='callouts'],
+.pulseCallout .pulseTag {
+  --signal: #c2b5ff;
+  color: var(--signal);
+}
 .pulseHome .pulseMoon > svg {
   width: 40%;
   height: 36%;
@@ -412,6 +417,22 @@
   width: 12px;
   height: 12px;
   stroke-width: 3;
+}
+.pulseMoon > .pulsePostCount {
+  min-width: 15px;
+  height: 15px;
+  border-radius: 9px;
+  padding-inline: 3px;
+  font:
+    650 10px/1 'Inter Variable',
+    sans-serif;
+}
+.pulseMoon.mini > .pulsePostCount {
+  bottom: -3px;
+  right: -3px;
+  min-width: 13px;
+  height: 13px;
+  font-size: 9px;
 }
 .pulseMoon:hover,
 .pulseMoon[aria-pressed='true'] {
@@ -667,6 +688,9 @@
   overflow: hidden;
   white-space: nowrap;
 }
+.pulseCallout > div small {
+  flex-shrink: 0;
+}
 .pulseArticle > div > svg,
 .pulseOpen {
   margin-left: auto;
@@ -858,7 +882,7 @@
   color: #b8bdc7;
 }
 
-@media (min-width: 1040px) and (max-width: 1180px) {
+@media (min-width: 756px) and (max-width: 880px), (min-width: 1040px) and (max-width: 1240px) {
   .pulseHome {
     --pad: 17px;
   }
@@ -869,7 +893,7 @@
     gap: 5px;
   }
   .pulseFilters button {
-    padding-inline: 9px;
+    padding-inline: 7px;
     gap: 5px;
   }
   .pulseState {
@@ -877,6 +901,13 @@
   }
   .pulseTitle h1 {
     font-size: 20px;
+  }
+}
+@media (max-width: 435px),
+  (min-width: 756px) and (max-width: 825px),
+  (min-width: 1040px) and (max-width: 1150px) {
+  .pulseFullLabel {
+    display: none;
   }
 }
 @media (min-width: 1040px) and (max-height: 855px) {
@@ -1031,7 +1062,7 @@
     --pad: 11px;
   }
   .pulseFilters button {
-    padding-inline: 5px;
+    padding-inline: 3px;
     font-size: 11px;
     gap: 4px;
   }

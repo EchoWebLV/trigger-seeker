@@ -11,6 +11,7 @@ import { createNews } from './news.js'
 import { createHome, homeScanner } from './home.js'
 import { newsForSetups, paperFromNews } from './news-orders.js'
 import { createCallouts } from './callouts.js'
+import { createTailgate } from './tailgate.js'
 import { scanner } from './signals.js'
 import { guidePlans } from './leverage-guide.js'
 import { Social, check, validSymbol, setupId, requirePlan, orderSizing, requireSizing } from './social.js'
@@ -38,9 +39,11 @@ const funds = createFunds({ client: feed.client, rpc, store })
 const solana = discovery({ key: process.env.COINGECKO_API_KEY })
 const opportunities = scanner(feed, store, universe)
 const news = createNews({ key: process.env.CG_DEMO === '1' ? undefined : process.env.COINGECKO_API_KEY })
+const tailgate = createTailgate()
 const home = createHome({
   feed,
   news,
+  callouts: tailgate,
   opportunities: homeScanner(feed, store),
   copy,
   activeSignals: () =>
@@ -104,6 +107,13 @@ async function route(req, url) {
       check(!url.search, 'Home accepts no filters.')
       limit('home:' + ip, 45)
       return home()
+    }
+    if (a === 'callouts') {
+      limit('callouts:' + ip, 45)
+      const selected = url.searchParams.getAll('symbol')
+      check(selected.length <= 1 && url.searchParams.size === selected.length, 'Choose one market.')
+      if (selected.length) validSymbol(selected[0])
+      return tailgate.list(selected[0])
     }
     if (a === 'solana') {
       limit('pools:' + ip, 45)
@@ -309,8 +319,8 @@ const server = createServer(async (req, res) => {
       res.writeHead(308, { Location: '/news' }).end()
       return
     }
-    if (['/copy/', '/stocks/', '/news/'].includes(url.pathname)) {
-      res.writeHead(308, { Location: url.pathname.slice(0, -1) }).end()
+    if (['/copy/', '/stocks/', '/news/', '/callouts/'].includes(url.pathname)) {
+      res.writeHead(308, { Location: url.pathname.slice(0, -1) + url.search }).end()
       return
     }
     if (sendRelease(url.pathname, root, req, res)) return
@@ -321,7 +331,10 @@ const server = createServer(async (req, res) => {
     } else {
       const path = resolve(
         root,
-        '.' + (['/', '/copy', '/stocks', '/news'].includes(url.pathname) ? '/index.html' : url.pathname),
+        '.' +
+          (['/', '/copy', '/stocks', '/news', '/callouts'].includes(url.pathname)
+            ? '/index.html'
+            : url.pathname),
       )
       check(
         path.startsWith(root + sep) && existsSync(path) && statSync(path).isFile(),

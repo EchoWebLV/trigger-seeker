@@ -1,0 +1,447 @@
+.newsCallouts.secondary {
+  width: 100%;
+  margin-top: 12px;
+}
+.calloutsPage {
+  display: block;
+  background: linear-gradient(180deg, #0d0d0d, #080808 480px);
+  overflow-wrap: anywhere;
+}
+.calloutsWrap {
+  margin: auto;
+  width: min(100%, 1380px);
+  padding: clamp(24px, 2.4vw, 36px) var(--gutter) 54px;
+}
+.calloutNew {
+  position: sticky;
+  top: 12px;
+  height: 0;
+  display: flex;
+  justify-content: center;
+  z-index: 1;
+}
+.calloutNew button {
+  border-radius: 30px;
+  box-shadow: 0 3px 14px #0007;
+}
+.calloutTop,
+.calloutTools,
+.calloutTabs,
+.calloutSelect,
+.calloutSearch,
+.calloutByline,
+.calloutInstrument,
+.calloutLinks {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.calloutTop h1 {
+  font-size: clamp(26px, 2.5vw, 36px);
+  font-weight: 660;
+  letter-spacing: -0.055em;
+  line-height: 1.15;
+}
+.calloutIntro {
+  color: #aaa;
+  font-size: 13px;
+  margin: 6px 0 21px;
+}
+.calloutIntro a {
+  color: #e6e6e6;
+  gap: 3px;
+  vertical-align: top;
+}
+.calloutIntro a:hover,
+.calloutLinks a:hover {
+  text-decoration: underline;
+}
+.calloutIntro svg.lucide,
+.calloutLinks svg.lucide,
+.calloutSelect svg.lucide {
+  width: 14px;
+  height: 14px;
+}
+.calloutTools {
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+}
+.calloutTabs,
+.calloutSelect,
+.calloutSearch {
+  background: #141414;
+  border: 1px solid #2b2b2b;
+  border-radius: 11px;
+  height: 41px;
+}
+.calloutTabs {
+  padding: 3px;
+  gap: 2px;
+}
+.calloutTabs button {
+  color: #bfbfbf;
+  height: 100%;
+  font-size: 13px;
+  font-weight: 550;
+  padding-inline: 14px;
+}
+.calloutTabs button[aria-pressed='true'] {
+  background: #f6f6f6;
+  color: #0c0c0c;
+}
+.calloutTabs button[aria-pressed='false']:hover,
+.calloutSelect:hover,
+.calloutLinks button:hover,
+.calloutRank button:is(:hover, [aria-pressed='true']) {
+  color: white;
+  background: #242424;
+}
+.calloutSelect {
+  padding: 0 12px;
+  color: #eee;
+  margin: 0;
+  position: relative;
+  font-weight: 540;
+}
+.calloutSelect .coin {
+  width: 18px;
+  height: 18px;
+}
+.calloutSelect select {
+  inset: 0;
+  position: absolute;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+  height: 100%;
+  color-scheme: dark;
+}
+.calloutSelect:focus-within,
+.calloutSearch:focus-within {
+  outline: 2px solid #ccc;
+  outline-offset: 3px;
+}
+.calloutSearch {
+  width: clamp(275px, 25vw, 320px);
+  margin-left: auto;
+  padding-inline: 12px;
+  color: #aaa;
+}
+.calloutSearch input:not([type='checkbox']) {
+  padding: 0;
+  height: 100%;
+  outline: 0;
+  border: 0;
+  background: transparent;
+  font-size: 13px;
+}
+.calloutSearch input::placeholder {
+  color: #999;
+}
+.calloutSearch button {
+  margin-inline: -6px;
+  height: 36px;
+  padding: 6px;
+}
+.calloutDesk {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(275px, 25vw, 320px);
+  align-items: start;
+  gap: 18px;
+}
+.calloutFeed,
+.calloutRank {
+  min-width: 0;
+  background: #111112;
+  border: 1px solid #2b2b2c;
+  border-radius: 18px;
+}
+.calloutFeed {
+  grid-column: 1;
+  grid-row: 1;
+  padding-inline: clamp(16px, 1.55vw, 25px);
+}
+.calloutFeed:only-child {
+  grid-column: 1/-1;
+}
+.calloutRank {
+  grid-column: 2;
+  grid-row: 1;
+  position: sticky;
+  top: 16px;
+  padding: 18px 10px 12px;
+}
+.calloutRank h2,
+.calloutRank small {
+  margin: 0 9px;
+}
+.calloutRank small {
+  margin-bottom: 12px;
+}
+.calloutRank button {
+  display: grid;
+  width: 100%;
+  grid-template-columns: 24px minmax(72px, 1fr) 1.3fr 26px;
+  font-size: 13px;
+  text-align: left;
+  min-height: 46px;
+  padding: 8px 9px;
+}
+.calloutRank .coin {
+  height: 24px;
+  width: 24px;
+}
+.calloutRank button > span:not(.coin) {
+  height: 5px;
+  border-radius: 8px;
+  background: #2b2b2c;
+}
+.calloutRank i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: #d3d3d3;
+}
+.calloutRank strong {
+  text-align: right;
+  font: 12px var(--mono);
+  color: #cecece;
+}
+.calloutRow {
+  display: grid;
+  grid-template-columns: minmax(125px, 16%) minmax(0, 1fr) auto;
+  grid-template-areas:
+    'asset byline links'
+    'mint body links';
+  align-items: start;
+  gap: 4px 18px;
+  padding: 18px 0;
+}
+.calloutRow + .calloutRow {
+  border-top: 1px solid #292929;
+}
+.calloutInstrument {
+  grid-area: asset;
+  line-height: 1.25;
+  min-height: 24px;
+  font-size: 13px;
+  font-weight: 610;
+  letter-spacing: -0.01em;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+}
+.calloutInstrument .coin {
+  height: 22px;
+  width: 22px;
+}
+.calloutInstrument > span:not(.coin) {
+  color: #adadad;
+  font-size: 11px;
+  font-weight: 480;
+}
+.calloutMint {
+  grid-area: mint;
+  font: 11px var(--mono);
+  color: #a7a7a7;
+}
+.calloutByline {
+  grid-area: byline;
+  min-width: 0;
+  min-height: 24px;
+}
+.calloutByline bdi {
+  font-weight: 610;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.calloutByline time {
+  color: #a2a2a2;
+  font-size: 12px;
+}
+.calloutRow p {
+  grid-area: body;
+  margin: 0;
+  color: #d0d0d0;
+  line-height: 1.55;
+}
+.calloutLinks {
+  grid-area: links;
+  flex-direction: column-reverse;
+  align-items: end;
+  align-self: center;
+  font-size: 12px;
+  gap: 2px;
+}
+.calloutLinks a {
+  color: #bbb;
+  gap: 3px;
+  min-height: 28px;
+}
+.calloutLinks button {
+  border: 1px solid #353535;
+  background: #171717;
+  height: 33px;
+  padding: 0 10px;
+  gap: 6px;
+  font-weight: 530;
+}
+.calloutEmpty {
+  padding: 48px 16px;
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  gap: 14px;
+  color: #bcbcbc;
+}
+@media (max-width: 1039px) {
+  .calloutDesk {
+    display: block;
+  }
+  .calloutRank {
+    position: static;
+    background: transparent;
+    border: 0;
+    padding: 0;
+    margin-bottom: 12px;
+  }
+  .calloutRank h2 {
+    margin: 0;
+    font-weight: 510;
+    font-size: 13px;
+    letter-spacing: -0.02em;
+    color: #bfbfbf;
+  }
+  .calloutRank small,
+  .calloutRank button > span:not(.coin) {
+    display: none;
+  }
+  .calloutRankList {
+    display: flex;
+    gap: 7px;
+    padding: 6px 0;
+    overflow-x: auto;
+    scrollbar-width: thin;
+    overscroll-behavior-x: contain;
+  }
+  .calloutRank button {
+    flex-shrink: 0;
+    display: flex;
+    width: auto;
+    min-height: 36px;
+    gap: 6px;
+    border-radius: 20px;
+    border: 1px solid #2b2b2b;
+    font-size: 12px;
+    padding: 7px 11px 7px 8px;
+  }
+  .calloutRank button:focus-visible {
+    outline-offset: -2px;
+  }
+  .calloutRank button[aria-pressed='true'] {
+    border-color: #c8c8c8;
+  }
+  .calloutRank .coin {
+    height: 18px;
+    width: 18px;
+  }
+  .calloutRank strong {
+    color: #aaa;
+    margin-left: 1px;
+  }
+}
+@media (max-width: 840px) {
+  .newsCallouts.secondary {
+    width: auto;
+    font-size: 12px;
+    margin: 0;
+    height: 34px;
+    padding-inline: 10px;
+  }
+}
+@media (max-width: 690px) {
+  .calloutsWrap {
+    padding: 16px var(--gutter) 76px;
+  }
+  .calloutIntro {
+    margin-bottom: 14px;
+  }
+  .calloutTools {
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  .calloutSelect {
+    padding-inline: 8px;
+    gap: 4px;
+    font-size: 12px;
+  }
+  .calloutSelect .coin {
+    display: none;
+  }
+  .calloutTabs {
+    flex: 1;
+  }
+  .calloutTabs button {
+    flex: 1 0 auto;
+    font-size: 12px;
+    padding-inline: 8px;
+  }
+  .calloutSearch {
+    width: 100%;
+  }
+  .calloutSearch input:not([type='checkbox']) {
+    font-size: 16px;
+  }
+  .calloutSearch input::placeholder {
+    font-size: 13px;
+  }
+  .calloutFeed {
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+  .calloutRank {
+    margin-bottom: 0;
+    border-bottom: 1px solid #282828;
+    border-radius: 0;
+    padding-bottom: 6px;
+  }
+  .calloutRow {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'asset mint'
+      'byline byline'
+      'body body'
+      'links links';
+    gap: 5px 12px;
+    padding: 15px 0;
+  }
+  .calloutMint {
+    align-self: center;
+  }
+  .calloutRow[data-asset='perp'] {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas:
+      'asset byline'
+      'body body'
+      'links links';
+  }
+  .calloutRow[data-asset='perp'] .calloutInstrument {
+    max-width: 135px;
+  }
+  .calloutRow[data-asset='perp'] .calloutByline {
+    justify-content: flex-end;
+    font-size: 13px;
+  }
+  .calloutLinks {
+    flex-direction: row;
+    justify-content: space-between;
+    align-items: center;
+    margin-top: 4px;
+  }
+  .calloutLinks button,
+  .calloutLinks a {
+    min-height: 36px;
+  }
+}

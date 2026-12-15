@@ -8,6 +8,6 @@ The current browser and Android market logos use original files from [CoinGecko 
 
 [Data: PatternPlus](https://pattern.plus) supplies the [unlock and event calendar data](https://pattern.plus/developers) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Trigger filters to supported markets and dates, distinguishes projected supply from scheduled releases and formats the figures. Calendar entries can change.
 
-[Pump.fun](https://docs.pump.fun/terms/) is an optional approved developer source for in-app callouts. [FOMO](https://fomo.family/) is linked externally. The public deployment does not mirror either service’s social feed.
+The Callouts feed and map display public [Pump.fun](https://pump.fun/) post excerpts via [Tailgate](https://tailgate.run/). Each excerpt credits its author and links to the original post. The separate [Pump developer API](https://docs.pump.fun/terms/) integration in News requires approval. [FOMO](https://fomo.family/) is linked externally.
 
 The Android app verifies market-order receipts with Google LLC’s [Tink](https://github.com/google/tink) 1.7.0. Its [Apache 2.0 license](seeker/app/src/main/assets/tink-license.txt) is included in the APK.

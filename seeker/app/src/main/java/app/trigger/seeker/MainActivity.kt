@@ -124,6 +124,7 @@ private fun App(model: TriggerModel) {
                             is Page.History -> "history-" + page.setup.discussion.id
                             is Page.Details -> "position-" + page.position.id
                             is Page.Exit -> "exit-" + page.alert.id
+                            is Page.Callouts -> "callouts-" + page.symbol
                             else -> page.javaClass.name + model.symbol
                         }
                         holder.SaveableStateProvider(key) {
@@ -153,6 +154,7 @@ private fun Content(model: TriggerModel, page: Page) {
         Page.Settings -> SettingsScreen(model)
         Page.Markets -> MarketsScreen(model)
         Page.News -> NewsScreen(model)
+        is Page.Callouts -> CalloutsScreen(model, page)
         Page.Inbox -> AlertsScreen(model)
         is Page.Exit -> ExitScreen(model, page.alert)
         Page.Write -> WriteScreen(model)
@@ -192,24 +194,28 @@ private fun TopBar(model: TriggerModel) {
     Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(start = if (page is Page.Home) Pad else 6.dp, end = 8.dp),
         verticalAlignment = Alignment.CenterVertically) {
         if (page is Page.Home) {
-            // Keep News visible. On small screens collapse the wordmark and profile
-            // caption before compromising tap targets or clipping the settings icon.
+            // Drop captions before compromising touch targets. Old servers
+            // keep their original layout without the Callouts destination.
             BoxWithConstraints(Modifier.weight(1f)) {
                 val scale = LocalDensity.current.fontScale
-                val width = maxWidth
+                val callouts = model.pulse?.supportsCallouts == true
+                val width = if (callouts) maxWidth - (16.dp + 56.dp * scale) else maxWidth
                 val full = width >= 106.dp + 155.dp * scale
                 val wordmark = width >= 104.dp + 110.dp * scale
-                val newsIcon = if (full) width >= 129.dp + 155.dp * scale
-                    else !wordmark || width >= 127.dp + 110.dp * scale
+                val compact = callouts && width < 93.dp + 40.dp * scale
+                val icons = when {
+                    !callouts -> if (full) width >= 129.dp + 155.dp * scale
+                        else !wordmark || width >= 127.dp + 110.dp * scale
+                    full -> width >= 152.dp + 155.dp * scale
+                    wordmark -> width >= 150.dp + 110.dp * scale
+                    else -> width >= 139.dp + 40.dp * scale
+                }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     if (wordmark) Brand() else Mark()
                     Spacer(Modifier.weight(1f))
-                    Row(Modifier.heightIn(min = 46.dp).clip(CircleShape)
-                        .clickable(enabled = !model.busy, role = Role.Button) { model.openNews() }
-                        .padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        if (newsIcon) Glyph(IconArt.News, 18.dp)
-                        Text("News", fontSize = 14.sp, fontWeight = Strong)
+                    FeedButton("News", IconArt.News, compact, icons, !model.busy) { model.openNews() }
+                    if (callouts) FeedButton("Callouts", IconArt.Callouts, compact, icons, !model.busy) {
+                        model.open(Page.Callouts())
                     }
                     ProfileButton(model, page.tab == Tab.Profile, full)
                 }
@@ -226,6 +232,7 @@ private fun TopBar(model: TriggerModel) {
                 Page.Settings -> "Settings"
                 Page.Markets -> "Markets"
                 Page.News -> "News"
+                is Page.Callouts -> "Callouts"
                 Page.Inbox -> "Alerts"
                 is Page.Exit -> "${page.alert.symbol} exit"
                 Page.People -> "Participants"
@@ -243,9 +250,22 @@ private fun TopBar(model: TriggerModel) {
                     if (!model.busy) model.chooseMarket(model.news.selected ?: model.symbol, Tab.Positions)
                 }
                 TappableIcon(IconArt.Refresh, "Refresh news", Muted) { model.refreshNews(force = true) }
-            } else if (page != Page.Settings && page !is Page.Trade && page != Page.Write)
+            } else if (page !is Page.Callouts && page != Page.Settings && page !is Page.Trade && page != Page.Write)
                 TappableIcon(IconArt.Refresh, "Refresh", Muted) { model.refresh() }
         }
+    }
+}
+
+@Composable
+private fun FeedButton(title: String, icon: IconArt, compact: Boolean, icons: Boolean, enabled: Boolean,
+    open: () -> Unit) {
+    Row(Modifier.sizeIn(minWidth = 46.dp, minHeight = 46.dp).clip(CircleShape)
+        .clickable(enabled = enabled, role = Role.Button, onClick = open)
+        .semantics { if (compact) contentDescription = title }
+        .padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically) {
+        if (compact || icons) Glyph(icon, if (compact) 22.dp else 18.dp)
+        if (!compact) Text(title, fontSize = 14.sp, fontWeight = Strong)
     }
 }
 

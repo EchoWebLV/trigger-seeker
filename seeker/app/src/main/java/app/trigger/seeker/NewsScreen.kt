@@ -97,7 +97,7 @@ internal fun NewsScreen(model: TriggerModel) {
                             Label("Checking news and events")
                         }
                     }
-                    item { PerpSources(null) }
+                    item { PerpSources(null, model) }
                     return@LazyColumn
                 }
                 if (section == NewsSection.Calendar && feed != null) {
@@ -128,7 +128,7 @@ internal fun NewsScreen(model: TriggerModel) {
                         }
                         CalendarEntry(model, story, feed, now, quotes)
                     }
-                    item { PerpSources(feed) }
+                    item { PerpSources(feed, model) }
                 } else {
                     val aiOnly = section == NewsSection.AI
                     if (cards.isEmpty()) item {
@@ -160,7 +160,7 @@ internal fun NewsScreen(model: TriggerModel) {
                     items(cards.take(split), key = { it.key }) { card ->
                         HeadlineCard(model, card, now)
                     }
-                    if (!saved) item { PerpSources(feed) }
+                    if (!saved) item { PerpSources(feed, model) }
                     if (!ready && !saved && !aiOnly) items(feed?.calls.orEmpty(), key = { "call-${it.id}" }) { call ->
                         SocialPost(call, now)
                     }
@@ -329,9 +329,16 @@ private fun ExternalSource(label: String, url: String) {
 }
 
 @Composable
-private fun PerpSources(feed: NewsFeed?) {
+private fun PerpSources(feed: NewsFeed?, model: TriggerModel) {
+    val callouts = model.pulse?.supportsCallouts == true
     Column(Modifier.fillMaxWidth().padding(vertical = 12.dp).clip(RoundedCornerShape(16.dp))
         .background(Panel).padding(horizontal = 14.dp, vertical = 12.dp)) {
+        if (callouts) {
+            val symbol = model.news.selected
+            LinkRow(if (symbol == null) "Pump.fun callouts" else "$symbol callouts") {
+                if (!model.busy) model.open(Page.Callouts(symbol))
+            }
+        }
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp),
             verticalArrangement = Arrangement.Center) {
             Text("Perps posts", Modifier.align(Alignment.CenterVertically), fontSize = 15.sp, fontWeight = Strong)
@@ -339,6 +346,7 @@ private fun PerpSources(feed: NewsFeed?) {
             ExternalSource("FOMO", "https://fomo.family/")
         }
         Text(when {
+            callouts -> "Public posts via Tailgate. Positions are unverified."
             feed?.pumpStatus == "unavailable" -> "Pump.fun posts unavailable. Open either site directly."
             feed?.pumpStatus != "ready" -> "External links only. Posts are unverified."
             feed.calls.isEmpty() -> "No matching Pump.fun posts. FOMO opens externally."

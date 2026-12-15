@@ -1,9 +1,9 @@
-/* Keep all six destinations visible alongside wallet and account controls. */
+/* Keep all seven destinations visible alongside wallet and account controls. */
 header nav button {
   white-space: nowrap;
 }
 
-@media (min-width: 1221px) and (max-width: 1400px) {
+@media (min-width: 1121px) and (max-width: 1450px) {
   header {
     gap: 12px;
   }
@@ -16,7 +16,20 @@ header nav button {
   }
 }
 
-@media (min-width: 676px) and (max-width: 1050px) {
+@media (min-width: 1121px) and (max-width: 1290px) {
+  header .find {
+    width: 34px;
+    padding: 5px;
+    border: 0;
+    background: none;
+  }
+  header .find span,
+  header .find kbd {
+    display: none;
+  }
+}
+
+@media (min-width: 676px) and (max-width: 1120px) {
   header {
     padding-inline: 16px;
     gap: 8px;
@@ -27,6 +40,12 @@ header nav button {
   }
   header nav button svg.lucide {
     display: none;
+  }
+}
+
+@media (min-width: 676px) and (max-width: 715px) {
+  header nav button {
+    font-size: 11px;
   }
 }
 
@@ -66,6 +85,9 @@ header nav button {
 }
 
 @media (max-width: 350px) {
+  header nav button {
+    min-width: 39px;
+  }
   header {
     padding-inline: 10px;
   }

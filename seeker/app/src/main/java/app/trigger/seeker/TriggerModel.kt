@@ -49,6 +49,7 @@ sealed interface Page {
     data object Settings : Page
     data object Markets : Page
     data object News : Page
+    data class Callouts(val symbol: String? = null) : Page
     data object Inbox : Page
     data class Exit(val alert: Alert) : Page
     data object Write : Page

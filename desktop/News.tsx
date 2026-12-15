@@ -12,6 +12,7 @@ import {
   TriangleAlert,
 } from 'lucide-react'
 import { Token, tone } from './Art'
+import { nextCalloutDeadline, type CalloutFeed } from './callouts.ts'
 import { currentSpot } from './copy'
 import { categoryOf } from './markets'
 import { age, levelPrice, percent, price, save, stamp, storage, type Market, type Scan } from './model'
@@ -38,7 +39,7 @@ const utc = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', day: 'numeric', 
 const month = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'short' })
 
 // Public context runs independently of authenticated data. A failed request never invalidates a ticket.
-function usePublicFeed<T extends CalendarFeed | Scan>(
+export function usePublicFeed<T extends CalendarFeed | Scan | CalloutFeed>(
   path: string,
   read: (value: T) => T,
   active = true,
@@ -93,7 +94,11 @@ function usePublicFeed<T extends CalendarFeed | Scan>(
   const current = active && snapshot?.path === path ? snapshot : undefined
   const data = current?.data
   // Re-arm after each source deadline, including when a timer fires a little early.
-  const deadline = data && 'cached' in data && nextCalendarDeadline(data, Date.now())
+  const deadline =
+    data &&
+    ('cached' in data
+      ? nextCalendarDeadline(data, Date.now())
+      : 'expiresAt' in data && nextCalloutDeadline(data, Date.now()))
   useEffect(() => {
     if (!deadline) return
     const timer = setTimeout(() => tick((n) => n + 1), Math.max(0, deadline - Date.now()))
@@ -461,7 +466,15 @@ function Calendar({ feed, scope, links }: { feed: NewsFeed; scope: string; links
   )
 }
 
-function Calls({ feed, scope }: { feed?: NewsFeed; scope: string }) {
+function Calls({
+  feed,
+  scope,
+  callouts,
+}: {
+  feed?: NewsFeed
+  scope: string
+  callouts: (symbol?: string) => void
+}) {
   const calls = feed?.pumpStatus === 'ready' ? feed.calls.filter((c) => !scope || c.symbol === scope) : []
   return (
     <section className="newsCalls" aria-label="Perps callouts">
@@ -475,7 +488,7 @@ function Calls({ feed, scope }: { feed?: NewsFeed; scope: string }) {
             ? 'No recent Pump.fun posts for this selection.'
             : feed?.pumpStatus === 'unavailable'
               ? 'Pump.fun posts are temporarily unavailable.'
-              : 'Browse posts directly on each platform.'}
+              : 'See what people are posting on Pump.fun.'}
       </small>
       {calls.map((call) => (
         <article key={call.id}>
@@ -489,6 +502,9 @@ function Calls({ feed, scope }: { feed?: NewsFeed; scope: string }) {
           {call.text && <p>{call.text}</p>}
         </article>
       ))}
+      <button className="secondary newsCallouts" onClick={() => callouts(scope)}>
+        {scope ? 'View ' + scope + ' callouts' : 'View callouts'} <ArrowRight />
+      </button>
       <div className="perpsLinks">
         <a href="https://pump.fun/" target="_blank" rel="noreferrer">
           {calls.length ? 'Open Pump.fun' : 'Pump.fun'} <ArrowUpRight />
@@ -505,10 +521,11 @@ export type NewsScope = { market: string; focused: boolean }
 type Props = MarketLinks & {
   scope: NewsScope
   changeScope: (scope: NewsScope) => void
+  callouts: (symbol?: string) => void
   actions: NewsActions
 }
 
-export function NewsPage({ scope: { market, focused }, changeScope, actions, ...links }: Props) {
+export function NewsPage({ scope: { market, focused }, changeScope, actions, callouts, ...links }: Props) {
   const scope = focused ? market : ''
   const [layout, setLayout] = useState<NewsLayout>(() =>
     storage<unknown>('newsLayout', null) === 'grid' ? 'grid' : 'list',
@@ -637,7 +654,7 @@ export function NewsPage({ scope: { market, focused }, changeScope, actions, ...
           )}
           <div className="newsSide">
             {data && <Calendar feed={data} scope={scope} links={links} />}
-            <Calls feed={data} scope={scope} />
+            <Calls feed={data} scope={scope} callouts={callouts} />
           </div>
         </div>
       </div>
